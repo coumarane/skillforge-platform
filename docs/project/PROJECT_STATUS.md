@@ -12,7 +12,7 @@ This page is high-level status only. Active task ownership and progress live on 
 
 The Phase 0 product and architecture baseline is in `docs/`. The collaboration foundation is in `docs/agents/` and `AGENTS.md`.
 
-A local control plane and a staff/exam UI exist under `apps/`. The original implementation reported 13 API tests and a manual browser flow. Independent remediation evidence, including disposable PostgreSQL tests, lives in [the remediation report](../reviews/001-remediation-report.md). Historical browser results are not treated as an independent rerun. That is not a completed Phase 1. Staff sign in through OIDC with Keycloak in the local stack (issue #2). Untrusted code execution is off.
+A local control plane and a staff/exam UI exist under `apps/`. The original implementation reported 13 API tests and a manual browser flow. Independent remediation evidence, including disposable PostgreSQL tests, lives in [the remediation report](../reviews/001-remediation-report.md). Historical browser results are not treated as an independent rerun. That is not a completed Phase 1. Staff sign in through OIDC with Keycloak in the local stack (issue #2). The web app has a design system with light and dark themes (issue #3). Untrusted code execution is off.
 
 The product roadmap and backlog remain `docs/product/IMPLEMENTATION_ROADMAP.md` and `docs/product/PRODUCT_BACKLOG.md`.
 

@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Phase 0 baseline. No UI is implemented. |
-| Version | 0.1.0 |
-| Date | 2026-12-17 |
+| Status | Phase 1 in progress. Sign-in (E2-03) and the design system (E10-01) are implemented. |
+| Version | 0.2.0 |
+| Date | 2026-12-18 |
 
 The web application is Next.js App Router, React 19, TypeScript strict, Tailwind CSS, and shadcn/ui. It is a client of the API, not a place where authorization decisions are made.
 
@@ -43,29 +43,45 @@ Staff routes call `GET /api/v1/me` and redirect to sign-in when the session is m
 
 ## 3. Design system
 
-Visual direction: a dense engineering tool. Neutral surfaces, one accent, readable monospace for ids and deadlines, generous focus rings.
+Visual direction: a dense engineering tool. Neutral surfaces, one accent, readable monospace for ids and deadlines, generous focus rings. The system font stack is used; no web font is downloaded.
+
+### Tokens and themes
+
+Tokens are CSS custom properties in `apps/web/app/globals.css`. Light and dark define the same names, and Tailwind exposes them as semantic utilities (`bg-surface`, `text-muted`, `border-border-strong`, `bg-accent`, and so on). Components use only these utilities, never raw palette colors.
 
 | Token | Use |
 | --- | --- |
-| Surface | Page and panel backgrounds, light and dark |
-| Border | Separators, not shadows stacked on shadows |
-| Accent | Primary actions |
-| Danger | Destructive confirmation only |
-| Warning | Deadline under five minutes, failed evaluation |
-| Success | Saved, published, passed public test |
+| `background`, `surface`, `surface-muted` | Page, panel and inset backgrounds |
+| `foreground`, `muted` | Body text and secondary text |
+| `border`, `border-strong` | Separators; control borders (3:1 against surfaces) |
+| `accent`, `ring` | Primary actions and focus rings |
+| `danger` | Destructive confirmation and errors |
+| `warning` | Deadline under five minutes, failed evaluation |
+| `success` | Saved, published, passed public test |
+| `info` | Neutral notices |
+| `*-subtle` | Background of a status badge or callout of that tone |
+| `inverse` | The sign-in brand panel |
 
-Status is always a word plus a color. "Expired" is not a red dot alone.
+`lib/tokens.test.ts` parses the stylesheet and fails if the two themes define different names or if a text pair falls below 4.5:1 (3:1 for focus rings and control borders).
 
-Components to establish in E10-01 before feature screens multiply:
+The theme preference is System, Light or Dark. It is stored in `localStorage` under `sf-theme` (System removes the key) and applied as `<html data-theme>` by an inline script before first paint, so there is no flash. The `dark:` variant targets `data-theme="dark"`. The toggle is a native radio group.
 
-- Button, input, select, textarea, checkbox.
-- Dialog for confirmation, including final submit and cancel event.
-- Toast for save success and for errors, with the correlation id available in the error toast's details.
-- Empty state with one action.
-- Skeleton or pending state on every data region.
-- Data table with keyboard row activation.
+### Components
 
-shadcn/ui is the starting point. Components are copied into the repository, so we own the markup. Do not wrap every one in a second abstraction "for later".
+Components live in `apps/web/components/ui/`. They follow shadcn/ui: copied into the repository, built on Radix where behavior is hard (the dialog), styled with Tailwind, composed with `cn()`. Do not wrap every one in a second abstraction "for later".
+
+| Component | Notes |
+| --- | --- |
+| `Button`, `buttonVariants` | primary, secondary, ghost, danger. `pending` shows a spinner and ignores activation without dropping focus. Use `buttonVariants()` on a link that looks like a button. |
+| `Input`, `Textarea`, `Select`, `Checkbox`, `Radio` | Native controls with token styling |
+| `Field` | Label, hint and error for one control; sets `id`, `aria-describedby` and `aria-invalid` |
+| `Card`, `CardHeader`, `CardBody` | Panels |
+| `StatusBadge`, `Callout` | Status is a word plus an icon whose shape differs per tone, never a colored dot alone. A danger callout is `role="alert"`. |
+| `Dialog`, `ConfirmDialog` | Radix Dialog. Focus moves in, Tab is trapped, Escape closes, focus returns to the opener. `ConfirmDialog` is for final submit, publish and cancel event; it stays open while the action runs and when it fails. |
+| `Toaster`, `notify` | Sonner. Error toasts show the problem's correlation id. |
+| `EmptyState`, `ErrorState`, `Skeleton` | One action at most; the error state shows the correlation id and an optional retry. Mark a loading region `aria-busy`. |
+
+Still to come: a data table with keyboard row activation, with the first list screen.
 
 Typography and spacing use Tailwind's scale only. No one-off pixel margins unless a component's alignment requires it.
 
@@ -124,7 +140,7 @@ Strings live in a message module even though Phase 1 has only English. Dates and
 
 ## 8. Testing
 
-- Vitest and Testing Library for components that contain logic: deadline interpolation, autosave conflict, publish-button disabled state.
+- Vitest and Testing Library for components that contain logic: dialog focus handling, field wiring, theme persistence and token contrast today; deadline interpolation, autosave conflict and publish-button disabled state as those screens land. Run `npm test` in `apps/web`.
 - Playwright for US-032 through US-062's browser path, as backlog E11-02.
 - Visual regression is optional and not a Phase 1 exit criterion.
 
