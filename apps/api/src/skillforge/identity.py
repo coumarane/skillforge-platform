@@ -251,27 +251,17 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
 
 
 def start_staff_session(session: Session, user_id: UUID, *, method: str, correlation_id: str) -> dict[str, str]:
+    """Issue a staff session. One staff membership makes it active; with several, the user chooses (US-002)."""
+    from skillforge.organizations import staff_memberships
     from skillforge.services import audit, issue_session
 
-    apply_context(session, organization_id=None, user_id=str(user_id), candidate_id=None, platform_admin=False)
-    membership = (
-        session.execute(
-            text(
-                """
-            SELECT organization_id FROM organization_memberships
-            WHERE user_id = :user_id AND status = 'active'
-            ORDER BY created_at
-            LIMIT 1
-            """
-            ),
-            {"user_id": user_id},
-        )
-        .mappings()
-        .first()
-    )
-    if membership is None:
+    memberships = staff_memberships(session, user_id)
+    if not memberships:
         raise PermissionDenied("user has no active organization")
-    organization_id = membership["organization_id"]
+    if len(memberships) > 1:
+        # No tenant yet, so nothing to audit in a tenant trail: the choice is audited as the login (organizations.py).
+        return issue_session(session, user_id=user_id, organization_id=None, candidate_id=None)
+    organization_id = memberships[0]["organization_id"]
     apply_context(session, organization_id=str(organization_id), user_id=str(user_id), candidate_id=None, platform_admin=False)
     issued = issue_session(session, user_id=user_id, organization_id=organization_id, candidate_id=None)
     audit(

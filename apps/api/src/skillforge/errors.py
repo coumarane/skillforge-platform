@@ -52,6 +52,12 @@ class PreconditionFailed(SkillForgeError):
     title = "Precondition failed"
 
 
+class OrganizationRequired(SkillForgeError):
+    status = 403
+    type = "urn:skillforge:problem:organization-required"
+    title = "Choose an organization"
+
+
 class Unauthenticated(SkillForgeError):
     status = 401
     type = "urn:skillforge:problem:unauthenticated"

@@ -41,7 +41,7 @@ Custom methods that are not CRUD use a colon suffix, for example `POST /challeng
 
 `type` is a URN until the product has a documentation host. The catalog of types is closed and documented in OpenAPI. Unknown server failures use `urn:skillforge:problem:internal`.
 
-401 with `urn:skillforge:problem:unauthenticated` is used when the session cookie is missing, expired or revoked. 404 is used when the principal must not learn that an id exists outside their scope. 403 is used when the resource is in scope and the action is forbidden.
+401 with `urn:skillforge:problem:unauthenticated` is used when the session cookie is missing, expired or revoked. 403 with `urn:skillforge:problem:organization-required` is used when a staff session belongs to two or more organizations and none is active yet; the client shows the organization picker. Sign-in makes the organization active by itself when the user has exactly one staff membership. 404 is used when the principal must not learn that an id exists outside their scope. 403 is used when the resource is in scope and the action is forbidden.
 
 ### Pagination, filter, sort
 
@@ -69,9 +69,9 @@ Filters are explicit query parameters: `status`, `type`, `difficulty`, `q` for a
 | GET | `/auth/login` | public | Query `returnTo` (same-origin path; anything else becomes `/`). 302 to the OIDC provider with S256 PKCE, `state` and `nonce`. 404 when OIDC is not configured. |
 | GET | `/auth/callback` | public | Validates the single-use `state`, exchanges the code, verifies the ID token, sets the session and CSRF cookies, 302 to `returnTo`. On failure, 302 to `/?login_error=<code>` and no cookie. |
 | POST | `/auth/logout` | session | Revokes the server session and clears cookies. Returns `{ "status", "userId", "logoutUrl" }`; `logoutUrl` is the provider's end-session URL or `null`. |
-| GET | `/me` | session | User id, `email`, `displayName`, active organization, permissions. Memberships arrive with E2-04. |
+| GET | `/me` | session | User id, `email`, `displayName`, `organizationId`, `activeOrganization`, `memberships`, `candidateId`, permissions. `memberships` lists active staff memberships in active organizations as `{ organizationId, slug, name, roles }`; it is empty for a candidate session. `activeOrganization` is one of them, or `null` until the user chooses. |
 | POST | `/auth/dev-login` | local only | Off unless `SKILLFORGE_ENV=local` and `SKILLFORGE_DEV_LOGIN=true`; 404 otherwise. Used by API tests, never by the web app. |
-| POST | `/me/organization` | session | Body `{ "organizationId" }`, must be an active membership |
+| POST | `/me/organization` | session, CSRF | Body `{ "organizationId" }`. Sets the session's active organization and returns `{ "activeOrganization" }`. Anything other than an active staff membership in an active organization returns 404, as does any candidate session. The first choice after sign-in is audited as `auth.login`, later ones as `auth.organization_switched`, in the chosen organization. |
 | POST | `/invitations:redeem` | public, rate limited | Body `{ "token" }`. Sets a candidate session. |
 
 `login_error` codes are fixed strings, never provider text: `cancelled`, `expired`, `invalid_token`, `token_exchange_failed`, `no_account`, `no_membership`, `provider_unavailable`, `provider_error`, `provider_misconfigured`. Sign-in never creates an account: an identity with no matching `users(issuer, subject)` row gets `no_account`. Provider tokens are not stored and never reach the browser.

@@ -15,6 +15,7 @@ from skillforge.db import get_engine, get_session
 from skillforge.errors import SkillForgeError, Unauthenticated
 from skillforge.identity import LoginFailed, begin_login, complete_login, describe_user, logout_url
 from skillforge.ids import hash_secret, uuid7
+from skillforge.organizations import describe_membership, select_organization, staff_memberships
 from skillforge.services import (
     add_manual_review,
     candidate_view,
@@ -184,14 +185,23 @@ def logout(request: Request, actor: dict = Depends(principal), session: Session 
 @app.get("/api/v1/me")
 def me(actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
     user = describe_user(session, actor["user_id"])
+    memberships = [] if actor["candidate_id"] else [describe_membership(row) for row in staff_memberships(session, actor["user_id"])]
+    active = str(actor["organization_id"]) if actor["organization_id"] else None
     return {
         "userId": str(actor["user_id"]),
         "email": user["email"],
         "displayName": user["display_name"],
-        "organizationId": str(actor["organization_id"]) if actor["organization_id"] else None,
+        "organizationId": active,
+        "activeOrganization": next((m for m in memberships if m["organizationId"] == active), None),
+        "memberships": memberships,
         "candidateId": str(actor["candidate_id"]) if actor["candidate_id"] else None,
         "permissions": sorted(actor["permissions"]),
     }
+
+
+@app.post("/api/v1/me/organization")
+def choose_organization(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return {"activeOrganization": select_organization(session, actor, str(body.get("organizationId", "")), cid(request))}
 
 
 @app.post("/api/v1/invitations:redeem")
