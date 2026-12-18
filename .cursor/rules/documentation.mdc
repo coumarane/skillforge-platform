@@ -1,0 +1,23 @@
+---
+description: Documentation accuracy and requirement traceability
+globs: "docs/**/*.md"
+alwaysApply: false
+---
+
+# Documentation
+
+- Distinguish confirmed requirements from proposed defaults. Proposed defaults live in the SRS section "Proposed defaults" and in ADRs.
+- Do not describe a feature as implemented, tested, or deployed in Phase 0. Name the phase that will build it.
+- Use the lifecycle state names from the SRS and the database design. Do not invent synonyms (`completed` versus `submitted` are different states).
+- When behavior changes, update the SRS, the API design, and the backlog id in the same change if the contract changed.
+- Significant technical choices become a new ADR. Do not bury them in a README paragraph.
+- Mermaid diagrams use the same component names as the system architecture.
+- Do not include secrets, real candidate data, or exploit procedures.
+
+```markdown
+<!-- BAD -->
+The sandbox is production-ready and fully isolated.
+
+<!-- GOOD -->
+Phase 2 implements the container provider. execution_enabled stays false until the security checklist passes. No provider is implemented in Phase 0.
+```

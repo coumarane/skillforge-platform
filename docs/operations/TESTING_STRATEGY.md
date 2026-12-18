@@ -1,0 +1,118 @@
+# Testing strategy
+
+| | |
+| --- | --- |
+| Status | Phase 0 plan. No tests exist yet, and none have been run. |
+| Version | 0.1.0 |
+| Date | 2026-12-17 |
+
+Tests exist to catch broken assessments, broken isolation, and broken scoring. Coverage percentages are not a goal. A high percentage that never creates two organizations is a failure.
+
+## 1. Layers
+
+| Layer | Scope | Tool | When |
+| --- | --- | --- | --- |
+| Unit | Domain rules, scoring math, state transitions, deadline logic | Pytest, Vitest | Every change |
+| Integration | Repositories, RLS, Alembic upgrade, object-store adapter against MinIO | Pytest + Compose services | API changes |
+| API contract | HTTP status, problem bodies, DTO shape, no answer keys in candidate JSON | Pytest HTTP client | Route changes |
+| Authorization | Each protected route, wrong role, wrong tenant, candidate scope | Pytest | Route changes |
+| End to end | Invite, take, score, publish in a browser | Playwright | Phase 1 exit and UI regressions |
+| Evaluation | Strategy outcomes, timeouts, idempotent replay | Pytest | Strategy changes |
+| Sandbox | Lifecycle, escape checklist, cleanup | Pytest against a real runtime | Phase 2, not mocked for the gate |
+| Security regression | The mapping in the threat model | Pytest and the sandbox suite | Every phase exit |
+| Migration | Upgrade head, immutability trigger, grants | Pytest | Every migration |
+| Performance | A small budget on attempt read and exact-match | Pytest benchmark optional; k6 later | Before production, not before the first feature |
+| Failure recovery | Kill worker after submit, kill worker mid-provision | Integration | Phase 1 outbox, Phase 2 workspace |
+
+## 2. What is worth a test in Phase 1
+
+Must:
+
+- Exact match and proportional multi-match, including clamp at zero.
+- Publish gate for manual criteria.
+- Server deadline rejects a late submit even if the body says otherwise.
+- Autosave conflict returns 409.
+- Published challenge version content cannot be updated.
+- Invitation cannot be redeemed twice and is not stored in the clear.
+- Organization B cannot read organization A's candidate, challenge, attempt, or asset.
+- A candidate cannot read another candidate's attempt in the same organization.
+- An auditor cannot fetch a submission body.
+- A platform administrator cannot fetch a submission without break-glass, and break-glass writes an audit row first.
+- Candidate attempt JSON does not contain `correctOptionIds`.
+- Outbox retry does not double the score.
+- Deletion anonymizes the targeted candidate and not the neighbor.
+- Log redaction removes a planted token.
+
+Should:
+
+- Permission seed matches the catalog.
+- CSRF header missing on POST returns 403.
+- Idempotency key replay returns the same body.
+- Report CSV has no solution column.
+
+Later phases add the execution checklist as tests that fail the build. A mock provider may exist for unit tests of the state machine. The security gate runs against the real runtime and refuses the mock.
+
+## 3. Fixtures
+
+- Two organizations, two users, one user in both, one candidate in each.
+- One published single-choice version and one free-text version.
+- A frozen clock for deadline tests.
+- Mailpit for the invitation end-to-end test, or an in-memory notification port for API tests and Mailpit only in Playwright.
+
+Tests do not use production dumps. Factories build the smallest graph.
+
+## 4. Authorization tests
+
+A route inventory test imports the FastAPI router and fails if a route other than `/health`, `/ready`, `/auth/login`, `/auth/callback`, and `/invitations:redeem` lacks a permission dependency.
+
+A matrix test, not a snapshot of UI, calls representative routes with each role. The full matrix can be generated from the permission table in the requirements specification so the document and the test share one list once code exists. Until then the table is the spec.
+
+## 5. Tenant isolation tests
+
+For each tenant-owned table the integration suite:
+
+1. Inserts a row as organization A using the app role and the A GUC.
+2. Switches the GUC to organization B.
+3. Asserts `SELECT` by id returns zero rows.
+4. Asserts `UPDATE` affects zero rows.
+
+A second suite uses HTTP and the real session factory so a forgotten `SET LOCAL` in the request path is caught. RLS tests alone would miss a bug that uses the migration role by mistake. The API process in tests uses the `NOBYPASSRLS` role. A test fails the session if the role can bypass RLS.
+
+## 6. End to end
+
+Playwright runs against Compose. The script:
+
+1. Signs in as a recruiter through Keycloak.
+2. Creates the challenge and event through the UI.
+3. Reads the invitation URL from Mailpit's API.
+4. Opens it in a fresh browser context.
+5. Answers and submits.
+6. Signs back in as an interviewer, scores the free-text item, and publishes.
+7. Asserts the candidate context sees the report and a second candidate context does not.
+
+This test is the Phase 1 browser exit. It is slow and runs on pull requests that touch `apps/web` or the attempt API, and nightly on main if the PR cost is too high. It is not replaced by a screenshot.
+
+## 7. Performance
+
+Design targets from the requirements are not gates until an environment exists. The first performance test, before production, is a script that reads an attempt and runs exact-match evaluation with thresholds at the NFR numbers. Failure creates a ticket, not a silent skip. Load testing a sandbox is a Phase 2 item with a quota so the test itself cannot fork-bomb the runner.
+
+## 8. Failure recovery
+
+| Scenario | Expected |
+| --- | --- |
+| Process killed after commit, client retries with the same idempotency key | One attempt, one submit |
+| Worker killed after outbox insert | Evaluation completes after restart |
+| Worker killed during a strategy with an expired lease | Row becomes `timed_out` or is retried if idempotent, never duplicated into the total |
+| Phase 2 worker killed during `provisioning` | Reconciler moves the workspace to `failed` and destroy is attempted |
+| Clock jump on the client | Deadline unchanged |
+
+## 9. Practices
+
+- Tests are deterministic. No sleep when an event or a poll can be used. A short sleep is a last resort and has a comment.
+- Network calls to the real internet are not part of unit tests.
+- Flakes are fixed or removed. Quarantine is visible and expires.
+- A feature pull request names the backlog id and includes the tests that match the risk. A documentation-only change does not require Pytest.
+
+## 10. Definition of "tested"
+
+A behavior is tested when the command in CI runs the assertion and the assertion fails if the behavior is removed. A manual browser pass supplements UI work and is written down in the pull request. It is not a substitute for the isolation suite.

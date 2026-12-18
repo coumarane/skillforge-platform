@@ -1,0 +1,396 @@
+# Database design
+
+| | |
+| --- | --- |
+| Status | Phase 0 baseline. Tables here are the contract for the first Alembic revision. |
+| Version | 0.1.0 |
+| Date | 2026-12-17 |
+
+Engine: PostgreSQL 17. Identifiers are UUID v7, generated in the application, stored as `uuid`. Timestamps are `timestamptz` in UTC. Money is out of scope; durations are integers in seconds. JSON documents are `jsonb` and are validated by Pydantic before insert.
+
+The application role is `NOSUPERUSER NOBYPASSRLS NOCREATEDB`. Migrations run as a separate role that is not used by the API or the worker.
+
+Production schema changes are Alembic revisions only. `metadata.create_all()` is forbidden in application startup and in migration tests.
+
+## 1. Entity relationships
+
+### Identity and organization
+
+```mermaid
+erDiagram
+  USER ||--o{ MEMBERSHIP : has
+  ORGANIZATION ||--o{ MEMBERSHIP : employs
+  MEMBERSHIP ||--o{ MEMBERSHIP_ROLE : granted
+  ROLE ||--o{ MEMBERSHIP_ROLE : is
+  ROLE ||--o{ ROLE_PERMISSION : bundles
+  PERMISSION ||--o{ ROLE_PERMISSION : named
+  ORGANIZATION ||--o{ TEAM : contains
+  TEAM ||--o{ TEAM_MEMBER : includes
+  MEMBERSHIP ||--o{ TEAM_MEMBER : joins
+  USER ||--o{ SESSION : opens
+  ORGANIZATION ||--o{ AUDIT_EVENT : records
+```
+
+### Catalog and assessment
+
+```mermaid
+erDiagram
+  ORGANIZATION ||--o{ CANDIDATE : owns
+  ORGANIZATION ||--o{ JOB_POSITION : defines
+  JOB_POSITION ||--o{ CANDIDATE : targets
+  ORGANIZATION ||--o{ CHALLENGE : owns
+  CHALLENGE ||--o{ CHALLENGE_VERSION : revisions
+  CHALLENGE_VERSION ||--o{ CRITERION : scores
+  CHALLENGE_VERSION ||--o{ ASSET : stores
+  ORGANIZATION ||--o{ ASSESSMENT : templates
+  ASSESSMENT ||--o{ ASSESSMENT_ITEM : includes
+  CHALLENGE_VERSION ||--o{ ASSESSMENT_ITEM : pins
+  ASSESSMENT ||--o{ EVENT : schedules
+  EVENT ||--o{ ASSIGNMENT : grants
+  CANDIDATE ||--o{ ASSIGNMENT : receives
+  ASSIGNMENT ||--o| INVITATION : delivers
+  ASSIGNMENT ||--o| ATTEMPT : starts
+  ATTEMPT ||--o{ ATTEMPT_ITEM : contains
+  ATTEMPT_ITEM ||--o{ SUBMISSION : answers
+  ATTEMPT_ITEM ||--o{ EVALUATION : scored_by
+  ATTEMPT_ITEM ||--o{ MANUAL_REVIEW : reviewed_by
+  ATTEMPT ||--o| REPORT : publishes
+  ATTEMPT ||--o| WORKSPACE : runs
+```
+
+`ATTEMPT` to `ASSIGNMENT` is one current attempt. A cancelled attempt can be replaced only by an explicit new assignment, not by a silent second start. The unique partial index is `assignment_id WHERE state IN ('created','in_progress','submitted','evaluating','evaluated')`.
+
+## 2. Conventions
+
+| Convention | Rule |
+| --- | --- |
+| Primary key | `id uuid` |
+| Tenant | `organization_id uuid not null` on every tenant-owned table except pure junction rows that are reachable only through a tenant-owned parent. Junctions that are queried directly still carry `organization_id`. |
+| Users | Global. A user has no `organization_id`. |
+| Audit of platform actions | `organization_id` nullable |
+| Optimistic lock | `version integer not null default 1` on mutable aggregates listed below |
+| Created | `created_at timestamptz not null default now()` |
+| Updated | `updated_at timestamptz not null default now()` on mutable rows |
+| State | `text` with a `CHECK` constraint, not a native enum, so adding a state is an ordinary migration |
+
+Mutable aggregates with `version`: `organizations`, `challenge_versions` while draft or in review, `assessments`, `attempt_items` for drafts.
+
+## 3. Tables
+
+### 3.1 `users`
+
+| Column | Notes |
+| --- | --- |
+| `id` | PK |
+| `issuer` | OIDC issuer URL |
+| `subject` | OIDC `sub` |
+| `email` | Nullable for invitation-only candidates until they have an email on the profile |
+| `display_name` | |
+| `created_at`, `updated_at` | |
+
+Unique `(issuer, subject)`.
+
+Invitation-only candidates may have a user row with `issuer = 'urn:skillforge:invitation'` and `subject` equal to the candidate id, so sessions have a single user foreign key. This is a proposed identity representation, not a second login protocol.
+
+### 3.2 `organizations`
+
+`id`, `slug` unique, `name`, `status` in `active | suspended | archived`, `region`, `retention_days` default 180, `invitation_ttl_hours` nullable, `branding jsonb`, `quotas jsonb`, `settings jsonb`, `version`, timestamps.
+
+### 3.3 `organization_memberships`
+
+`id`, `organization_id`, `user_id`, `status` in `invited | active | suspended | removed`, timestamps.
+
+Unique `(organization_id, user_id)`.
+
+### 3.4 `permissions`, `roles`, `role_permissions`, `membership_roles`
+
+`permissions.key` is the primary key, text, matching the catalog in the requirements specification.
+
+`roles`: `id`, `key` unique, `scope` in `platform | organization`. System roles are seeded by a migration. They are not tenant-owned in Phase 1.
+
+`role_permissions(role_id, permission_key)`.
+
+`membership_roles(membership_id, role_id, organization_id)`.
+
+Platform Administrator is a role on a membership to a designated platform organization created at install, **or** a row in `platform_administrators(user_id)`. The design uses `platform_administrators(user_id primary key, created_at)` so platform power is not an ordinary tenant role that an Organization Administrator could grant. **This is the chosen shape.**
+
+### 3.5 `teams`, `team_members`
+
+`teams(id, organization_id, name, timestamps)`, unique `(organization_id, name)`.
+
+`team_members(team_id, membership_id, organization_id)`, primary key `(team_id, membership_id)`.
+
+### 3.6 `sessions`
+
+`id`, `user_id`, `organization_id` nullable until selected, `token_hash` unique, `expires_at`, `revoked_at`, `user_agent`, `ip_hash`, `created_at`.
+
+The cookie stores the raw session id. The table stores `sha256` of that id. Raw session ids are not logged.
+
+### 3.7 `job_positions`, `candidates`
+
+`job_positions(id, organization_id, title, description, status, timestamps)`.
+
+`candidates`:
+
+| Column | Notes |
+| --- | --- |
+| `id`, `organization_id` | |
+| `user_id` | Nullable until the invitation user is linked |
+| `email`, `display_name` | |
+| `job_position_id` | Nullable |
+| `status` | `invited \| active \| withdrawn \| archived \| deletion_pending \| deleted` |
+| `legal_hold` | `boolean not null default false` |
+| `retention_delete_at` | Nullable until the event closes |
+| timestamps | |
+
+Index `(organization_id, email)` where `status <> 'deleted'`.
+
+### 3.8 Challenges
+
+`challenge_categories(id, organization_id, name, parent_id nullable)`.
+
+`skills(id, organization_id, key, name)`, unique `(organization_id, key)`.
+
+`tags(id, organization_id, name)`, unique `(organization_id, name)`.
+
+`challenges(id, organization_id, slug, category_id, timestamps)`, unique `(organization_id, slug)`.
+
+`challenge_versions`:
+
+| Column | Notes |
+| --- | --- |
+| `id`, `challenge_id`, `organization_id` | |
+| `version_number` | Integer, unique per challenge |
+| `state` | `draft \| in_review \| published \| archived` |
+| `type_key` | Registry key |
+| `title`, `summary` | |
+| `difficulty` | `beginner \| intermediate \| advanced \| expert` |
+| `estimated_duration_seconds` | |
+| `max_score` | `numeric(8,2)` |
+| `instructions_markdown` | Public |
+| `configuration` | `jsonb`, schema depends on `type_key`. Answer keys live here only if the column is treated as confidential. Preferred: answer keys live in `evaluation_criteria.configuration` and that column is never selected by candidate queries. |
+| `content_digest` | SHA-256 of the canonical public document |
+| `published_at` | |
+| `version` | Optimistic lock while mutable |
+| timestamps | |
+
+A `BEFORE UPDATE` trigger rejects changes to content columns when `OLD.state` is `published` or `archived`. The allowed published transition is `published → archived`, and it may change only `state` and `updated_at`.
+
+`challenge_version_skills(challenge_version_id, skill_id, organization_id)`.
+
+`challenge_version_tags(challenge_version_id, tag_id, organization_id)`.
+
+`challenge_prerequisites(challenge_version_id, prerequisite_version_id, organization_id)`.
+
+`challenge_assets`:
+
+| Column | Notes |
+| --- | --- |
+| `id`, `challenge_version_id`, `organization_id` | |
+| `visibility` | `public \| confidential` |
+| `kind` | `starter \| resource \| setup \| test \| policy \| solution` |
+| `object_key`, `checksum_sha256`, `media_type`, `byte_size` | |
+| timestamps | |
+
+Confidential kinds `test`, `policy`, and `solution` cannot be inserted with `visibility = public`. A check constraint enforces that.
+
+`evaluation_criteria`:
+
+| Column | Notes |
+| --- | --- |
+| `id`, `challenge_version_id`, `organization_id` | |
+| `key`, `name` | Unique `(challenge_version_id, key)` |
+| `weight` | `numeric(8,2)` check `> 0` |
+| `max_score` | `numeric(8,2)` |
+| `strategy_key` | |
+| `required` | `boolean` |
+| `configuration` | `jsonb`. Confidential for objective answer keys. |
+
+### 3.9 Assessments
+
+`assessments(id, organization_id, title, status draft|published|archived, duration_seconds, passing_threshold_percent nullable, randomize_order boolean, tools_policy text, documentation_policy text, version, timestamps)`.
+
+`assessment_items(id, assessment_id, challenge_version_id, organization_id, position, weight, mandatory)`.
+
+The item's `challenge_version_id` must reference a `published` version. Enforced in the service and with a trigger, because a foreign key cannot express "target row's state".
+
+`assessment_events(id, organization_id, assessment_id, mode asynchronous|live, window_start, window_end, status draft|scheduled|open|closed|cancelled, timestamps)`.
+
+`assignments(id, organization_id, event_id, candidate_id, accommodation_seconds default 0, status pending|invited|accepted|in_progress|submitted|expired|cancelled, timestamps)`.
+
+Unique `(event_id, candidate_id)`.
+
+`invitations(id, organization_id, assignment_id unique, token_hash unique, expires_at, used_at, revoked_at, created_at)`.
+
+### 3.10 Attempts and scoring
+
+`attempts`:
+
+| Column | Notes |
+| --- | --- |
+| `id`, `organization_id`, `assignment_id` | |
+| `state` | `created \| in_progress \| submitted \| evaluating \| evaluated \| cancelled \| expired` |
+| `snapshot` | `jsonb` with `schema_version` |
+| `snapshot_digest` | |
+| `server_started_at`, `server_deadline_at`, `submitted_at` | |
+| `score_total`, `score_max` | Nullable until complete |
+| timestamps | |
+
+`attempt_items(id, attempt_id, organization_id, challenge_version_id, position, weight, mandatory, state not_started|in_progress|submitted|evaluated, draft jsonb, draft_version integer, score nullable)`.
+
+`submissions(id, attempt_item_id, organization_id, submitted_at, payload jsonb, object_key nullable, content_digest, is_final boolean)`.
+
+Small knowledge answers live in `payload`. Files live in the object store and `payload` holds the digest. A check requires one of payload or object key.
+
+`evaluations(id, attempt_item_id, criterion_id, organization_id, strategy_key, strategy_version, state queued|running|succeeded|failed|timed_out|cancelled, official boolean, advisory boolean, score, max_score, evidence jsonb, evidence_object_key, lease_expires_at, started_at, finished_at)`.
+
+`official` and `advisory` cannot both be true. AI rows are `advisory = true`, `official = false`.
+
+`manual_reviews(id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments, rubric jsonb, created_at)`.
+
+The latest manual review for a criterion is official. Earlier rows stay.
+
+`reports(id, attempt_id unique, organization_id, state draft|published, snapshot jsonb, published_at, published_by)`.
+
+Publishing copies the scores into `reports.snapshot` so a later rescore does not rewrite a report the candidate already received. A rescore creates a new publication only through an explicit new report action; Phase 1 allows one published report. Reopening is a later story.
+
+### 3.11 Workspaces, outbox, idempotency, audit
+
+`workspaces` is created in the Phase 1 schema so Phase 2 is not a foreign-key surprise, and Phase 1 code does not write it.
+
+`workspaces(id, organization_id, attempt_id, provider_key, external_id, state requested|provisioning|ready|running|stopping|completed|failed|expired|destroying|destroyed, expires_at, usage jsonb, created_at, updated_at)`.
+
+`workspace_events(id, workspace_id, organization_id, from_state, to_state, occurred_at, detail jsonb)` append-only.
+
+`outbox_messages(id, organization_id, event_type, payload jsonb, created_at, published_at, attempts integer)`.
+
+`idempotency_keys(key, organization_id, user_id, request_hash, status_code, response jsonb, created_at, expires_at)`, primary key `(organization_id, key)`.
+
+`audit_events`:
+
+| Column | Notes |
+| --- | --- |
+| `id` | |
+| `organization_id` | Nullable for platform events |
+| `actor_user_id` | Nullable for system jobs |
+| `action`, `resource_type`, `resource_id` | |
+| `correlation_id` | |
+| `occurred_at` | |
+| `metadata` | `jsonb`, no tokens, no answer keys |
+| `prev_hash`, `event_hash` | SHA-256 chain per organization, platform chain for null org |
+
+The application role's grants on `audit_events` are `INSERT` and `SELECT` only.
+
+`erasure_events(id, organization_id, subject_id, erased_at)` records that a candidate was erased, without name or email. Restore procedure replays this list so a backup cannot quietly undo a deletion. See the disaster-recovery design. The application role may `INSERT` and `SELECT` it and may not update or delete it.
+
+`notifications(id, organization_id, recipient, channel, template_key, payload jsonb, state pending|sent|failed, created_at, sent_at)`.
+
+## 4. Indexing
+
+Every tenant table:
+
+- Primary key on `id`.
+- Index on `(organization_id, created_at desc)` unless a more specific index covers the list query.
+
+Additional indexes:
+
+| Index | Purpose |
+| --- | --- |
+| `sessions(token_hash)` unique | Login |
+| `invitations(token_hash)` unique | Redeem |
+| `attempts(organization_id, state, server_deadline_at)` | Expiry sweep |
+| `assignments(organization_id, status)` | Monitor board |
+| `challenge_versions(organization_id, state)` | Library |
+| `audit_events(organization_id, occurred_at desc)` | Auditor list |
+| `outbox_messages(published_at)` where `published_at is null` | Dispatcher |
+| `evaluations(state, lease_expires_at)` where `state = 'running'` | Lease recovery |
+
+Foreign keys are indexed on the referencing column. PostgreSQL does not do that automatically.
+
+## 5. Tenant isolation and row-level security
+
+On each request or job, inside the transaction:
+
+```sql
+SELECT set_config('app.current_organization_id', :org_id, true);
+SELECT set_config('app.current_user_id', :user_id, true);
+SELECT set_config('app.platform_admin', 'off', true);
+```
+
+`true` means the setting is local to the transaction.
+
+Policy shape for a tenant table `t`:
+
+```sql
+ALTER TABLE t ENABLE ROW LEVEL SECURITY;
+ALTER TABLE t FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY t_tenant ON t
+  USING (
+    organization_id = current_setting('app.current_organization_id', true)::uuid
+  )
+  WITH CHECK (
+    organization_id = current_setting('app.current_organization_id', true)::uuid
+  );
+```
+
+`current_setting(..., true)` returns NULL when missing, the cast fails closed, and the policy matches nothing. That is the desired failure mode.
+
+Platform break-glass uses a second policy that also requires `app.platform_admin = 'on'` **and** `app.break_glass = 'on'`. Ordinary platform administration of the `organizations` table uses a dedicated policy on that table only, not a global bypass.
+
+Candidate sessions set `app.current_candidate_id`. Policies on `assignments`, `attempts`, `attempt_items`, `submissions`, and `reports` add:
+
+```text
+candidate_id = current_setting('app.current_candidate_id', true)::uuid
+```
+
+for sessions whose role set is only Candidate. Staff sessions do not set that restriction. Implementing "only Candidate" in RLS means the session sets `app.candidate_scope = 'on'`. If the flag is on, the candidate predicate applies. If a developer forgets the flag, staff queries still require the organization predicate. The dangerous direction is a candidate session with the flag off. The session factory sets the flag from the role set and a test asserts a candidate token cannot read another assignment in the same organization.
+
+Workers set the organization id explicitly from the outbox payload. They do not trust a client header. Jobs that scan expiry across tenants use a maintenance role that is still not a superuser: it may select attempt ids and deadlines, and it switches into a tenant context before mutating.
+
+## 6. Immutability and snapshots
+
+Published `challenge_versions` content is frozen by trigger.
+
+`attempts.snapshot` is written once in the start transaction. A trigger rejects updates to `snapshot` and `snapshot_digest` after insert. State and score columns remain mutable.
+
+`reports.snapshot` is written at publish and then frozen the same way.
+
+Objective answer keys are not copied into the attempt snapshot's candidate-visible projection. The snapshot stores criterion ids and strategy keys. The evaluator loads criterion configuration with a confidential query path. This avoids a snapshot download becoming an answer-key leak.
+
+## 7. Migration strategy
+
+1. Enable `pgcrypto` only if a migration needs it. UUID v7 is generated in Python, so the database does not need a UUID extension for primary keys.
+2. Revision 0001 creates extensions-not-needed tables, constraints, RLS, triggers, and seeds permissions and system roles.
+3. Later revisions are expand then contract. Adding a column is nullable or defaulted. Removing a column waits until no running version reads it.
+4. Data migrations that rewrite candidate content are avoided. Prefer new columns.
+5. A migration test upgrades an empty database from base to head and downgrades one step where the downgrade is safe. Destructive downgrades are documented as irreversible.
+
+Seeded permission keys and role keys are the catalog in the requirements specification. A test compares the seed to that list so the documents cannot drift silently once code exists. Until code exists, reviewers check by hand.
+
+## 8. Retention execution
+
+A scheduled job selects candidates where `retention_delete_at < now()` and `legal_hold = false` and `status <> 'deleted'`.
+
+For each candidate, in one transaction:
+
+- Replace `email` and `display_name` with NULL.
+- Delete or anonymize submissions' personal payload. Score rows may keep numeric scores with the candidate id replaced by NULL if the organization needs aggregate analytics, **or** delete them. Proposed default: delete submissions and keep aggregate template statistics that were already counted without candidate ids.
+- Delete confidential objects after the database commit succeeds, via outbox, so a crash retries deletion.
+- Set status `deleted`.
+- Insert an audit event with no email and no name.
+
+Organization deletion is the same job for every candidate, then the organization status becomes `archived`. Audit events for the organization are retained for the operator's legal period and are not dumped into a candidate export.
+
+## 9. Backup
+
+Backup and restore targets live in `docs/operations/DISASTER_RECOVERY.md`. The schema supports point-in-time recovery: there is no out-of-band store of truth other than object storage. Object storage is backed up on the same schedule, or the restore procedure treats missing objects as a failed asset download rather than as a silent empty file.
+
+## 10. What is intentionally not a table
+
+| Idea | Why it is not a table yet |
+| --- | --- |
+| Per-tenant schema | Operational cost with no isolation benefit beyond RLS for this scale |
+| Event-sourcing log as the primary model | The outbox is enough |
+| A generic EAV properties table | `jsonb` on the few documents that vary by challenge type |
+| Leaderboards | The product must not grow an opaque ranking store by accident |

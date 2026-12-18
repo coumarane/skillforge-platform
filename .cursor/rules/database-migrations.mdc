@@ -1,0 +1,29 @@
+---
+description: Alembic and PostgreSQL migration rules
+globs: "**/alembic/**/*.py"
+alwaysApply: false
+---
+
+# Database migrations
+
+- One revision per logical change. Expand first, contract in a later release when a rolling deploy requires it.
+- New tenant-owned tables include `organization_id`, foreign keys, and indexes on those foreign keys.
+- Enable and force row-level security in the same revision as the table. Add the tenant policy.
+- `audit_events` and `erasure_events` grants are insert and select only.
+- Published `challenge_versions` stay immutable via the trigger. Do not drop that trigger in a data fix.
+- Do not use `op.execute("DROP SCHEMA public CASCADE")` or edit a revision that has already been applied outside your branch.
+- Seeds for permissions and system roles must match the catalog in `docs/product/SOFTWARE_REQUIREMENTS_SPECIFICATION.md`.
+- Downgrades that destroy data are documented as irreversible in the revision docstring.
+
+```python
+# BAD
+op.create_table("notes", sa.Column("id", sa.Integer, primary_key=True))
+
+# GOOD
+op.create_table(
+    "notes",
+    sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+    sa.Column("organization_id", postgresql.UUID(as_uuid=True), nullable=False),
+)
+# then ENABLE and FORCE ROW LEVEL SECURITY and create the tenant policy
+```

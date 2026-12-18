@@ -1,0 +1,25 @@
+---
+description: Terraform and infrastructure change constraints
+globs: "infrastructure/terraform/**/*.tf"
+alwaysApply: false
+---
+
+# Terraform
+
+- Do not run `terraform apply` or create paid resources unless the owner explicitly approves that apply.
+- Modules contain no account ids, no secrets, and no environment-specific candidate data.
+- Environments live under `infrastructure/terraform/environments/` and pass variables into modules.
+- Remote state is encrypted and is not committed. `*.tfstate` stays gitignored.
+- Keep configuration OpenTofu-compatible. The CLI choice is an open owner decision recorded in ADR 0003.
+- Candidate execution infrastructure cannot share an IAM role with the control-plane database or object buckets.
+- Tag every sandbox resource with `skillforge-workspace-id` and `skillforge-organization-id`.
+
+```hcl
+# BAD
+resource "aws_instance" "sandbox" {
+  iam_instance_profile = aws_iam_instance_profile.api.name
+}
+
+# GOOD
+# sandbox profile has no policy that can read the database secret or confidential bucket
+```

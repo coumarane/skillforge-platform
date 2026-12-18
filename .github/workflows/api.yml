@@ -1,0 +1,36 @@
+name: api
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: skillforge
+          POSTGRES_PASSWORD: skillforge
+          POSTGRES_DB: skillforge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U skillforge -d skillforge"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://skillforge_app:skillforge_app@localhost:5432/skillforge
+      MIGRATION_DATABASE_URL: postgresql+psycopg://skillforge:skillforge@localhost:5432/skillforge
+      SKILLFORGE_EXECUTION_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - run: uv run ruff check src tests
+        working-directory: apps/api
+      - run: uv run pytest
+        working-directory: apps/api

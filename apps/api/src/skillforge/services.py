@@ -1,0 +1,1627 @@
+"""Application services. SQL stays parameterized. Tenant context is explicit."""
+
+from __future__ import annotations
+
+import json
+import secrets
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from skillforge.config import get_settings
+from skillforge.db import apply_context
+from skillforge.errors import (
+    Conflict,
+    DeadlinePassed,
+    ManualScoreMissing,
+    NotFound,
+    PermissionDenied,
+    PreconditionFailed,
+    ValidationFailed,
+)
+from skillforge.ids import canonical_hash, hash_secret, uuid7
+from skillforge.logic import (
+    CHALLENGE_TYPES,
+    STRATEGY_VERSIONS,
+    advisory_suggestion,
+    public_projection,
+    score_exact,
+    score_multi,
+    score_trusted_result,
+    transition_workspace,
+    validate_workspace_spec,
+)
+from skillforge.permissions import PERMISSIONS, ROLE_PERMISSIONS
+
+INVITATION_ISSUER = "urn:skillforge:invitation"
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _one(session: Session, sql: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    row = session.execute(text(sql), params or {}).mappings().first()
+    return dict(row) if row else None
+
+
+def _all(session: Session, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    return [dict(row) for row in session.execute(text(sql), params or {}).mappings().all()]
+
+
+def audit(
+    session: Session,
+    *,
+    organization_id: UUID | None,
+    actor_user_id: UUID | None,
+    action: str,
+    resource_type: str,
+    resource_id: str,
+    correlation_id: str,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    previous = session.execute(
+        text(
+            """
+            SELECT event_hash FROM audit_events
+            WHERE organization_id IS NOT DISTINCT FROM :organization_id
+            ORDER BY occurred_at DESC
+            LIMIT 1
+            """
+        ),
+        {"organization_id": organization_id},
+    ).scalar()
+    previous_hash = previous or ("0" * 64)
+    body = json.dumps(
+        {
+            "prev": previous_hash,
+            "action": action,
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "metadata": metadata or {},
+        },
+        sort_keys=True,
+        default=str,
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO audit_events (
+              id, organization_id, actor_user_id, action, resource_type, resource_id,
+              correlation_id, metadata, prev_hash, event_hash
+            ) VALUES (
+              :id, :organization_id, :actor_user_id, :action, :resource_type, :resource_id,
+              :correlation_id, CAST(:metadata AS jsonb), :prev_hash, :event_hash
+            )
+            """
+        ),
+        {
+            "id": uuid7(),
+            "organization_id": organization_id,
+            "actor_user_id": actor_user_id,
+            "action": action,
+            "resource_type": resource_type,
+            "resource_id": resource_id,
+            "correlation_id": correlation_id,
+            "metadata": json.dumps(metadata or {}),
+            "prev_hash": previous_hash,
+            "event_hash": canonical_hash(body),
+        },
+    )
+
+
+def seed(session: Session) -> dict[str, Any]:
+    apply_context(session, organization_id=None, user_id=None, candidate_id=None, platform_admin=True)
+    for key, description in PERMISSIONS.items():
+        session.execute(
+            text("INSERT INTO permissions (key, description) VALUES (:key, :description) ON CONFLICT DO NOTHING"),
+            {"key": key, "description": description},
+        )
+    role_ids: dict[str, UUID] = {}
+    for role_key in ROLE_PERMISSIONS:
+        role_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO roles (id, key, scope)
+                VALUES (:id, :key, 'organization')
+                ON CONFLICT (key) DO NOTHING
+                """
+            ),
+            {"id": role_id, "key": role_key},
+        )
+        stored = session.execute(text("SELECT id FROM roles WHERE key = :key"), {"key": role_key}).scalar_one()
+        role_ids[role_key] = stored
+        for permission in ROLE_PERMISSIONS[role_key]:
+            session.execute(
+                text(
+                    """
+                    INSERT INTO role_permissions (role_id, permission_key)
+                    VALUES (:role_id, :permission_key)
+                    ON CONFLICT DO NOTHING
+                    """
+                ),
+                {"role_id": stored, "permission_key": permission},
+            )
+
+    org_id = uuid7()
+    session.execute(
+        text(
+            """
+            INSERT INTO organizations (id, slug, name, status, settings)
+            VALUES (:id, 'acme', 'Acme Engineering', 'active', CAST(:settings AS jsonb))
+            ON CONFLICT (slug) DO NOTHING
+            """
+        ),
+        {"id": org_id, "settings": json.dumps({"privacyNoticeUrl": "https://example.test/privacy"})},
+    )
+    org = _one(session, "SELECT id FROM organizations WHERE slug = 'acme'")
+    assert org is not None
+    organization_id = org["id"]
+    apply_context(
+        session,
+        organization_id=str(organization_id),
+        user_id=None,
+        candidate_id=None,
+        platform_admin=True,
+    )
+    people = {
+        "admin@acme.test": ("Ada Admin", "organization_administrator", True),
+        "author@acme.test": ("Grace Author", "challenge_author", False),
+        "recruiter@acme.test": ("Rick Recruiter", "recruiter", False),
+        "interviewer@acme.test": ("Ivy Interviewer", "interviewer", False),
+        "auditor@acme.test": ("Aud Auditor", "auditor", False),
+    }
+    user_ids: dict[str, UUID] = {}
+    for email, (name, role_key, is_platform) in people.items():
+        user_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO users (id, issuer, subject, email, display_name)
+                VALUES (:id, 'https://local.skillforge', :subject, :email, :name)
+                ON CONFLICT (issuer, subject) DO NOTHING
+                """
+            ),
+            {"id": user_id, "subject": email, "email": email, "name": name},
+        )
+        stored = session.execute(
+            text("SELECT id FROM users WHERE issuer = 'https://local.skillforge' AND subject = :subject"),
+            {"subject": email},
+        ).scalar_one()
+        user_ids[email] = stored
+        if is_platform:
+            session.execute(
+                text(
+                    "INSERT INTO platform_administrators (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING"
+                ),
+                {"user_id": stored},
+            )
+        membership_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO organization_memberships (id, organization_id, user_id, status)
+                VALUES (:id, :organization_id, :user_id, 'active')
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {"id": membership_id, "organization_id": organization_id, "user_id": stored},
+        )
+        membership = session.execute(
+            text(
+                """
+                SELECT id FROM organization_memberships
+                WHERE organization_id = :organization_id AND user_id = :user_id
+                """
+            ),
+            {"organization_id": organization_id, "user_id": stored},
+        ).scalar_one()
+        session.execute(
+            text(
+                """
+                INSERT INTO membership_roles (membership_id, role_id, organization_id)
+                VALUES (:membership_id, :role_id, :organization_id)
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {
+                "membership_id": membership,
+                "role_id": role_ids[role_key],
+                "organization_id": organization_id,
+            },
+        )
+    return {"organizationId": str(organization_id), "users": {key: str(value) for key, value in user_ids.items()}}
+
+
+def _permissions(session: Session, user_id: UUID, organization_id: UUID | None) -> set[str]:
+    if organization_id is None:
+        return set()
+    rows = session.execute(
+        text(
+            """
+            SELECT rp.permission_key
+            FROM organization_memberships m
+            JOIN membership_roles mr ON mr.membership_id = m.id
+            JOIN role_permissions rp ON rp.role_id = mr.role_id
+            WHERE m.user_id = :user_id
+              AND m.organization_id = :organization_id
+              AND m.status = 'active'
+            """
+        ),
+        {"user_id": user_id, "organization_id": organization_id},
+    ).scalars()
+    return set(rows)
+
+
+def load_principal(session: Session, token: str) -> dict[str, Any]:
+    hashed = hash_secret(token)
+    row = _one(
+        session,
+        """
+        SELECT * FROM sessions
+        WHERE token_hash = :token_hash AND revoked_at IS NULL AND expires_at > now()
+        """,
+        {"token_hash": hashed},
+    )
+    if row is None:
+        raise PermissionDenied("session is missing or expired")
+    apply_context(
+        session,
+        organization_id=str(row["organization_id"]) if row["organization_id"] else None,
+        user_id=str(row["user_id"]),
+        candidate_id=str(row["candidate_id"]) if row["candidate_id"] else None,
+        platform_admin=False,
+    )
+    platform = session.execute(
+        text("SELECT 1 FROM platform_administrators WHERE user_id = :user_id"),
+        {"user_id": row["user_id"]},
+    ).first()
+    permissions = _permissions(session, row["user_id"], row["organization_id"])
+    if row["candidate_id"] is not None:
+        permissions |= {"attempts.take", "reports.read", "candidates.export"}
+    if platform and row["candidate_id"] is None:
+        permissions |= {"platform.organizations.manage", "platform.audit.read"}
+        apply_context(
+            session,
+            organization_id=str(row["organization_id"]) if row["organization_id"] else None,
+            user_id=str(row["user_id"]),
+            candidate_id=None,
+            platform_admin=True,
+        )
+    row["permissions"] = permissions
+    row["platform_admin"] = bool(platform) and row["candidate_id"] is None
+    return row
+
+
+def issue_session(
+    session: Session,
+    *,
+    user_id: UUID,
+    organization_id: UUID | None,
+    candidate_id: UUID | None,
+) -> dict[str, str]:
+    raw = secrets.token_urlsafe(32)
+    csrf = secrets.token_urlsafe(24)
+    session.execute(
+        text(
+            """
+            INSERT INTO sessions (
+              id, user_id, organization_id, candidate_id, token_hash, csrf_token, expires_at
+            ) VALUES (
+              :id, :user_id, :organization_id, :candidate_id, :token_hash, :csrf_token, :expires_at
+            )
+            """
+        ),
+        {
+            "id": uuid7(),
+            "user_id": user_id,
+            "organization_id": organization_id,
+            "candidate_id": candidate_id,
+            "token_hash": hash_secret(raw),
+            "csrf_token": csrf,
+            "expires_at": _now() + timedelta(hours=get_settings().session_ttl_hours),
+        },
+    )
+    return {"token": raw, "csrf": csrf}
+
+
+def dev_login(session: Session, email: str, correlation_id: str) -> dict[str, str]:
+    if get_settings().env != "local" or not get_settings().dev_login_enabled:
+        raise NotFound("not found")
+    user = _one(
+        session,
+        "SELECT id FROM users WHERE email = :email AND issuer = 'https://local.skillforge'",
+        {"email": email},
+    )
+    if user is None:
+        raise NotFound("not found")
+    apply_context(session, organization_id=None, user_id=str(user["id"]), candidate_id=None, platform_admin=False)
+    membership = _one(
+        session,
+        """
+        SELECT organization_id FROM organization_memberships
+        WHERE user_id = :user_id AND status = 'active'
+        ORDER BY created_at
+        LIMIT 1
+        """,
+        {"user_id": user["id"]},
+    )
+    if membership is None:
+        raise PermissionDenied("user has no active organization")
+    apply_context(
+        session,
+        organization_id=str(membership["organization_id"]),
+        user_id=str(user["id"]),
+        candidate_id=None,
+        platform_admin=False,
+    )
+    issued = issue_session(
+        session,
+        user_id=user["id"],
+        organization_id=membership["organization_id"],
+        candidate_id=None,
+    )
+    audit(
+        session,
+        organization_id=membership["organization_id"],
+        actor_user_id=user["id"],
+        action="auth.login",
+        resource_type="session",
+        resource_id=str(user["id"]),
+        correlation_id=correlation_id,
+        metadata={"method": "dev"},
+    )
+    return issued
+
+
+def require(principal: dict[str, Any], permission: str) -> None:
+    if permission not in principal["permissions"]:
+        raise PermissionDenied(f"missing permission {permission}")
+
+
+def create_challenge(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    slug: str,
+    type_key: str,
+    title: str,
+    instructions: str,
+    difficulty: str,
+    options: list[dict[str, str]],
+    correct_option_ids: list[str],
+    scoring: str,
+    rubric_max: Decimal,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "challenges.write")
+    if type_key not in CHALLENGE_TYPES:
+        raise ValidationFailed("unknown challenge type")
+    if CHALLENGE_TYPES[type_key]["workspace"] and not get_settings().execution_enabled:
+        raise ValidationFailed("this challenge type requires execution, which is disabled")
+    challenge_id = uuid7()
+    version_id = uuid7()
+    organization_id = principal["organization_id"]
+    public_config: dict[str, Any] = {"options": options} if options else {}
+    strategy = next(iter(CHALLENGE_TYPES[type_key]["strategies"] - {"ai_advisory", "manual_rubric"}), None)
+    if type_key in {"free_text", "scenario", "system_design", "architecture_diagram", "incident_response", "finops", "code_review"}:
+        strategy = "manual_rubric"
+    if type_key == "multiple_choice":
+        strategy = "multi_match"
+    if type_key in {"single_choice", "true_false"}:
+        strategy = "exact_match"
+    if strategy is None:
+        strategy = "manual_rubric"
+    maximum = rubric_max if strategy == "manual_rubric" else Decimal("1")
+    session.execute(
+        text(
+            """
+            INSERT INTO challenges (id, organization_id, slug)
+            VALUES (:id, :organization_id, :slug)
+            """
+        ),
+        {"id": challenge_id, "organization_id": organization_id, "slug": slug},
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO challenge_versions (
+              id, challenge_id, organization_id, version_number, state, type_key, title,
+              difficulty, estimated_duration_seconds, max_score, instructions_markdown, configuration
+            ) VALUES (
+              :id, :challenge_id, :organization_id, 1, 'draft', :type_key, :title,
+              :difficulty, 600, :max_score, :instructions, CAST(:configuration AS jsonb)
+            )
+            """
+        ),
+        {
+            "id": version_id,
+            "challenge_id": challenge_id,
+            "organization_id": organization_id,
+            "type_key": type_key,
+            "title": title,
+            "difficulty": difficulty,
+            "max_score": maximum,
+            "instructions": instructions,
+            "configuration": json.dumps(public_config),
+        },
+    )
+    confidential = {"correctOptionIds": correct_option_ids, "scoring": scoring}
+    session.execute(
+        text(
+            """
+            INSERT INTO evaluation_criteria (
+              id, challenge_version_id, organization_id, key, name, weight, max_score,
+              strategy_key, required, configuration
+            ) VALUES (
+              :id, :version_id, :organization_id, 'correctness', 'Correctness', :weight, :max_score,
+              :strategy_key, true, CAST(:configuration AS jsonb)
+            )
+            """
+        ),
+        {
+            "id": uuid7(),
+            "version_id": version_id,
+            "organization_id": organization_id,
+            "weight": maximum,
+            "max_score": maximum,
+            "strategy_key": strategy,
+            "configuration": json.dumps(confidential),
+        },
+    )
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=principal["user_id"],
+        action="challenge.draft",
+        resource_type="challenge_version",
+        resource_id=str(version_id),
+        correlation_id=correlation_id,
+    )
+    return {"challengeId": str(challenge_id), "versionId": str(version_id), "state": "draft"}
+
+
+def publish_version(session: Session, principal: dict[str, Any], version_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "challenges.publish")
+    version = _one(
+        session,
+        "SELECT * FROM challenge_versions WHERE id = :id",
+        {"id": version_id},
+    )
+    if version is None:
+        raise NotFound("challenge version not found")
+    if version["state"] not in {"draft", "in_review"}:
+        raise Conflict("only a draft or in-review version can be published")
+    spec = CHALLENGE_TYPES[version["type_key"]]
+    if spec["workspace"] and not get_settings().execution_enabled:
+        raise ValidationFailed("execution is disabled")
+    criteria = _all(
+        session,
+        "SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id",
+        {"id": version_id},
+    )
+    if not criteria:
+        raise ValidationFailed("at least one criterion is required")
+    allowed = spec["strategies"]
+    for criterion in criteria:
+        if criterion["strategy_key"] not in allowed:
+            raise ValidationFailed("criterion strategy is not allowed for this type")
+    maximum = sum((Decimal(str(item["max_score"])) for item in criteria), Decimal("0"))
+    digest = canonical_hash(version["instructions_markdown"] + json.dumps(version["configuration"], sort_keys=True, default=str))
+    session.execute(
+        text(
+            """
+            UPDATE challenge_versions
+            SET state = 'published', published_at = now(), max_score = :max_score,
+                content_digest = :digest, updated_at = now()
+            WHERE id = :id AND state IN ('draft', 'in_review')
+            """
+        ),
+        {"id": version_id, "max_score": maximum, "digest": digest},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="challenge.publish",
+        resource_type="challenge_version",
+        resource_id=str(version_id),
+        correlation_id=correlation_id,
+    )
+    return {"versionId": str(version_id), "state": "published"}
+
+
+def create_event_with_item(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    version_id: UUID,
+    title: str,
+    duration_seconds: int,
+    window_start: datetime,
+    window_end: datetime,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.write")
+    version = _one(
+        session,
+        "SELECT id, state FROM challenge_versions WHERE id = :id",
+        {"id": version_id},
+    )
+    if version is None or version["state"] != "published":
+        raise NotFound("published challenge version not found")
+    assessment_id = uuid7()
+    item_id = uuid7()
+    event_id = uuid7()
+    organization_id = principal["organization_id"]
+    session.execute(
+        text(
+            """
+            INSERT INTO assessments (
+              id, organization_id, title, status, duration_seconds, tools_policy, documentation_policy
+            ) VALUES (
+              :id, :organization_id, :title, 'published', :duration_seconds,
+              'No external collaboration.', 'Language documentation is allowed.'
+            )
+            """
+        ),
+        {
+            "id": assessment_id,
+            "organization_id": organization_id,
+            "title": title,
+            "duration_seconds": duration_seconds,
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO assessment_items (
+              id, assessment_id, challenge_version_id, organization_id, position, weight, mandatory
+            ) VALUES (
+              :id, :assessment_id, :version_id, :organization_id, 1, 1, true
+            )
+            """
+        ),
+        {
+            "id": item_id,
+            "assessment_id": assessment_id,
+            "version_id": version_id,
+            "organization_id": organization_id,
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO assessment_events (
+              id, organization_id, assessment_id, mode, window_start, window_end, status
+            ) VALUES (
+              :id, :organization_id, :assessment_id, 'asynchronous', :window_start, :window_end, 'open'
+            )
+            """
+        ),
+        {
+            "id": event_id,
+            "organization_id": organization_id,
+            "assessment_id": assessment_id,
+            "window_start": window_start,
+            "window_end": window_end,
+        },
+    )
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=principal["user_id"],
+        action="assessment.schedule",
+        resource_type="assessment_event",
+        resource_id=str(event_id),
+        correlation_id=correlation_id,
+    )
+    return {"assessmentId": str(assessment_id), "eventId": str(event_id)}
+
+
+def _ensure_candidate_membership(session: Session, organization_id: UUID, user_id: UUID) -> None:
+    existing = _one(
+        session,
+        """
+        SELECT id FROM organization_memberships
+        WHERE organization_id = :organization_id AND user_id = :user_id
+        """,
+        {"organization_id": organization_id, "user_id": user_id},
+    )
+    role = _one(session, "SELECT id FROM roles WHERE key = 'candidate'", {})
+    if role is None:
+        raise Conflict("the candidate role is not seeded")
+    if existing is None:
+        membership_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO organization_memberships (id, organization_id, user_id, status)
+                VALUES (:id, :organization_id, :user_id, 'active')
+                """
+            ),
+            {"id": membership_id, "organization_id": organization_id, "user_id": user_id},
+        )
+    else:
+        membership_id = existing["id"]
+        session.execute(
+            text(
+                """
+                UPDATE organization_memberships
+                SET status = 'active', updated_at = now()
+                WHERE id = :id
+                """
+            ),
+            {"id": membership_id},
+        )
+    session.execute(
+        text(
+            """
+            INSERT INTO membership_roles (membership_id, role_id, organization_id)
+            VALUES (:membership_id, :role_id, :organization_id)
+            ON CONFLICT DO NOTHING
+            """
+        ),
+        {
+            "membership_id": membership_id,
+            "role_id": role["id"],
+            "organization_id": organization_id,
+        },
+    )
+
+
+def invite_candidate(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    event_id: UUID,
+    email: str,
+    display_name: str,
+    accommodation_seconds: int,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.invite")
+    event = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
+    if event is None:
+        raise NotFound("event not found")
+    organization_id = principal["organization_id"]
+    candidate = _one(
+        session,
+        """
+        SELECT id, user_id FROM candidates
+        WHERE organization_id = :organization_id AND email = :email AND status <> 'deleted'
+        """,
+        {"organization_id": organization_id, "email": email},
+    )
+    if candidate is None:
+        user_id = uuid7()
+        candidate_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO users (id, issuer, subject, email, display_name)
+                VALUES (:id, :issuer, :subject, :email, :display_name)
+                """
+            ),
+            {
+                "id": user_id,
+                "issuer": INVITATION_ISSUER,
+                "subject": str(candidate_id),
+                "email": email,
+                "display_name": display_name,
+            },
+        )
+        session.execute(
+            text(
+                """
+                INSERT INTO candidates (id, organization_id, user_id, email, display_name, status)
+                VALUES (:id, :organization_id, :user_id, :email, :display_name, 'invited')
+                """
+            ),
+            {
+                "id": candidate_id,
+                "organization_id": organization_id,
+                "user_id": user_id,
+                "email": email,
+                "display_name": display_name,
+            },
+        )
+        candidate = {"id": candidate_id, "user_id": user_id}
+    _ensure_candidate_membership(session, organization_id, candidate["user_id"])
+    assignment_id = uuid7()
+    session.execute(
+        text(
+            """
+            INSERT INTO assignments (
+              id, organization_id, event_id, candidate_id, accommodation_seconds, status
+            ) VALUES (
+              :id, :organization_id, :event_id, :candidate_id, :accommodation_seconds, 'invited'
+            )
+            """
+        ),
+        {
+            "id": assignment_id,
+            "organization_id": organization_id,
+            "event_id": event_id,
+            "candidate_id": candidate["id"],
+            "accommodation_seconds": accommodation_seconds,
+        },
+    )
+    raw_token = secrets.token_urlsafe(32)
+    session.execute(
+        text(
+            """
+            INSERT INTO invitations (id, organization_id, assignment_id, token_hash, expires_at)
+            VALUES (:id, :organization_id, :assignment_id, :token_hash, :expires_at)
+            """
+        ),
+        {
+            "id": uuid7(),
+            "organization_id": organization_id,
+            "assignment_id": assignment_id,
+            "token_hash": hash_secret(raw_token),
+            "expires_at": _now() + timedelta(hours=get_settings().invitation_ttl_hours),
+        },
+    )
+    link = f"{get_settings().public_app_url}/exam/invite?token={raw_token}"
+    session.execute(
+        text(
+            """
+            INSERT INTO notifications (
+              id, organization_id, recipient, channel, template_key, payload, state
+            ) VALUES (
+              :id, :organization_id, :recipient, 'email', 'invitation', CAST(:payload AS jsonb), 'pending'
+            )
+            """
+        ),
+        {
+            "id": uuid7(),
+            "organization_id": organization_id,
+            "recipient": email,
+            "payload": json.dumps({"link": link, "organization": "stored-separately"}),
+        },
+    )
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=principal["user_id"],
+        action="invitation.issued",
+        resource_type="assignment",
+        resource_id=str(assignment_id),
+        correlation_id=correlation_id,
+    )
+    result: dict[str, Any] = {"assignmentId": str(assignment_id), "candidateId": str(candidate["id"])}
+    if get_settings().env == "local":
+        result["token"] = raw_token
+    return result
+
+
+def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict[str, str]:
+    found = _one(
+        session,
+        "SELECT * FROM skillforge_lookup_invitation(:token_hash)",
+        {"token_hash": hash_secret(token)},
+    )
+    if found is None or found["used_at"] is not None or found["revoked_at"] is not None:
+        raise NotFound("invitation not found")
+    if found["expires_at"] < _now():
+        raise NotFound("invitation not found")
+    apply_context(
+        session,
+        organization_id=str(found["organization_id"]),
+        user_id=None,
+        candidate_id=None,
+        platform_admin=False,
+    )
+    assignment = _one(session, "SELECT * FROM assignments WHERE id = :id", {"id": found["assignment_id"]})
+    if assignment is None:
+        raise NotFound("invitation not found")
+    candidate = _one(session, "SELECT * FROM candidates WHERE id = :id", {"id": assignment["candidate_id"]})
+    if candidate is None or candidate["user_id"] is None:
+        raise NotFound("invitation not found")
+    locked = _one(
+        session,
+        "SELECT used_at, revoked_at, expires_at FROM invitations WHERE id = :id FOR UPDATE",
+        {"id": found["id"]},
+    )
+    if (
+        locked is None
+        or locked["used_at"] is not None
+        or locked["revoked_at"] is not None
+        or locked["expires_at"] < _now()
+    ):
+        raise NotFound("invitation not found")
+    session.execute(
+        text("UPDATE invitations SET used_at = now() WHERE id = :id AND used_at IS NULL"),
+        {"id": found["id"]},
+    )
+    session.execute(
+        text("UPDATE assignments SET status = 'accepted', updated_at = now() WHERE id = :id"),
+        {"id": assignment["id"]},
+    )
+    session.execute(
+        text("UPDATE candidates SET status = 'active', updated_at = now() WHERE id = :id"),
+        {"id": candidate["id"]},
+    )
+    issued = issue_session(
+        session,
+        user_id=candidate["user_id"],
+        organization_id=found["organization_id"],
+        candidate_id=candidate["id"],
+    )
+    audit(
+        session,
+        organization_id=found["organization_id"],
+        actor_user_id=candidate["user_id"],
+        action="invitation.redeemed",
+        resource_type="assignment",
+        resource_id=str(assignment["id"]),
+        correlation_id=correlation_id,
+    )
+    issued["assignmentId"] = str(assignment["id"])
+    return issued
+
+
+def start_attempt(
+    session: Session,
+    principal: dict[str, Any],
+    assignment_id: UUID,
+    *,
+    now: datetime | None = None,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "attempts.take")
+    now = now or _now()
+    assignment = _one(session, "SELECT * FROM assignments WHERE id = :id", {"id": assignment_id})
+    if assignment is None:
+        raise NotFound("assignment not found")
+    if principal["candidate_id"] and assignment["candidate_id"] != principal["candidate_id"]:
+        raise NotFound("assignment not found")
+    apply_context(
+        session,
+        organization_id=str(principal["organization_id"]),
+        user_id=str(principal["user_id"]),
+        candidate_id=None,
+        platform_admin=False,
+    )
+    event = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": assignment["event_id"]})
+
+    if event is None or event["status"] != "open" or not (event["window_start"] <= now <= event["window_end"]):
+        raise Conflict("the assessment window is not open")
+    existing = _one(session, "SELECT id, state FROM attempts WHERE assignment_id = :id", {"id": assignment_id})
+    if existing is not None:
+        return {"attemptId": str(existing["id"]), "state": existing["state"], "replayed": True}
+    assessment = _one(session, "SELECT * FROM assessments WHERE id = :id", {"id": event["assessment_id"]})
+    items = _all(
+        session,
+        """
+        SELECT ai.*, cv.title, cv.type_key, cv.instructions_markdown, cv.configuration, cv.content_digest
+        FROM assessment_items ai
+        JOIN challenge_versions cv ON cv.id = ai.challenge_version_id
+        WHERE ai.assessment_id = :assessment_id
+        ORDER BY ai.position
+        """,
+        {"assessment_id": event["assessment_id"]},
+    )
+    snapshot_items = []
+    for item in items:
+        criteria = _all(
+            session,
+            """
+            SELECT id, key, weight, max_score, strategy_key, required
+            FROM evaluation_criteria WHERE challenge_version_id = :id
+            """,
+            {"id": item["challenge_version_id"]},
+        )
+        snapshot_items.append(
+            {
+                "challengeVersionId": str(item["challenge_version_id"]),
+                "position": item["position"],
+                "weight": float(item["weight"]),
+                "mandatory": item["mandatory"],
+                "title": item["title"],
+                "type": item["type_key"],
+                "instructionsMarkdown": item["instructions_markdown"],
+                "publicConfig": public_projection(item["type_key"], item["configuration"] or {}),
+                "contentDigest": item["content_digest"],
+                "criteria": [
+                    {
+                        "id": str(criterion["id"]),
+                        "key": criterion["key"],
+                        "weight": float(criterion["weight"]),
+                        "maxScore": float(criterion["max_score"]),
+                        "strategyKey": criterion["strategy_key"],
+                        "required": criterion["required"],
+                    }
+                    for criterion in criteria
+                ],
+            }
+        )
+    assert assessment is not None
+    deadline = now + timedelta(seconds=int(assessment["duration_seconds"]) + int(assignment["accommodation_seconds"]))
+    snapshot = {
+        "schemaVersion": 1,
+        "durationSeconds": assessment["duration_seconds"],
+        "toolsPolicy": assessment["tools_policy"],
+        "documentationPolicy": assessment["documentation_policy"],
+        "items": snapshot_items,
+    }
+    snapshot_text = json.dumps(snapshot, sort_keys=True)
+    attempt_id = uuid7()
+    session.execute(
+        text(
+            """
+            INSERT INTO attempts (
+              id, organization_id, assignment_id, candidate_id, state, snapshot, snapshot_digest,
+              server_started_at, server_deadline_at, observation_enabled
+            ) VALUES (
+              :id, :organization_id, :assignment_id, :candidate_id, 'in_progress',
+              CAST(:snapshot AS jsonb), :digest, :started, :deadline, false
+            )
+            ON CONFLICT (assignment_id) DO NOTHING
+            RETURNING id
+            """
+        ),
+        {
+            "id": attempt_id,
+            "organization_id": principal["organization_id"],
+            "assignment_id": assignment_id,
+            "candidate_id": assignment["candidate_id"],
+            "snapshot": snapshot_text,
+            "digest": canonical_hash(snapshot_text),
+            "started": now,
+            "deadline": deadline,
+        },
+    )
+    inserted = session.execute(
+        text("SELECT id FROM attempts WHERE id = :id"),
+        {"id": attempt_id},
+    ).scalar_one_or_none()
+    if inserted is None:
+        winner = _one(
+            session,
+            "SELECT id, state FROM attempts WHERE assignment_id = :id",
+            {"id": assignment_id},
+        )
+        if winner is None:
+            raise Conflict("the attempt could not be started")
+        return {"attemptId": str(winner["id"]), "state": winner["state"], "replayed": True}
+    for item in items:
+        session.execute(
+            text(
+                """
+                INSERT INTO attempt_items (
+                  id, attempt_id, organization_id, candidate_id, challenge_version_id,
+                  position, weight, mandatory, state
+                ) VALUES (
+                  :id, :attempt_id, :organization_id, :candidate_id, :challenge_version_id,
+                  :position, :weight, :mandatory, 'in_progress'
+                )
+                """
+            ),
+            {
+                "id": uuid7(),
+                "attempt_id": attempt_id,
+                "organization_id": principal["organization_id"],
+                "candidate_id": assignment["candidate_id"],
+                "challenge_version_id": item["challenge_version_id"],
+                "position": item["position"],
+                "weight": item["weight"],
+                "mandatory": item["mandatory"],
+            },
+        )
+    session.execute(
+        text("UPDATE assignments SET status = 'in_progress', updated_at = now() WHERE id = :id"),
+        {"id": assignment_id},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="attempt.started",
+        resource_type="attempt",
+        resource_id=str(attempt_id),
+        correlation_id=correlation_id,
+    )
+    return {"attemptId": str(attempt_id), "state": "in_progress", "serverDeadlineAt": deadline.isoformat()}
+
+
+def _attempt_for_principal(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
+    attempt = _one(session, "SELECT * FROM attempts WHERE id = :id", {"id": attempt_id})
+    if attempt is None:
+        raise NotFound("attempt not found")
+    if principal["candidate_id"] and attempt["candidate_id"] != principal["candidate_id"]:
+        raise NotFound("attempt not found")
+    return attempt
+
+
+def save_draft(
+    session: Session,
+    principal: dict[str, Any],
+    attempt_id: UUID,
+    item_id: UUID,
+    draft: dict[str, Any],
+    draft_version: int,
+) -> dict[str, Any]:
+    require(principal, "attempts.take")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    if attempt["state"] != "in_progress":
+        raise Conflict("attempt is not in progress")
+    if _now() > attempt["server_deadline_at"]:
+        session.execute(text("UPDATE attempts SET state = 'expired', updated_at = now() WHERE id = :id"), {"id": attempt_id})
+        raise DeadlinePassed("the server deadline has passed")
+    item = _one(session, "SELECT * FROM attempt_items WHERE id = :id AND attempt_id = :attempt_id", {"id": item_id, "attempt_id": attempt_id})
+    if item is None:
+        raise NotFound("item not found")
+    if item["draft_version"] != draft_version:
+        raise PreconditionFailed("the draft was updated in another tab")
+    session.execute(
+        text(
+            """
+            UPDATE attempt_items
+            SET draft = CAST(:draft AS jsonb), draft_version = draft_version + 1, state = 'in_progress'
+            WHERE id = :id AND draft_version = :draft_version
+            """
+        ),
+        {"id": item_id, "draft": json.dumps(draft), "draft_version": draft_version},
+    )
+    return {"draftVersion": draft_version + 1}
+
+
+def candidate_view(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    items = _all(
+        session,
+        "SELECT * FROM attempt_items WHERE attempt_id = :id ORDER BY position",
+        {"id": attempt_id},
+    )
+    snapshot_by_version = {item["challengeVersionId"]: item for item in attempt["snapshot"]["items"]}
+    projected = []
+    for item in items:
+        public = snapshot_by_version[str(item["challenge_version_id"])]
+        body = dict(public)
+        body.pop("criteria", None)
+        projected.append(
+            {
+                "id": str(item["id"]),
+                "position": item["position"],
+                "state": item["state"],
+                "draft": item["draft"],
+                "draftVersion": item["draft_version"],
+                "title": body["title"],
+                "type": body["type"],
+                "instructionsMarkdown": body["instructionsMarkdown"],
+                "publicConfig": body["publicConfig"],
+            }
+        )
+    payload = {
+        "id": str(attempt["id"]),
+        "state": attempt["state"],
+        "serverNow": _now().isoformat(),
+        "serverDeadlineAt": attempt["server_deadline_at"].isoformat(),
+        "policy": {
+            "tools": attempt["snapshot"]["toolsPolicy"],
+            "documentation": attempt["snapshot"]["documentationPolicy"],
+        },
+        "items": projected,
+        "observationEnabled": attempt["observation_enabled"],
+    }
+    encoded = json.dumps(payload)
+    if "correctOptionIds" in encoded:
+        raise RuntimeError("candidate projection leaked an answer key")
+    return payload
+
+
+def submit_attempt(
+    session: Session,
+    principal: dict[str, Any],
+    attempt_id: UUID,
+    *,
+    now: datetime | None = None,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "attempts.take")
+    now = now or _now()
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    if attempt["state"] in {"submitted", "evaluating", "evaluated"}:
+        return {"attemptId": str(attempt_id), "state": attempt["state"], "replayed": True}
+    if now > attempt["server_deadline_at"]:
+        session.execute(text("UPDATE attempts SET state = 'expired', updated_at = now() WHERE id = :id"), {"id": attempt_id})
+        raise DeadlinePassed("the server deadline has passed")
+    items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
+    for item in items:
+        payload = json.dumps(item["draft"], sort_keys=True, default=str)
+        session.execute(
+            text(
+                """
+                INSERT INTO submissions (
+                  id, attempt_item_id, organization_id, candidate_id, submitted_at, payload, content_digest, is_final
+                ) VALUES (
+                  :id, :item_id, :organization_id, :candidate_id, :submitted_at, CAST(:payload AS jsonb), :digest, true
+                )
+                """
+            ),
+            {
+                "id": uuid7(),
+                "item_id": item["id"],
+                "organization_id": attempt["organization_id"],
+                "candidate_id": attempt["candidate_id"],
+                "submitted_at": now,
+                "payload": payload,
+                "digest": canonical_hash(payload),
+            },
+        )
+        session.execute(
+            text("UPDATE attempt_items SET state = 'submitted' WHERE id = :id"),
+            {"id": item["id"]},
+        )
+    session.execute(
+        text(
+            """
+            UPDATE attempts
+            SET state = 'submitted', submitted_at = :submitted_at, updated_at = now()
+            WHERE id = :id
+            """
+        ),
+        {"id": attempt_id, "submitted_at": now},
+    )
+    session.execute(
+        text("UPDATE assignments SET status = 'submitted', updated_at = now() WHERE id = :id"),
+        {"id": attempt["assignment_id"]},
+    )
+    evaluate_attempt(session, attempt["organization_id"], attempt_id)
+    outbox_id = uuid7()
+    session.execute(
+        text(
+            """
+            INSERT INTO outbox_messages (id, organization_id, event_type, payload, published_at)
+            VALUES (
+              :id, :organization_id, 'evaluation.requested', CAST(:payload AS jsonb), now()
+            )
+            """
+        ),
+        {
+            "id": outbox_id,
+            "organization_id": attempt["organization_id"],
+            "payload": json.dumps({"attemptId": str(attempt_id)}),
+        },
+    )
+    audit(
+        session,
+        organization_id=attempt["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="attempt.submitted",
+        resource_type="attempt",
+        resource_id=str(attempt_id),
+        correlation_id=correlation_id,
+    )
+    refreshed = _one(session, "SELECT state, score_total FROM attempts WHERE id = :id", {"id": attempt_id})
+    assert refreshed is not None
+    return {"attemptId": str(attempt_id), "state": refreshed["state"], "scoreTotal": refreshed["score_total"]}
+
+
+def evaluate_attempt(session: Session, organization_id: UUID, attempt_id: UUID) -> None:
+    apply_context(session, organization_id=str(organization_id), user_id=None, candidate_id=None, platform_admin=False)
+    items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
+    for item in items:
+        criteria = _all(
+            session,
+            "SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id",
+            {"id": item["challenge_version_id"]},
+        )
+        submission = item["draft"] or {}
+        for criterion in criteria:
+            existing = _one(
+                session,
+                """
+                SELECT id FROM evaluations
+                WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id AND official = true AND state = 'succeeded'
+                """,
+                {"item_id": item["id"], "criterion_id": criterion["id"]},
+            )
+            if existing is not None or criterion["strategy_key"] == "manual_rubric":
+                continue
+            maximum = Decimal(str(criterion["max_score"]))
+            configuration = criterion["configuration"] or {}
+            advisory = criterion["strategy_key"] == "ai_advisory"
+            if criterion["strategy_key"] == "exact_match":
+                score = score_exact(submission, configuration, maximum)
+                evidence = {"matched": score == maximum}
+            elif criterion["strategy_key"] == "multi_match":
+                score = score_multi(submission, configuration, maximum)
+                evidence = {"scoring": configuration.get("scoring", "all_or_nothing")}
+            elif criterion["strategy_key"] in {"unit_test", "script", "kubernetes_api", "terraform_plan", "conftest"}:
+                score = score_trusted_result(submission.get("trustedResult") or {"source": "candidate"}, maximum)
+                evidence = {"source": "trusted-runner"}
+            elif advisory:
+                score = None
+                evidence = advisory_suggestion(submission)
+            else:
+                continue
+            if evidence and "correctOptionIds" in json.dumps(evidence):
+                raise RuntimeError("evidence must not contain the answer key")
+            session.execute(
+                text(
+                    """
+                    INSERT INTO evaluations (
+                      id, attempt_item_id, criterion_id, organization_id, strategy_key, strategy_version,
+                      state, official, advisory, score, max_score, evidence, finished_at
+                    ) VALUES (
+                      :id, :item_id, :criterion_id, :organization_id, :strategy_key, :strategy_version,
+                      'succeeded', :official, :advisory, :score, :max_score, CAST(:evidence AS jsonb), now()
+                    )
+                    """
+                ),
+                {
+                    "id": uuid7(),
+                    "item_id": item["id"],
+                    "criterion_id": criterion["id"],
+                    "organization_id": organization_id,
+                    "strategy_key": criterion["strategy_key"],
+                    "strategy_version": STRATEGY_VERSIONS.get(criterion["strategy_key"], "1"),
+                    "official": not advisory,
+                    "advisory": advisory,
+                    "score": score,
+                    "max_score": maximum,
+                    "evidence": json.dumps(evidence),
+                },
+            )
+    recompute_scores(session, attempt_id)
+    session.execute(
+        text("UPDATE attempts SET state = 'evaluated', updated_at = now() WHERE id = :id AND state IN ('submitted', 'evaluating', 'evaluated')"),
+        {"id": attempt_id},
+    )
+
+
+def recompute_scores(session: Session, attempt_id: UUID) -> None:
+    items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
+    total = Decimal("0")
+    maximum = Decimal("0")
+    complete = True
+    for item in items:
+        criteria = _all(
+            session,
+            "SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id",
+            {"id": item["challenge_version_id"]},
+        )
+        weight_sum = sum((Decimal(str(criterion["weight"])) for criterion in criteria), Decimal("0"))
+        earned = Decimal("0")
+        max_points = Decimal("0")
+        for criterion in criteria:
+            max_points += Decimal(str(criterion["max_score"]))
+            if criterion["strategy_key"] == "manual_rubric":
+                review = _one(
+                    session,
+                    """
+                    SELECT score FROM manual_reviews
+                    WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    {"item_id": item["id"], "criterion_id": criterion["id"]},
+                )
+                if review is None:
+                    if criterion["required"]:
+                        complete = False
+                    continue
+                earned += Decimal(str(review["score"]))
+                continue
+            if criterion["strategy_key"] == "ai_advisory":
+                continue
+            official = _one(
+                session,
+                """
+                SELECT score FROM evaluations
+                WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id
+                  AND official = true AND state = 'succeeded'
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                {"item_id": item["id"], "criterion_id": criterion["id"]},
+            )
+            if official is None:
+                if criterion["required"]:
+                    complete = False
+                continue
+            earned += Decimal(str(official["score"]))
+        if weight_sum == 0:
+            continue
+        item_score = (earned * Decimal(str(item["weight"])) / weight_sum).quantize(Decimal("0.01"))
+        item_max = (max_points * Decimal(str(item["weight"])) / weight_sum).quantize(Decimal("0.01"))
+        session.execute(
+            text("UPDATE attempt_items SET score = :score WHERE id = :id"),
+            {"id": item["id"], "score": item_score},
+        )
+        total += item_score
+        maximum += item_max
+    session.execute(
+        text(
+            """
+            UPDATE attempts
+            SET score_total = :total, score_max = :maximum, updated_at = now()
+            WHERE id = :id
+            """
+        ),
+        {
+            "id": attempt_id,
+            "total": total if complete else None,
+            "maximum": maximum if complete else None,
+        },
+    )
+
+
+def add_manual_review(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    attempt_id: UUID,
+    item_id: UUID,
+    score: Decimal,
+    comments: str,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.score")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    item = _one(
+        session,
+        "SELECT * FROM attempt_items WHERE id = :id AND attempt_id = :attempt_id",
+        {"id": item_id, "attempt_id": attempt_id},
+    )
+    if item is None:
+        raise NotFound("item not found")
+    criterion = _one(
+        session,
+        """
+        SELECT * FROM evaluation_criteria
+        WHERE challenge_version_id = :version_id AND strategy_key = 'manual_rubric'
+        """,
+        {"version_id": item["challenge_version_id"]},
+    )
+    if criterion is None:
+        raise NotFound("rubric not found")
+    maximum = Decimal(str(criterion["max_score"]))
+    if score < 0 or score > maximum:
+        raise ValidationFailed("score is outside the criterion range")
+    session.execute(
+        text(
+            """
+            INSERT INTO manual_reviews (
+              id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments, rubric
+            ) VALUES (
+              :id, :item_id, :criterion_id, :organization_id, :reviewer_id, :score, :comments, CAST(:rubric AS jsonb)
+            )
+            """
+        ),
+        {
+            "id": uuid7(),
+            "item_id": item_id,
+            "criterion_id": criterion["id"],
+            "organization_id": attempt["organization_id"],
+            "reviewer_id": principal["user_id"],
+            "score": score,
+            "comments": comments,
+            "rubric": json.dumps({"score": str(score)}),
+        },
+    )
+    recompute_scores(session, attempt_id)
+    audit(
+        session,
+        organization_id=attempt["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="attempt.scored",
+        resource_type="attempt_item",
+        resource_id=str(item_id),
+        correlation_id=correlation_id,
+    )
+    return {"attemptId": str(attempt_id), "itemId": str(item_id), "score": score}
+
+
+def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "reports.publish")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
+    for item in items:
+        criteria = _all(
+            session,
+            """
+            SELECT id, required, strategy_key FROM evaluation_criteria
+            WHERE challenge_version_id = :id AND strategy_key = 'manual_rubric' AND required = true
+            """,
+            {"id": item["challenge_version_id"]},
+        )
+        for criterion in criteria:
+            review = _one(
+                session,
+                """
+                SELECT id FROM manual_reviews
+                WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id
+                """,
+                {"item_id": item["id"], "criterion_id": criterion["id"]},
+            )
+            if review is None:
+                raise ManualScoreMissing("a required manual criterion is unscored")
+    if attempt["score_total"] is None:
+        raise ManualScoreMissing("the attempt score is incomplete")
+    existing = _one(session, "SELECT id, state FROM reports WHERE attempt_id = :id", {"id": attempt_id})
+    if existing and existing["state"] == "published":
+        return {"reportId": str(existing["id"]), "state": "published", "replayed": True}
+    report_id = existing["id"] if existing else uuid7()
+    snapshot = {
+        "scoreTotal": float(attempt["score_total"]),
+        "scoreMax": float(attempt["score_max"]),
+        "statement": "A person is responsible for any employment decision. This report is evidence, not a hiring rank.",
+    }
+    if existing:
+        session.execute(
+            text(
+                """
+                UPDATE reports
+                SET state = 'published', snapshot = CAST(:snapshot AS jsonb), published_at = now(), published_by = :user_id
+                WHERE id = :id
+                """
+            ),
+            {"id": report_id, "snapshot": json.dumps(snapshot), "user_id": principal["user_id"]},
+        )
+    else:
+        session.execute(
+            text(
+                """
+                INSERT INTO reports (
+                  id, attempt_id, organization_id, candidate_id, state, snapshot, published_at, published_by
+                ) VALUES (
+                  :id, :attempt_id, :organization_id, :candidate_id, 'published',
+                  CAST(:snapshot AS jsonb), now(), :user_id
+                )
+                """
+            ),
+            {
+                "id": report_id,
+                "attempt_id": attempt_id,
+                "organization_id": attempt["organization_id"],
+                "candidate_id": attempt["candidate_id"],
+                "snapshot": json.dumps(snapshot),
+                "user_id": principal["user_id"],
+            },
+        )
+    audit(
+        session,
+        organization_id=attempt["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="report.published",
+        resource_type="report",
+        resource_id=str(report_id),
+        correlation_id=correlation_id,
+    )
+    return {"reportId": str(report_id), "state": "published", "snapshot": snapshot}
+
+
+def read_report(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
+    require(principal, "reports.read")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    report = _one(session, "SELECT * FROM reports WHERE attempt_id = :id AND state = 'published'", {"id": attempt_id})
+    if report is None:
+        raise NotFound("report not found")
+    if principal["candidate_id"] and report["candidate_id"] != principal["candidate_id"]:
+        raise NotFound("report not found")
+    return {
+        "attemptId": str(attempt["id"]),
+        "state": report["state"],
+        "snapshot": report["snapshot"],
+    }
+
+
+def erase_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "candidates.delete")
+    candidate = _one(session, "SELECT * FROM candidates WHERE id = :id", {"id": candidate_id})
+    if candidate is None:
+        raise NotFound("candidate not found")
+    if candidate["legal_hold"]:
+        raise Conflict("legal hold prevents deletion")
+    session.execute(
+        text(
+            """
+            UPDATE candidates
+            SET email = NULL, display_name = NULL, status = 'deleted', updated_at = now()
+            WHERE id = :id
+            """
+        ),
+        {"id": candidate_id},
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO erasure_events (id, organization_id, subject_id)
+            VALUES (:id, :organization_id, :subject_id)
+            """
+        ),
+        {"id": uuid7(), "organization_id": candidate["organization_id"], "subject_id": candidate_id},
+    )
+    audit(
+        session,
+        organization_id=candidate["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="candidate.erased",
+        resource_type="candidate",
+        resource_id=str(candidate_id),
+        correlation_id=correlation_id,
+        metadata={},
+    )
+    return {"candidateId": str(candidate_id), "status": "deleted"}
+
+
+def export_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID) -> dict[str, Any]:
+    require(principal, "candidates.export")
+    if principal["candidate_id"] and principal["candidate_id"] != candidate_id:
+        raise NotFound("candidate not found")
+    candidate = _one(session, "SELECT id, email, display_name, status FROM candidates WHERE id = :id", {"id": candidate_id})
+    if candidate is None:
+        raise NotFound("candidate not found")
+    attempts = _all(
+        session,
+        "SELECT id, state, score_total FROM attempts WHERE candidate_id = :id",
+        {"id": candidate_id},
+    )
+    return {
+        "candidate": {"id": str(candidate["id"]), "email": candidate["email"], "displayName": candidate["display_name"], "status": candidate["status"]},
+        "attempts": [
+            {"id": str(item["id"]), "state": item["state"], "scoreTotal": item["score_total"]}
+            for item in attempts
+        ],
+    }
+
+
+def set_observation(session: Session, principal: dict[str, Any], attempt_id: UUID, enabled: bool) -> dict[str, Any]:
+    require(principal, "workspaces.observe")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    session.execute(
+        text("UPDATE attempts SET observation_enabled = :enabled, updated_at = now() WHERE id = :id"),
+        {"id": attempt["id"], "enabled": enabled},
+    )
+    return {"attemptId": str(attempt_id), "observationEnabled": enabled}
+
+
+def open_observation(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
+    require(principal, "workspaces.observe")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    if not attempt["observation_enabled"]:
+        raise Conflict("observation is closed until the candidate-visible flag is on")
+    return {"attemptId": str(attempt_id), "observer": str(principal["user_id"]), "disclosed": True}
+
+
+def request_workspace(session: Session, principal: dict[str, Any], attempt_id: UUID, spec: dict[str, Any]) -> dict[str, Any]:
+    if not get_settings().execution_enabled:
+        raise NotFound("execution is disabled")
+    require(principal, "attempts.take")
+    validate_workspace_spec(spec)
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    current = _one(session, "SELECT id, state FROM workspaces WHERE attempt_id = :id", {"id": attempt_id})
+    if current:
+        return {"workspaceId": str(current["id"]), "state": current["state"]}
+    workspace_id = uuid7()
+    session.execute(
+        text(
+            """
+            INSERT INTO workspaces (id, organization_id, attempt_id, provider_key, state)
+            VALUES (:id, :organization_id, :attempt_id, 'container', 'requested')
+            """
+        ),
+        {"id": workspace_id, "organization_id": attempt["organization_id"], "attempt_id": attempt_id},
+    )
+    return {"workspaceId": str(workspace_id), "state": "requested"}
+
+
+def move_workspace(session: Session, workspace_id: UUID, target: str, organization_id: UUID) -> str:
+    apply_context(session, organization_id=str(organization_id), user_id=None, candidate_id=None, platform_admin=False)
+    row = _one(session, "SELECT state FROM workspaces WHERE id = :id", {"id": workspace_id})
+    if row is None:
+        raise NotFound("workspace not found")
+    target = transition_workspace(row["state"], target)
+    session.execute(
+        text("UPDATE workspaces SET state = :state, updated_at = now() WHERE id = :id"),
+        {"id": workspace_id, "state": target},
+    )
+    return target
+

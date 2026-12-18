@@ -1,0 +1,25 @@
+---
+description: What SkillForge tests must prove
+globs: "{tests/**,**/test_*.py,**/*.test.ts,**/*.test.tsx,**/*.spec.ts}"
+alwaysApply: false
+---
+
+# Testing
+
+- Test behavior a regression would hurt: isolation, deadlines, immutability, scoring, and permissions. Do not chase a coverage number.
+- API tests use the real authorization dependency. Do not add a fixture that disables auth.
+- Integration tests connect as the `NOBYPASSRLS` application role.
+- Include two organizations whenever a query touches tenant data. Assert the other organization gets nothing.
+- Candidate JSON fixtures must fail the test if `correctOptionIds` appears.
+- Time-based tests inject a clock. Do not sleep for a deadline.
+- Evaluation tests cover a zero score, a full score, a timeout, and a duplicate delivery that does not double the total.
+- Sandbox security tests run against the real runtime before `execution_enabled` can be true. A mock does not satisfy that gate.
+- Do not report tests as passing unless they were executed.
+
+```python
+# BAD
+client.get(f"/attempts/{other_org_attempt_id}")  # no assertion
+
+# GOOD
+assert client.get(f"/attempts/{other_org_attempt_id}").status_code == 404
+```

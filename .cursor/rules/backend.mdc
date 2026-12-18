@@ -1,0 +1,26 @@
+---
+description: Python backend layering, tenancy, and error handling
+globs: "**/*.py"
+alwaysApply: false
+---
+
+# Backend
+
+- FastAPI routers call application services. Services do not import FastAPI. Domain types do not import SQLAlchemy.
+- Annotate public functions. Let Ruff format and let Mypy pass.
+- One service method is one transaction. Audit rows and outbox rows commit with the change they describe.
+- The session dependency sets `app.current_organization_id` with `set_config(..., true)` inside the transaction.
+- Workers load that organization id from the outbox payload, not from a client header.
+- Raise typed domain errors (`NotFound`, `PermissionDenied`, `Conflict`, `DeadlinePassed`). Do not leak SQL or filesystem paths in HTTP details.
+- Routes declare `require("permission.name")`. Candidate ownership checks that need the row live in the service.
+- Configuration comes from the environment. Production boot fails when required secrets are empty.
+- Do not call `metadata.create_all()`.
+- Pin dependencies with uv. Do not add a sandbox SDK to the API image without the worker image split described in ADR 0002.
+
+```python
+# BAD
+db.execute(text(f"select * from attempts where id = '{attempt_id}'"))
+
+# GOOD
+stmt = select(Attempt).where(Attempt.id == attempt_id)
+```

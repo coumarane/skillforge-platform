@@ -1,0 +1,328 @@
+import json
+from decimal import Decimal
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from skillforge.config import get_settings
+from skillforge.db import get_engine, get_session
+from skillforge.errors import SkillForgeError
+from skillforge.ids import hash_secret, uuid7
+from skillforge.services import (
+    add_manual_review,
+    candidate_view,
+    create_challenge,
+    create_event_with_item,
+    dev_login,
+    erase_candidate,
+    export_candidate,
+    invite_candidate,
+    load_principal,
+    open_observation,
+    publish_report,
+    publish_version,
+    read_report,
+    redeem_invitation,
+    request_workspace,
+    require,
+    save_draft,
+    set_observation,
+    start_attempt,
+    submit_attempt,
+)
+
+SESSION_COOKIE = "sf_session"
+CSRF_COOKIE = "sf_csrf"
+CSRF_EXEMPT = {
+    "/api/v1/auth/dev-login",
+    "/api/v1/auth/login",
+    "/api/v1/auth/callback",
+    "/api/v1/invitations:redeem",
+    "/health",
+    "/ready",
+}
+
+app = FastAPI(title="SkillForge", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in get_settings().cors_origins.split(",") if origin.strip()],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def correlation_and_csrf(request: Request, call_next):
+    correlation_id = request.headers.get("x-correlation-id") or str(uuid7())
+    request.state.correlation_id = correlation_id
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in CSRF_EXEMPT:
+        token = request.cookies.get(SESSION_COOKIE)
+        header = request.headers.get("x-csrf-token")
+        if not token or not header or not _csrf_matches(token, header):
+            return JSONResponse(
+                status_code=403,
+                content=_problem(403, "urn:skillforge:problem:forbidden", "Forbidden", "CSRF token is missing", request),
+            )
+    response = await call_next(request)
+    response.headers["X-Correlation-Id"] = correlation_id
+    return response
+
+
+def _csrf_matches(token: str, header: str) -> bool:
+    with get_engine().connect() as connection:
+        row = connection.execute(
+            text("SELECT csrf_token FROM sessions WHERE token_hash = :token_hash AND revoked_at IS NULL"),
+            {"token_hash": hash_secret(token)},
+        ).first()
+    return row is not None and row[0] == header
+
+
+def _problem(status: int, problem_type: str, title: str, detail: str, request: Request) -> dict:
+    return {
+        "type": problem_type,
+        "title": title,
+        "status": status,
+        "detail": detail,
+        "instance": request.url.path,
+        "correlationId": getattr(request.state, "correlation_id", ""),
+    }
+
+
+@app.exception_handler(SkillForgeError)
+async def handle_domain(request: Request, exc: SkillForgeError) -> JSONResponse:
+    body = _problem(exc.status, exc.type, exc.title, exc.detail, request)
+    body["errors"] = exc.errors
+    return JSONResponse(status_code=exc.status, content=body)
+
+
+def _cookies(response: JSONResponse, issued: dict[str, str]) -> JSONResponse:
+    secure = get_settings().env != "local"
+    response.set_cookie(SESSION_COOKIE, issued["token"], httponly=True, samesite="lax", secure=secure, path="/")
+    response.set_cookie(CSRF_COOKIE, issued["csrf"], httponly=False, samesite="lax", secure=secure, path="/")
+    return response
+
+
+def principal(request: Request, session: Session = Depends(get_session)) -> dict:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        from skillforge.errors import PermissionDenied
+
+        raise PermissionDenied("authentication required")
+    loaded = load_principal(session, token)
+    request.state.principal = loaded
+    return loaded
+
+
+def cid(request: Request) -> str:
+    return request.state.correlation_id
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready() -> dict[str, str]:
+    with get_engine().connect() as connection:
+        connection.execute(text("SELECT 1"))
+    return {"status": "ready"}
+
+
+@app.post("/api/v1/auth/dev-login")
+def login(body: dict, request: Request, session: Session = Depends(get_session)) -> JSONResponse:
+    issued = dev_login(session, body["email"], cid(request))
+    response = JSONResponse({"status": "ok"})
+    return _cookies(response, issued)
+
+
+@app.post("/api/v1/auth/logout")
+def logout(request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    token = request.cookies.get(SESSION_COOKIE, "")
+    session.execute(
+        text("UPDATE sessions SET revoked_at = now() WHERE token_hash = :token_hash"),
+        {"token_hash": hash_secret(token)},
+    )
+    return {"status": "revoked", "userId": str(actor["user_id"])}
+
+
+@app.get("/api/v1/me")
+def me(actor: dict = Depends(principal)) -> dict:
+    return {
+        "userId": str(actor["user_id"]),
+        "organizationId": str(actor["organization_id"]) if actor["organization_id"] else None,
+        "candidateId": str(actor["candidate_id"]) if actor["candidate_id"] else None,
+        "permissions": sorted(actor["permissions"]),
+    }
+
+
+@app.post("/api/v1/invitations:redeem")
+def redeem(body: dict, request: Request, session: Session = Depends(get_session)) -> JSONResponse:
+    issued = redeem_invitation(session, body["token"], cid(request))
+    response = JSONResponse({"assignmentId": issued["assignmentId"]})
+    return _cookies(response, issued)
+
+
+@app.post("/api/v1/challenges")
+def post_challenge(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return create_challenge(
+        session,
+        actor,
+        slug=body["slug"],
+        type_key=body["type"],
+        title=body["title"],
+        instructions=body.get("instructionsMarkdown", ""),
+        difficulty=body.get("difficulty", "intermediate"),
+        options=body.get("options", []),
+        correct_option_ids=body.get("correctOptionIds", []),
+        scoring=body.get("scoring", "all_or_nothing"),
+        rubric_max=Decimal(str(body.get("rubricMax", "1"))),
+        correlation_id=cid(request),
+    )
+
+
+@app.post("/api/v1/challenge-versions/{version_id}:publish")
+def post_publish(version_id: UUID, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return publish_version(session, actor, version_id, cid(request))
+
+
+@app.post("/api/v1/events")
+def post_event(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    from datetime import datetime
+
+    return create_event_with_item(
+        session,
+        actor,
+        version_id=UUID(body["challengeVersionId"]),
+        title=body["title"],
+        duration_seconds=int(body.get("durationSeconds", 3600)),
+        window_start=datetime.fromisoformat(body["windowStart"]),
+        window_end=datetime.fromisoformat(body["windowEnd"]),
+        correlation_id=cid(request),
+    )
+
+
+@app.post("/api/v1/invitations")
+def post_invitation(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return invite_candidate(
+        session,
+        actor,
+        event_id=UUID(body["eventId"]),
+        email=body["email"],
+        display_name=body.get("displayName", body["email"]),
+        accommodation_seconds=int(body.get("accommodationSeconds", 0)),
+        correlation_id=cid(request),
+    )
+
+
+@app.post("/api/v1/attempts")
+def post_attempt(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return start_attempt(session, actor, UUID(body["assignmentId"]), correlation_id=cid(request))
+
+
+@app.get("/api/v1/attempts/{attempt_id}")
+def get_attempt(attempt_id: UUID, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    if not {"attempts.take", "assessments.monitor", "assessments.score"} & actor["permissions"]:
+        from skillforge.errors import PermissionDenied
+
+        raise PermissionDenied("missing permission")
+    return candidate_view(session, actor, attempt_id)
+
+
+@app.put("/api/v1/attempts/{attempt_id}/items/{item_id}/draft")
+def put_draft(
+    attempt_id: UUID,
+    item_id: UUID,
+    body: dict,
+    actor: dict = Depends(principal),
+    session: Session = Depends(get_session),
+) -> dict:
+    return save_draft(session, actor, attempt_id, item_id, body["draft"], int(body["draftVersion"]))
+
+
+@app.post("/api/v1/attempts/{attempt_id}:submit")
+def post_submit(attempt_id: UUID, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> JSONResponse:
+    result = submit_attempt(session, actor, attempt_id, correlation_id=cid(request))
+    if isinstance(result.get("scoreTotal"), Decimal):
+        result["scoreTotal"] = float(result["scoreTotal"])
+    return JSONResponse(json.loads(json.dumps(result, default=str)))
+
+
+@app.post("/api/v1/manual-reviews")
+def post_review(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return add_manual_review(
+        session,
+        actor,
+        attempt_id=UUID(body["attemptId"]),
+        item_id=UUID(body["itemId"]),
+        score=Decimal(str(body["score"])),
+        comments=body.get("comments", ""),
+        correlation_id=cid(request),
+    )
+
+
+@app.post("/api/v1/attempts/{attempt_id}/report:publish")
+def post_report(attempt_id: UUID, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return publish_report(session, actor, attempt_id, cid(request))
+
+
+@app.get("/api/v1/attempts/{attempt_id}/report")
+def get_report(attempt_id: UUID, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return read_report(session, actor, attempt_id)
+
+
+@app.post("/api/v1/candidates/{candidate_id}:export")
+def post_export(candidate_id: UUID, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return export_candidate(session, actor, candidate_id)
+
+
+@app.post("/api/v1/candidates/{candidate_id}:delete")
+def post_delete(candidate_id: UUID, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return erase_candidate(session, actor, candidate_id, cid(request))
+
+
+@app.post("/api/v1/attempts/{attempt_id}:observation")
+def post_observation(attempt_id: UUID, body: dict, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return set_observation(session, actor, attempt_id, bool(body["enabled"]))
+
+
+@app.post("/api/v1/attempts/{attempt_id}:observe")
+def post_observe(attempt_id: UUID, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return open_observation(session, actor, attempt_id)
+
+
+@app.post("/api/v1/attempts/{attempt_id}/workspace")
+def post_workspace(attempt_id: UUID, body: dict, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    return request_workspace(session, actor, attempt_id, body.get("spec") or {})
+
+
+@app.get("/api/v1/audit-events")
+def get_audit(actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    require(actor, "org.audit.read")
+    rows = session.execute(
+        text(
+            """
+            SELECT id, action, resource_type, resource_id, occurred_at
+            FROM audit_events
+            ORDER BY occurred_at DESC
+            LIMIT 100
+            """
+        )
+    ).mappings().all()
+    return {
+        "data": [
+            {
+                "id": str(row["id"]),
+                "action": row["action"],
+                "resourceType": row["resource_type"],
+                "resourceId": row["resource_id"],
+                "occurredAt": row["occurred_at"].isoformat(),
+            }
+            for row in rows
+        ]
+    }

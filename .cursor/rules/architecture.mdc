@@ -1,0 +1,24 @@
+---
+description: SkillForge architecture boundaries, phase gates, and domain language
+alwaysApply: true
+---
+
+# Architecture
+
+All implementation phases are approved. Build in dependency order and do not stop to ask between phases. Do not provision paid cloud resources. Do not enable untrusted code execution until the security checklist passes.
+
+- Control plane is a modular monolith. Workers are a separate process. Candidate code runs only in the execution plane, and only when `execution_enabled` is on.
+- Do not add Kafka, a service mesh, microservices, or CTFd.
+- Domain words: organization, challenge version, assessment, event, assignment, attempt, submission, evaluation, workspace.
+- Published challenge versions and attempt snapshots are immutable.
+- The server deadline is authoritative. Ignore client clocks.
+- Record expensive decisions in `docs/adr/` with the next number. Do not contradict an accepted ADR in code without a superseding ADR.
+- Keep docs and behavior aligned in the same change.
+
+```text
+# BAD: branch the attempt service on every new type
+if challenge.type == "kubernetes": ...
+
+# GOOD: challenge type registry and evaluation strategy registry
+challenge_types.get(type_key).public_projection(config)
+```

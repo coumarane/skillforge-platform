@@ -1,0 +1,283 @@
+# API design
+
+| | |
+| --- | --- |
+| Status | Phase 0 contract. OpenAPI will be generated from code in Phase 1 and must match this document. |
+| Version | 0.1.0 |
+| Date | 2026-12-17 |
+| Base path | `/api/v1` |
+
+## 1. Conventions
+
+| Topic | Rule |
+| --- | --- |
+| Protocol | HTTPS JSON except local compose |
+| Resource names | Plural nouns, kebab-case path segments if a name is ever multi-word. Current resources are single words. |
+| Identifiers | UUID in the path |
+| Timestamps | ISO-8601 UTC |
+| Auth | Session cookie for browser traffic. Bearer is not offered in Phase 1. |
+| Tenant | Taken from the session's active organization. Clients do not send `X-Organization-Id` as authority. A mismatch header, if sent, is ignored. |
+| Correlation | `X-Correlation-Id` echoed on every response. Generated if absent or malformed. |
+| Idempotency | `Idempotency-Key` header on the POSTs listed below. UUID, unique per logical action, reused on retry. |
+| CSRF | State-changing requests send `X-CSRF-Token`, matched to a non-HTTP-only cookie issued with the session. Safe methods do not require it. |
+| Success codes | 200 read or replace, 201 create, 204 delete or action with no body |
+| Errors | `application/problem+json` |
+
+Custom methods that are not CRUD use a colon suffix, for example `POST /challenge-versions/{id}:publish`. This keeps verbs out of the resource namespace and makes the action auditable.
+
+### Problem document
+
+```json
+{
+  "type": "urn:skillforge:problem:deadline-passed",
+  "title": "Deadline passed",
+  "status": 409,
+  "detail": "The server deadline for this attempt has passed.",
+  "instance": "/api/v1/attempts/018f.../submit",
+  "correlationId": "018f...",
+  "errors": []
+}
+```
+
+`type` is a URN until the product has a documentation host. The catalog of types is closed and documented in OpenAPI. Unknown server failures use `urn:skillforge:problem:internal`.
+
+404 is used when the principal must not learn that an id exists outside their scope. 403 is used when the resource is in scope and the action is forbidden.
+
+### Pagination, filter, sort
+
+List endpoints use cursor pagination.
+
+```json
+{
+  "data": [],
+  "page": { "nextCursor": null, "limit": 50 }
+}
+```
+
+`limit` default 50, maximum 100. `cursor` is opaque. Sort is `sort=createdAt` or `sort=-createdAt`. Each resource publishes an allowlist. Unknown sort fields return 422.
+
+Filters are explicit query parameters: `status`, `type`, `difficulty`, `q` for a simple name search. There is no generic filter language in v1.
+
+### Idempotent POSTs
+
+`POST /attempts`, `POST /attempts/{id}:submit`, `POST /invitations`, `POST /invitations:batch`, `POST /reports`, `POST /workspaces`.
+
+## 2. Authentication endpoints
+
+| Method | Path | Permission | Notes |
+| --- | --- | --- | --- |
+| GET | `/auth/login` | public | Redirects to the OIDC provider with PKCE |
+| GET | `/auth/callback` | public | Sets session cookie |
+| POST | `/auth/logout` | session | Revokes server session |
+| GET | `/me` | session | User, memberships, active organization, permissions |
+| POST | `/me/organization` | session | Body `{ "organizationId" }`, must be an active membership |
+| POST | `/invitations:redeem` | public, rate limited | Body `{ "token" }`. Sets a candidate session. |
+
+`GET /health` and `GET /ready` are on the API origin and are not under business authorization. `/ready` checks PostgreSQL. Neither returns dependency hostnames beyond a status.
+
+## 3. Resources
+
+### Organizations and people
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| POST | `/organizations` | `platform.organizations.manage` |
+| GET | `/organizations` | `platform.organizations.manage` |
+| GET | `/organizations/{id}` | member of that org, or platform manage |
+| PATCH | `/organizations/{id}` | `org.settings.manage` |
+| POST | `/organizations/{id}:suspend` | `platform.organizations.manage` |
+| GET | `/members` | `org.members.manage` or any staff session for a reduced DTO |
+| POST | `/members` | `org.members.manage` |
+| POST | `/members/{id}:suspend` | `org.members.manage` |
+| PUT | `/members/{id}/roles` | `org.members.manage` |
+| GET, POST | `/teams` | `org.teams.manage` |
+| POST | `/teams/{id}/members` | `org.teams.manage` |
+
+Staff list DTOs do not include candidate emails. Candidate endpoints are separate.
+
+### Candidates
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET, POST | `/candidates` | `candidates.read`, `candidates.write` |
+| GET, PATCH | `/candidates/{id}` | `candidates.read`, `candidates.write` |
+| POST | `/candidates/{id}:export` | `candidates.export` and the row is self or the actor has org-level export |
+| POST | `/candidates/{id}:delete` | `candidates.delete` |
+| GET, POST | `/positions` | `candidates.read`, `candidates.write` |
+
+Delete is asynchronous. The response is 202 with a job id once the job model exists; Phase 1 may run deletion synchronously if the object count is small and still return the resulting status. The backlog allows either as long as the acceptance criteria hold.
+
+### Challenges
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET, POST | `/challenges` | `challenges.read`, `challenges.write` |
+| GET | `/challenges/{id}` | `challenges.read` |
+| POST | `/challenges/{id}/versions` | `challenges.write` |
+| GET | `/challenge-versions/{id}` | `challenges.read` for public projection; authors receive confidential fields |
+| PATCH | `/challenge-versions/{id}` | `challenges.write`, draft or in review only, requires `version` |
+| POST | `/challenge-versions/{id}:submit-review` | `challenges.write` |
+| POST | `/challenge-versions/{id}:publish` | `challenges.publish` |
+| POST | `/challenge-versions/{id}:archive` | `challenges.publish` |
+| POST | `/challenges/{id}:duplicate` | `challenges.write` |
+| GET | `/challenge-versions/{id}:preview` | `challenges.write` |
+| POST | `/challenge-versions/{id}/assets` | `challenges.write` |
+| GET | `/assets/{id}` | Authorized public asset, or `challenges.solutions.read` for confidential |
+
+The candidate attempt DTO does not use these challenge routes. It uses the attempt projection, which cannot be switched into confidential mode by a query parameter.
+
+### Assessments
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET, POST | `/assessments` | `assessments.read`, `assessments.write` |
+| GET, PATCH | `/assessments/{id}` | same, PATCH requires `version` |
+| POST | `/assessments/{id}/items` | `assessments.write` |
+| POST | `/events` | `assessments.schedule` |
+| GET | `/events/{id}` | `assessments.read` |
+| POST | `/events/{id}:cancel` | `assessments.schedule` |
+| POST | `/events/{id}:open` | `assessments.schedule` |
+| GET | `/events/{id}/assignments` | `assessments.monitor` |
+| POST | `/invitations` | `assessments.invite` |
+| POST | `/invitations:batch` | `assessments.invite` |
+
+Invitation create body:
+
+```json
+{
+  "eventId": "018f...",
+  "candidate": { "email": "ada@example.com", "displayName": "Ada" },
+  "accommodationSeconds": 0
+}
+```
+
+Response 201 includes the assignment id and the invitation expiry. It does **not** include the raw token. The token is mailed. A local-only debug flag may return the token when `SKILLFORGE_ENV=local`. That flag is refused in production.
+
+### Attempts
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| POST | `/attempts` | `attempts.take`, body `{ "assignmentId" }` |
+| GET | `/attempts/{id}` | owner candidate or `assessments.monitor` |
+| PUT | `/attempts/{id}/items/{itemId}/draft` | owner, body includes `draftVersion` |
+| POST | `/attempts/{id}:submit` | owner |
+| GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor` |
+| POST | `/manual-reviews` | `assessments.score` |
+
+Attempt response, candidate view:
+
+```json
+{
+  "id": "018f...",
+  "state": "in_progress",
+  "serverNow": "2026-12-17T18:00:00Z",
+  "serverDeadlineAt": "2026-12-17T19:00:00Z",
+  "policy": { "tools": "No external collaboration.", "documentation": "Language docs allowed." },
+  "items": [
+    {
+      "id": "018f...",
+      "position": 1,
+      "title": "NULL in a primary key",
+      "instructionsMarkdown": "...",
+      "type": "single_choice",
+      "publicConfig": { "options": [{ "id": "a", "markdown": "..." }] },
+      "draft": { "optionId": "a" },
+      "draftVersion": 3
+    }
+  ]
+}
+```
+
+Staff monitor view adds candidate display name, item state, and scores when evaluations exist. It still omits answer keys unless the caller has `challenges.solutions.read`.
+
+### Reports and audit
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/attempts/{id}/report` | `reports.read` and in scope |
+| POST | `/attempts/{id}/report:publish` | `reports.publish` |
+| GET | `/attempts/{id}/report.csv` | `reports.read` |
+| GET | `/audit-events` | `org.audit.read` |
+
+Publish returns 409 with `urn:skillforge:problem:manual-score-missing` when a required manual criterion has no review.
+
+### Workspaces (Phase 2, specified now)
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| POST | `/attempts/{id}/workspace` | `attempts.take`, idempotent |
+| GET | `/workspaces/{id}` | owner or `assessments.monitor` |
+| POST | `/realtime/tickets` | owner or `workspaces.observe` |
+
+While `execution_enabled` is false, workspace routes return 404.
+
+### Break-glass
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| POST | `/break-glass` | platform administrator, body `{ "organizationId", "reason", "durationMinutes" }` |
+
+Maximum duration 60 minutes. The session gains `app.break_glass=on` for that organization only. The insert into `audit_events` commits before the elevated session is returned.
+
+## 4. Realtime
+
+Phase 1 does not require WebSockets. The exam UI polls `GET /attempts/{id}` every 15 seconds.
+
+Phase 2 and Phase 4 channels:
+
+| Channel | Purpose | Auth |
+| --- | --- | --- |
+| `terminal:{workspaceId}` | xterm.js bytes | Ticket, candidate owns workspace |
+| `workspace:{workspaceId}` | State changes | Ticket, owner or monitor |
+| `attempt:{attemptId}` | Progress for interviewers | Ticket, `assessments.monitor` |
+| `observe:{attemptId}` | Live view | Ticket, `workspaces.observe`, and observation flag on |
+
+Ticket request:
+
+```json
+{ "channel": "terminal:018f..." }
+```
+
+Ticket response: `{ "ticket": "...", "expiresAt": "..." }`. The upgrade URL is `wss://<host>/api/v1/realtime?ticket=...`. Tickets last 60 seconds, are single use, and are bound to user, organization, and channel. The gateway checks the binding again when the socket opens and drops the socket if the session was revoked. A revoked session does not keep a live terminal.
+
+Scale-out: any gateway replica can validate a ticket because the ticket is a signed payload (user, org, channel, expiry) plus a `jti` stored in Valkey for single use. Pub/sub on the broker fans out workspace state. Connection state is not stored in PostgreSQL.
+
+Reconnection: the client requests a new ticket and opens a new socket. Terminal scrollback for the exam is the shell's responsibility inside the workspace, not the browser's, so a reconnect attaches to the same shell session id stored on the workspace row.
+
+Authorization is checked on ticket issuance and on upgrade. A valid ticket for channel A cannot be presented to channel B.
+
+## 5. Rate limits
+
+Proposed defaults, enforced at the API:
+
+| Route | Limit |
+| --- | --- |
+| `/auth/login` and callback | 20 per minute per IP hash |
+| `/invitations:redeem` | 10 per minute per IP hash |
+| draft PUT | 120 per minute per attempt |
+| submit | 10 per minute per attempt |
+| workspace execute / public tests | 30 per minute per workspace |
+
+429 responses use `urn:skillforge:problem:rate-limited` and `Retry-After`.
+
+## 6. Versioning
+
+`/api/v1` is stable once Phase 1 ships. Additive fields are allowed. Removing or renaming a field, changing an error type's meaning, or tightening authorization in a way that breaks a supported client requires `/api/v2` or a deprecation window recorded in the changelog.
+
+The OpenAPI document is served at `/api/v1/openapi.json` for authenticated staff in non-production, and published as a build artifact. Production does not need to expose the schema publicly.
+
+## 7. Correlation with modules
+
+Each route's service is the module of the same name in the backend architecture. Routers do not query another module's tables to "save a call".
+
+## 8. Invitation sequence
+
+The business sequence is in the system architecture. The HTTP shape is:
+
+1. `POST /invitations` → 201, mail contains `https://<app>/exam/invite?token=`.
+2. The exam app reads the token from the query string, immediately `POST /invitations:redeem`, then `history.replaceState` to remove the token from the URL.
+3. `POST /attempts` with the assignment id.
+4. Poll and draft as above.
+5. `POST /attempts/{id}:submit`.
+
+If redeem succeeds and attempt start fails because the window is not open, the candidate sees the window times and does not receive a second token. Their session remains valid until expiry so they can start when the window opens.

@@ -1,0 +1,27 @@
+---
+description: Security and privacy constraints for SkillForge
+alwaysApply: true
+---
+
+# Security
+
+- Enforce authorization on the server. Hiding a button is not a control.
+- Scope every tenant query by the session organization. Also enable and force row-level security for the application role.
+- Cross-tenant access returns 404. Do not reveal that the id exists.
+- Candidate sessions reach only that candidate's assignments and attempts.
+- Store invitation tokens and session ids as hashes. Never log tokens, cookies, answer keys, or submission bodies.
+- Confidential tests and solutions stay out of candidate DTOs, snapshots the browser can read, and candidate workspaces.
+- Do not trust a score produced inside a candidate-controlled process.
+- No privileged containers, no host Docker socket, no platform credentials in candidate workloads.
+- A Kubernetes namespace alone is not an isolation boundary.
+- `execution_enabled` stays false until the checklist in `docs/security/SECURITY_ARCHITECTURE.md` passes.
+- Do not commit secrets. Do not invent telemetry that sends candidate content off the installation.
+- AI output cannot set an official score.
+
+```python
+# BAD
+logger.info("redeemed %s", raw_token)
+
+# GOOD
+logger.info("invitation redeemed", extra={"assignment_id": str(assignment_id)})
+```

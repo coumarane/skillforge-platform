@@ -1,0 +1,68 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+.secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.python-version
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+.turbo/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+*.tsbuildinfo
+
+# Terraform and local infrastructure state
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Helm
+charts/*.tgz
+
+# Editor and OS
+.DS_Store
+.idea/
+.vscode/
+!.vscode/extensions.json
+*.swp
+
+# Logs and runtime artifacts
+*.log
+tmp/
+.cache/
+
+# Challenge package build output
+challenges/**/*.tgz
+challenges/**/.build/

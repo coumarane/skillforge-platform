@@ -1,0 +1,43 @@
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    env: str = Field(default="local", alias="SKILLFORGE_ENV")
+    log_level: str = Field(default="INFO", alias="SKILLFORGE_LOG_LEVEL")
+    session_secret: str = Field(default="", alias="SKILLFORGE_SESSION_SECRET")
+    database_url: str = Field(
+        default="postgresql+psycopg://skillforge_app:skillforge_app@localhost:5433/skillforge",
+        alias="DATABASE_URL",
+    )
+    migration_database_url: str = Field(
+        default="postgresql+psycopg://skillforge:skillforge@localhost:5433/skillforge",
+        alias="MIGRATION_DATABASE_URL",
+    )
+    redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
+    public_app_url: str = Field(default="http://localhost:3000", alias="SKILLFORGE_PUBLIC_APP_URL")
+    execution_enabled: bool = Field(default=False, alias="SKILLFORGE_EXECUTION_ENABLED")
+    dev_login_enabled: bool = Field(default=True, alias="SKILLFORGE_DEV_LOGIN")
+    oidc_issuer_url: str = Field(default="", alias="OIDC_ISSUER_URL")
+    oidc_client_id: str = Field(default="", alias="OIDC_CLIENT_ID")
+    oidc_client_secret: str = Field(default="", alias="OIDC_CLIENT_SECRET")
+    oidc_redirect_uri: str = Field(
+        default="http://localhost:3000/api/v1/auth/callback",
+        alias="OIDC_REDIRECT_URI",
+    )
+    invitation_ttl_hours: int = Field(default=72, alias="INVITATION_TTL_HOURS")
+    session_ttl_hours: int = Field(default=12, alias="SESSION_TTL_HOURS")
+    cors_origins: str = Field(default="http://localhost:3000", alias="SKILLFORGE_CORS_ORIGINS")
+
+    def model_post_init(self, _context: object) -> None:
+        if self.env == "production" and (not self.session_secret or self.dev_login_enabled):
+            raise RuntimeError("production refuses an empty session secret or dev login")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

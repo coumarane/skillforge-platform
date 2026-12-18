@@ -1,0 +1,28 @@
+---
+description: Next.js and React conventions for the SkillForge web app
+globs: apps/web/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Frontend
+
+- TypeScript strict. No `any` unless a boundary comment explains why.
+- The exam route group never renders staff navigation.
+- Server state uses TanStack Query. Forms use React Hook Form and Zod. The server remains the validator.
+- Do not store access tokens in `localStorage` or `sessionStorage`.
+- Deadline UI reads `serverDeadlineAt` and resyncs. It does not decide expiry.
+- Autosave sends `draftVersion` and surfaces a 409. Do not overwrite a conflict silently.
+- Render Markdown with sanitization. Do not use `dangerouslySetInnerHTML` for candidate or author content.
+- Status is text plus color. Provide a loading, empty, and error state for each data region.
+- Lazy-load Monaco, xterm.js, and diagram editors only on the routes that need them, in the phase that ships them.
+- Mutations that start, submit, publish, or redeem send an `Idempotency-Key`.
+- Verify behavior in the browser, not with a single screenshot.
+
+```tsx
+// BAD
+localStorage.setItem("access_token", token);
+
+// GOOD
+// session cookie is set by the server; the client sends credentials same-origin
+await fetch("/api/v1/attempts", { method: "POST", credentials: "include" });
+```

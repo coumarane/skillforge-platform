@@ -1,0 +1,53 @@
+from typing import Any
+
+
+class SkillForgeError(Exception):
+    status = 400
+    type = "urn:skillforge:problem:bad-request"
+    title = "Bad request"
+
+    def __init__(self, detail: str, *, errors: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.errors = errors or []
+
+
+class NotFound(SkillForgeError):
+    status = 404
+    type = "urn:skillforge:problem:not-found"
+    title = "Not found"
+
+
+class PermissionDenied(SkillForgeError):
+    status = 403
+    type = "urn:skillforge:problem:forbidden"
+    title = "Forbidden"
+
+
+class Conflict(SkillForgeError):
+    status = 409
+    type = "urn:skillforge:problem:conflict"
+    title = "Conflict"
+
+
+class DeadlinePassed(Conflict):
+    type = "urn:skillforge:problem:deadline-passed"
+    title = "Deadline passed"
+
+
+class ManualScoreMissing(Conflict):
+    type = "urn:skillforge:problem:manual-score-missing"
+    title = "Manual score missing"
+
+
+class ValidationFailed(SkillForgeError):
+    status = 422
+    type = "urn:skillforge:problem:validation"
+    title = "Validation failed"
+
+
+class PreconditionFailed(SkillForgeError):
+    status = 412
+    type = "urn:skillforge:problem:precondition"
+    title = "Precondition failed"
+

@@ -1,0 +1,21 @@
+apiVersion: skillforge.io/v1
+kind: Challenge
+metadata:
+  name: sql-null-handling
+  version: 1.0.0
+spec:
+  type: single_choice
+  title: NULL in a primary key
+  difficulty: beginner
+  duration: 5m
+  instructions: |
+    Choose the correct statement.
+  environment:
+    provider: none
+  evaluation:
+    criteria:
+      - key: correctness
+        weight: 1
+        maxScore: 1
+        strategy: exact_match
+        required: true
