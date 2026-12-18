@@ -19,6 +19,7 @@ from skillforge.errors import (
     DeadlinePassed,
     ManualScoreMissing,
     NotFound,
+    OrganizationRequired,
     PermissionDenied,
     PreconditionFailed,
     Unauthenticated,
@@ -243,6 +244,46 @@ def seed(session: Session, identities: dict[str, tuple[str, str]] | None = None)
     return {"organizationId": str(organization_id), "users": {key: str(value) for key, value in user_ids.items()}}
 
 
+# Local demo only: a second organization so the organization picker has something to show.
+# admin@acme.test is an Organization Administrator in Acme and an Interviewer in Globex (US-002).
+SECOND_ORGANIZATION = ("globex", "Globex Research", {"admin@acme.test": "interviewer"})
+
+
+def seed_second_organization(session: Session, user_ids: dict[str, str]) -> UUID:
+    slug, name, members = SECOND_ORGANIZATION
+    apply_context(session, organization_id=None, user_id=None, candidate_id=None, platform_admin=True)
+    session.execute(
+        text("INSERT INTO organizations (id, slug, name, status) VALUES (:id, :slug, :name, 'active') ON CONFLICT (slug) DO NOTHING"),
+        {"id": uuid7(), "slug": slug, "name": name},
+    )
+    organization_id = session.execute(text("SELECT id FROM organizations WHERE slug = :slug"), {"slug": slug}).scalar_one()
+    apply_context(session, organization_id=str(organization_id), user_id=None, candidate_id=None, platform_admin=True)
+    for email, role_key in members.items():
+        session.execute(
+            text(
+                """
+                INSERT INTO organization_memberships (id, organization_id, user_id, status)
+                VALUES (:id, :organization_id, :user_id, 'active')
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {"id": uuid7(), "organization_id": organization_id, "user_id": UUID(user_ids[email])},
+        )
+        session.execute(
+            text(
+                """
+                INSERT INTO membership_roles (membership_id, role_id, organization_id)
+                SELECT m.id, r.id, m.organization_id
+                FROM organization_memberships m, roles r
+                WHERE m.organization_id = :organization_id AND m.user_id = :user_id AND r.key = :role_key
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {"organization_id": organization_id, "user_id": UUID(user_ids[email]), "role_key": role_key},
+        )
+    return organization_id
+
+
 def _permissions(session: Session, user_id: UUID, organization_id: UUID | None) -> set[str]:
     if organization_id is None:
         return set()
@@ -352,6 +393,8 @@ def dev_login(session: Session, email: str, correlation_id: str) -> dict[str, st
 
 
 def require(principal: dict[str, Any], permission: str) -> None:
+    if principal["organization_id"] is None and principal["candidate_id"] is None and not permission.startswith("platform."):
+        raise OrganizationRequired("choose an organization first")
     if permission not in principal["permissions"]:
         raise PermissionDenied(f"missing permission {permission}")
 

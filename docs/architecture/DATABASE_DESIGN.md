@@ -112,6 +112,8 @@ Unique `(organization_id, user_id)`.
 
 `membership_roles(membership_id, role_id, organization_id)`.
 
+`skillforge_staff_memberships()` (migration `0003_staff_memberships`) returns `(organization_id, slug, name, roles text[])` for the user in `app.current_user_id`: active memberships in active organizations, staff roles only (`candidate` is excluded). It is `SECURITY DEFINER` with a fixed `search_path`, executable only by `skillforge_app`, because RLS deliberately hides other organizations' `membership_roles` and `organizations` rows and the organization picker needs exactly those. It returns nothing when no user is set.
+
 Platform Administrator is a role on a membership to a designated platform organization created at install, **or** a row in `platform_administrators(user_id)`. The design uses `platform_administrators(user_id primary key, created_at)` so platform power is not an ordinary tenant role that an Organization Administrator could grant. **This is the chosen shape.**
 
 ### 3.5 `teams`, `team_members`
@@ -122,7 +124,7 @@ Platform Administrator is a role on a membership to a designated platform organi
 
 ### 3.6 `sessions`
 
-`id`, `user_id`, `organization_id` nullable until selected, `token_hash` unique, `expires_at`, `revoked_at`, `user_agent`, `ip_hash`, `created_at`.
+`id`, `user_id`, `organization_id` nullable until selected (set at sign-in when the user has one staff membership, otherwise by `POST /me/organization`), `token_hash` unique, `expires_at`, `revoked_at`, `user_agent`, `ip_hash`, `created_at`.
 
 The cookie stores the raw session id. The table stores `sha256` of that id. Raw session ids are not logged.
 

@@ -12,9 +12,17 @@ import { EmptyState, ErrorState, Skeleton } from "@/components/ui/state";
 import { StatusBadge } from "@/components/ui/status";
 import { notify } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
+import { type Membership, OrganizationPicker, roleName } from "./organization-picker";
 import { SignIn } from "./sign-in";
 
-type Me = { userId: string; email: string | null; displayName: string; permissions: string[] };
+type Me = {
+  userId: string;
+  email: string | null;
+  displayName: string;
+  permissions: string[];
+  activeOrganization: Membership | null;
+  memberships: Membership[];
+};
 type Auth =
   | { state: "loading" }
   | { state: "signed-out"; error: string | null }
@@ -34,6 +42,7 @@ function Mono({ children }: { children: React.ReactNode }) {
 export default function StaffPage() {
   const [auth, setAuth] = useState<Auth>({ state: "loading" });
   const [busy, setBusy] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [versionId, setVersionId] = useState("");
   const [eventId, setEventId] = useState("");
   const [inviteUrl, setInviteUrl] = useState("");
@@ -168,12 +177,46 @@ export default function StaffPage() {
     );
   }
   const { me } = auth;
+  if (!me.activeOrganization) {
+    if (me.memberships.length === 0) {
+      return (
+        <main className="mx-auto flex min-h-screen max-w-md items-center px-6">
+          <ErrorState className="w-full" title="No organization" message="Your account is not active in any organization. Ask your organization administrator for access." />
+        </main>
+      );
+    }
+    return <OrganizationPicker displayName={me.displayName} memberships={me.memberships} activeId={null} onSignOut={signOut} />;
+  }
+  if (picking) {
+    return (
+      <OrganizationPicker
+        displayName={me.displayName}
+        memberships={me.memberships}
+        activeId={me.activeOrganization.organizationId}
+        onCancel={() => setPicking(false)}
+        onSignOut={signOut}
+      />
+    );
+  }
+  const organization = me.activeOrganization;
 
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-border bg-surface/90 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-2.5">
-          <Wordmark className="text-sm" />
+          <div className="flex min-w-0 items-center gap-3">
+            <Wordmark className="text-sm" />
+            <span aria-hidden className="text-border-strong">/</span>
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-sm font-medium">{organization.name}</p>
+              <p className="truncate text-xs text-muted">{organization.roles.map(roleName).join(", ")}</p>
+            </div>
+            {me.memberships.length > 1 ? (
+              <Button variant="ghost" size="sm" onClick={() => setPicking(true)}>
+                Switch organization
+              </Button>
+            ) : null}
+          </div>
           <div className="flex items-center gap-3">
             <ThemeToggle />
             <div className="hidden text-right leading-tight sm:block">

@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from tests.helpers import join_organization
 from tests.oidc_fake import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeProvider
 
 from skillforge import identity
@@ -82,6 +83,20 @@ def test_successful_login_sets_only_a_server_session(client: TestClient, fake: F
     assert me.json()["email"] == "recruiter@acme.test"
     assert me.json()["displayName"] == "Rick R."
     assert "assessments.invite" in me.json()["permissions"]
+
+
+def test_sign_in_with_two_memberships_leaves_the_choice_to_the_user(client: TestClient, fake: FakeProvider) -> None:
+    globex = join_organization("recruiter@acme.test", "globex", "interviewer")
+    response, _ = _sign_in(client, fake)
+    assert response.status_code == 302
+    assert _login_error(response) is None
+    me = client.get("/api/v1/me").json()
+    assert me["activeOrganization"] is None
+    assert [m["slug"] for m in me["memberships"]] == ["acme", "globex"]
+    client.headers["x-csrf-token"] = client.cookies["sf_csrf"]
+    chosen = client.post("/api/v1/me/organization", json={"organizationId": globex})
+    assert chosen.status_code == 200, chosen.text
+    assert client.get("/api/v1/me").json()["activeOrganization"]["roles"] == ["interviewer"]
 
 
 def test_session_cookie_is_secure_outside_local(client: TestClient, fake: FakeProvider, monkeypatch) -> None:

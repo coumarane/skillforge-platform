@@ -11,7 +11,7 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     validate = sub.add_parser("validate")
     validate.add_argument("path")
-    sub.add_parser("seed-demo", help="local only: seed the demo organization; identities JSON on stdin")
+    sub.add_parser("seed-demo", help="local only: seed the demo organizations; identities JSON on stdin")
     args = parser.parse_args()
     if args.command == "seed-demo":
         seed_demo(json.load(sys.stdin))
@@ -26,14 +26,15 @@ def main() -> None:
 def seed_demo(identities: dict[str, list[str]]) -> None:
     from skillforge.config import get_settings
     from skillforge.db import session_factory
-    from skillforge.services import seed
+    from skillforge.services import seed, seed_second_organization
 
     if get_settings().env != "local":
         raise RuntimeError("seed-demo is only for local environments")
     with session_factory()() as session:
-        seed(session, {email: (pair[0], pair[1]) for email, pair in identities.items()})
+        seeded = seed(session, {email: (pair[0], pair[1]) for email, pair in identities.items()})
+        seed_second_organization(session, seeded["users"])
         session.commit()
-    print(f"demo organization seeded with {len(identities)} linked staff accounts")
+    print(f"demo organizations seeded with {len(identities)} linked staff accounts; admin@acme.test belongs to both")
 
 
 if __name__ == "__main__":

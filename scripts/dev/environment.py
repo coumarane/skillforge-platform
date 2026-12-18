@@ -243,7 +243,7 @@ def main():
         details = identity(state)
         print("Sign-in accounts (local only, password shared by all):")
         for email, _, _ in STAFF:
-            print("  " + email)
+            print("  " + email + ("  (also in Globex Research: choose an organization after sign-in)" if email == "admin@acme.test" else ""))
         print("Password: " + details["password"])
         print("Keycloak admin console: " + details["issuer"].rsplit("/realms/", 1)[0] + "/admin/ (user admin, password in the Compose file)")
     elif args.action == "health":
