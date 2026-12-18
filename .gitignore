@@ -62,6 +62,7 @@ charts/*.tgz
 *.log
 tmp/
 .cache/
+.local/
 
 # Challenge package build output
 challenges/**/*.tgz

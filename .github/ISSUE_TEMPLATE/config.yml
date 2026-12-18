@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Project status
+    url: https://github.com/coumarane/skillforge-platform/blob/main/docs/project/PROJECT_STATUS.md
+    about: High-level status. Active work belongs on an issue.

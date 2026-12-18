@@ -1,0 +1,32 @@
+# Project status
+
+| | |
+| --- | --- |
+| Updated | 2026-12-18 |
+| Product version | 0.1.0 |
+| License | Unset. Do not add a `LICENSE` file. |
+
+This page is high-level status only. Active task ownership and progress live on GitHub Issues and pull requests, not here.
+
+## Where the work stands
+
+The Phase 0 product and architecture baseline is in `docs/`. The collaboration foundation is in `docs/agents/` and `AGENTS.md`.
+
+A local control plane and a staff/exam UI exist under `apps/`. The original implementation reported 13 API tests and a manual browser flow. Independent remediation evidence, including disposable PostgreSQL tests, lives in [the remediation report](../reviews/001-remediation-report.md). Historical browser results are not treated as an independent rerun. That is not a completed Phase 1. Identity is local dev login. Keycloak is not in Compose. Untrusted code execution is off.
+
+The product roadmap and backlog remain `docs/product/IMPLEMENTATION_ROADMAP.md` and `docs/product/PRODUCT_BACKLOG.md`.
+
+## Not in force yet
+
+- GitHub Project board, labels, and required status checks. The local recommendation is `docs/project/GITHUB_PROJECT.md`. Applying it changes the remote and waits for approval.
+- GitHub Spec Kit. See [ADR 0013](../adr/0013-specification-driven-development.md).
+- Branch protection on `main`. The intended rules are in `docs/agents/WORKFLOW.md`.
+- Production deployment, paid cloud, and a connected production database or cluster.
+
+## Remote
+
+The Git remote used for the initial push is `https://github.com/coumarane/skillforge-platform.git`. The original product prompt names the `skillforge-labs` organization. That move has not been made.
+
+## Collaboration remediation
+
+The owner authorized correction of all 11 independent review findings. Local controls and regression tests are implemented on `fix/review-001-collaboration-foundation`; remote CI enforcement, live MCP connections, and cross-client discovery are not certified. The configured MinIO release pull failed; concurrent runtime evidence used an explicitly selected existing local digest. This does not claim a fresh-machine bootstrap pass. See the review and remediation reports for dispositions. No remote changes were made.

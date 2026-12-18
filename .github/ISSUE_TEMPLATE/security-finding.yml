@@ -1,0 +1,29 @@
+name: Security finding
+description: A security or privacy gap. Do not include an exploit procedure.
+title: "security: "
+body:
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: What an attacker or a cross-tenant caller could affect. No exploit steps, payloads, or secrets.
+    validations:
+      required: true
+  - type: input
+    id: control
+    attributes:
+      label: Affected control
+      description: For example authorization, RLS, invitation token, or execution gate.
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - low
+        - medium
+        - high
+        - critical
+    validations:
+      required: true

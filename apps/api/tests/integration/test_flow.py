@@ -4,7 +4,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from tests.conftest import login
+from tests.helpers import login
 
 from skillforge.db import get_engine, get_migration_engine
 
@@ -290,9 +290,7 @@ def test_execution_and_observation_fail_closed(client: TestClient) -> None:
 
 def test_candidate_cannot_read_answer_keys_through_sql() -> None:
     with get_migration_engine().connect() as connection:
-        organization_id = connection.execute(
-            text("SELECT id::text FROM organizations WHERE slug = 'acme'")
-        ).scalar_one()
+        organization_id = connection.execute(text("SELECT id::text FROM organizations WHERE slug = 'acme'")).scalar_one()
     with get_engine().begin() as connection:
         connection.execute(
             text("SELECT set_config('app.current_organization_id', :org, true)"),
@@ -303,3 +301,30 @@ def test_candidate_cannot_read_answer_keys_through_sql() -> None:
         count = connection.execute(text("SELECT count(*) FROM evaluation_criteria")).scalar_one()
     assert count == 0
 
+
+def test_runtime_role_and_tenant_tables_are_restricted() -> None:
+    with get_engine().connect() as connection:
+        role = connection.execute(text("SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user")).one()
+        assert tuple(role) == (False, False, False, False)
+        assert connection.execute(text("SELECT current_user")).scalar_one() == "skillforge_app"
+        tables = connection.execute(
+            text("""
+            SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_attribute a ON a.attrelid = c.oid
+            WHERE n.nspname = 'public' AND c.relkind = 'r'
+              AND a.attname = 'organization_id' AND NOT a.attisdropped
+        """)
+        ).all()
+        assert tables
+        # Migration 0001 deliberately resolves global sessions before
+        # tenant selection. An organization_id column alone does not make these
+        # bootstrap tables tenant-owned (DATABASE_DESIGN section 3.6).
+        missing = {name for name, enabled, forced in tables if not (enabled and forced)}
+        assert missing == {"sessions"}, missing
+        assert connection.execute(text("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'organizations'::regclass")).scalar_one()
+        for table in ("audit_events", "erasure_events"):
+            for privilege in ("UPDATE", "DELETE", "TRUNCATE"):
+                assert not connection.execute(
+                    text("SELECT has_table_privilege(current_user, :table, :privilege)"), {"table": table, "privilege": privilege}
+                ).scalar_one()

@@ -1,0 +1,15 @@
+title = "SkillForge: upstream rules with one exact-line false-positive exception"
+[extend]
+useDefault = true
+
+# Proposed false-positive exception for independent human review before merge.
+# Owner: coumarane; review by 2027-03-18. Not a credential, only deployment prose.
+# Both exact path and complete line must match. No blanket docs/fixture exclusions.
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Review 001: deployment prose false positive; review by 2027-03-18"
+condition = "AND"
+paths = ['''(^|/)docs/operations/DEPLOYMENT_STRATEGY\.md$''']
+regexTarget = "line"
+regexes = ['''^\s*Data services may be managed by the operator outside the namespace: PostgreSQL, Valkey-compatible broker, S3-compatible storage\. Helm charts for in-cluster data stores are acceptable for a small install and should be labeled as not the high-availability pattern\.\s*$''']

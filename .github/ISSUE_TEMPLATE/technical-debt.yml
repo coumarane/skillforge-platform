@@ -1,0 +1,22 @@
+name: Technical debt
+description: A change that pays down cost without new product behavior
+title: "chore: "
+body:
+  - type: textarea
+    id: cost
+    attributes:
+      label: Current cost
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+    validations:
+      required: true
+  - type: input
+    id: component
+    attributes:
+      label: Component
+    validations:
+      required: true

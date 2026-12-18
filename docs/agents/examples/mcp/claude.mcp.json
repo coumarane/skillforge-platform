@@ -1,0 +1,31 @@
+{
+  "mcpServers": {
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/readonly",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_TOKEN}"
+      },
+      "type": "http"
+    },
+    "context7": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@upstash/context7-mcp@2.1.0"
+      ]
+    },
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.68",
+        "--headless",
+        "--isolated",
+        "--sandbox",
+        "--block-service-workers",
+        "--allowed-origins",
+        "http://127.0.0.1:3000;http://localhost:3000"
+      ]
+    }
+  }
+}

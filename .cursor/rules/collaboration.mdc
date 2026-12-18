@@ -1,0 +1,14 @@
+---
+description: Shared agent collaboration rules for SkillForge
+alwaysApply: true
+---
+
+# Collaboration
+
+`AGENTS.md` is the canonical project guide. Follow `docs/agents/COLLABORATION.md` for ownership, worktrees, and handover.
+
+- GitHub Issues are the task status. One implementation owner per issue.
+- `docs/prompts/MASTER_PROMPT.md` is historical. Do not restart Phase 0 from it.
+- Skills live in `.agents/skills/`. Read the skill that matches the task.
+- Do not commit secrets, push unless the owner asks, or bypass CI.
+- Do not enable untrusted code execution until the security checklist passes.

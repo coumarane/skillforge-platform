@@ -1,0 +1,58 @@
+name: quality
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          version: "0.11.23"
+          python-version: "3.13"
+          enable-cache: false
+      - name: Install checksum-verified validation binaries
+        run: python3 scripts/ci/install-tools.py
+      - name: Format
+        run: uv run --locked --project apps/api ruff format --check apps/api/src apps/api/tests scripts
+      - name: Lint
+        run: uv run --locked --project apps/api ruff check apps/api/src apps/api/tests scripts
+      - name: Types
+        working-directory: apps/api
+        run: uv run --locked mypy src
+      - name: Foundation regression tests
+        run: uv run --locked --project apps/api pytest -q scripts/tests
+      - name: API contract
+        run: uv run --locked --project apps/api python scripts/ci/check-openapi.py
+      - name: Working tree and reachable Git history secret scanning
+        run: |
+          bash scripts/ci/scan-secrets.sh
+          bash scripts/ci/scan-secrets.sh --mode history
+      - name: Documentation links
+        run: python3 scripts/ci/check-doc-links.py
+      - name: Shell and workflow lint
+        run: |
+          .local/bin/shellcheck scripts/worktrees/*.sh scripts/ci/*.sh
+          PATH="$PWD/.local/bin:$PATH" .local/bin/actionlint
+          uv run --locked --project apps/api zizmor --offline .github/workflows
+      - name: Locked Python dependency vulnerability audit
+        run: uv run --locked --project apps/api python scripts/ci/audit-dependencies.py
+      - name: Web dependency vulnerability audit
+        working-directory: apps/web
+        run: npm audit --package-lock-only
+      - name: Infrastructure gate
+        run: |
+          if find . -path './.git' -prune -o -path './apps/api/.venv' -prune -o -path './apps/web/node_modules' -prune -o \( -name '*.tf' -o -name Chart.yaml \) -print | grep -q .; then
+            echo "Infrastructure appeared: wire Terraform/Helm validation before merging"
+            exit 1
+          fi

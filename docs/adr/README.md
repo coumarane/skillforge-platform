@@ -16,6 +16,9 @@ Decisions that are expensive to reverse are recorded here. Requirements stay in 
 | [0010](0010-evaluation-engine-extensibility.md) | Strategy registry for scoring | Accepted |
 | [0011](0011-object-storage.md) | S3-compatible object storage | Accepted |
 | [0012](0012-ai-assisted-evaluation.md) | Advisory-only AI evaluation | Accepted |
+| [0013](0013-specification-driven-development.md) | Specification layout without Spec Kit initialization | Accepted |
+
+| [0014](0014-safe-local-agent-validation.md) | Safe local agent coordination and disposable validation | Proposed for independent review |
 
 Status values:
 
