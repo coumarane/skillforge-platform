@@ -41,7 +41,7 @@ Custom methods that are not CRUD use a colon suffix, for example `POST /challeng
 
 `type` is a URN until the product has a documentation host. The catalog of types is closed and documented in OpenAPI. Unknown server failures use `urn:skillforge:problem:internal`.
 
-404 is used when the principal must not learn that an id exists outside their scope. 403 is used when the resource is in scope and the action is forbidden.
+401 with `urn:skillforge:problem:unauthenticated` is used when the session cookie is missing, expired or revoked. 404 is used when the principal must not learn that an id exists outside their scope. 403 is used when the resource is in scope and the action is forbidden.
 
 ### Pagination, filter, sort
 
@@ -66,12 +66,15 @@ Filters are explicit query parameters: `status`, `type`, `difficulty`, `q` for a
 
 | Method | Path | Permission | Notes |
 | --- | --- | --- | --- |
-| GET | `/auth/login` | public | Redirects to the OIDC provider with PKCE |
-| GET | `/auth/callback` | public | Sets session cookie |
-| POST | `/auth/logout` | session | Revokes server session |
-| GET | `/me` | session | User, memberships, active organization, permissions |
+| GET | `/auth/login` | public | Query `returnTo` (same-origin path; anything else becomes `/`). 302 to the OIDC provider with S256 PKCE, `state` and `nonce`. 404 when OIDC is not configured. |
+| GET | `/auth/callback` | public | Validates the single-use `state`, exchanges the code, verifies the ID token, sets the session and CSRF cookies, 302 to `returnTo`. On failure, 302 to `/?login_error=<code>` and no cookie. |
+| POST | `/auth/logout` | session | Revokes the server session and clears cookies. Returns `{ "status", "userId", "logoutUrl" }`; `logoutUrl` is the provider's end-session URL or `null`. |
+| GET | `/me` | session | User id, `email`, `displayName`, active organization, permissions. Memberships arrive with E2-04. |
+| POST | `/auth/dev-login` | local only | Off unless `SKILLFORGE_ENV=local` and `SKILLFORGE_DEV_LOGIN=true`; 404 otherwise. Used by API tests, never by the web app. |
 | POST | `/me/organization` | session | Body `{ "organizationId" }`, must be an active membership |
 | POST | `/invitations:redeem` | public, rate limited | Body `{ "token" }`. Sets a candidate session. |
+
+`login_error` codes are fixed strings, never provider text: `cancelled`, `expired`, `invalid_token`, `token_exchange_failed`, `no_account`, `no_membership`, `provider_unavailable`, `provider_error`, `provider_misconfigured`. Sign-in never creates an account: an identity with no matching `users(issuer, subject)` row gets `no_account`. Provider tokens are not stored and never reach the browser.
 
 `GET /health` and `GET /ready` are on the API origin and are not under business authorization. `/ready` checks PostgreSQL. Neither returns dependency hostnames beyond a status.
 

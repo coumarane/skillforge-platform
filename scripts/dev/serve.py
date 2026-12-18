@@ -45,6 +45,9 @@ def serve(state, endpoints):
         SKILLFORGE_EXECUTION_ENABLED="false",
         TMPDIR=state["temporary"],
     )
+    import environment
+
+    oidc = environment.identity(state)
     python = ROOT / "apps/api/.venv/bin/python"
     subprocess.run(
         [str(python), "-m", "alembic", "upgrade", "head"],
@@ -52,12 +55,35 @@ def serve(state, endpoints):
         env=env,
         check=True,
     )
-    # Keep the bound descriptor open through spawn; there is no allocate/rebind race.
-    with socket.socket() as listener:
+    identities = {email: [oidc["issuer"], subject] for email, subject in oidc["subjects"].items()}
+    subprocess.run(
+        [str(python), "-m", "skillforge.cli", "seed-demo"],
+        cwd=ROOT / "apps/api",
+        env=env,
+        input=json.dumps(identities),
+        text=True,
+        check=True,
+    )
+    # Keep both bound descriptors open through spawn; there is no allocate/rebind
+    # race, and the web origin (the OIDC redirect URI) is known before either starts.
+    with socket.socket() as listener, socket.socket() as web_listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
+        web_listener.bind(("127.0.0.1", 0))
+        web_listener.listen()
         api_url = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        env["SKILLFORGE_API_URL"] = api_url
+        web_url = f"http://127.0.0.1:{web_listener.getsockname()[1]}"
+        env.update(
+            SKILLFORGE_API_URL=api_url,
+            SKILLFORGE_PUBLIC_APP_URL=web_url,
+            SKILLFORGE_CORS_ORIGINS=web_url,
+            SKILLFORGE_DEV_LOGIN="false",
+            SKILLFORGE_WEB_FD=str(web_listener.fileno()),
+            OIDC_ISSUER_URL=oidc["issuer"],
+            OIDC_CLIENT_ID=oidc["client_id"],
+            OIDC_CLIENT_SECRET=oidc["client_secret"],
+            OIDC_REDIRECT_URI=web_url + "/api/v1/auth/callback",
+        )
         web_dir = prepare_web_copy(state["project"])
         env["SKILLFORGE_WORKSPACE_ROOT"] = str(web_dir)
         api = subprocess.Popen(
@@ -79,8 +105,10 @@ def serve(state, endpoints):
                 ["node", str(ROOT / "scripts/dev/web-server.cjs")],
                 cwd=web_dir,
                 env=env,
+                pass_fds=(web_listener.fileno(),),
             )
             print("API: " + api_url, flush=True)
+            print("Sign-in accounts: python3 scripts/dev/environment.py accounts", flush=True)
             while api.poll() is None and web.poll() is None:
                 time.sleep(0.5)
             raise RuntimeError("a development server exited")

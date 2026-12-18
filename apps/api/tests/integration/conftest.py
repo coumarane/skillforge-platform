@@ -24,7 +24,7 @@ def disposable_database() -> Iterator[Target]:
     container = PostgresContainer("postgres:17.6", username="sf_test", password=password, dbname="sf_" + session_id, driver="psycopg")
     container.with_kwargs(labels={"skillforge.test-session": session_id})
     container.with_bind_ports(5432, ("127.0.0.1", None))
-    previous = {key: os.environ.get(key) for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "SKILLFORGE_EXECUTION_ENABLED")}
+    previous = {key: os.environ.get(key) for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "SKILLFORGE_EXECUTION_ENABLED", "SKILLFORGE_DEV_LOGIN")}
     try:
         with container:
             wrapped = container.get_wrapped_container()
@@ -47,6 +47,8 @@ def disposable_database() -> Iterator[Target]:
             os.environ["MIGRATION_DATABASE_URL"] = migration_url
             os.environ["DATABASE_URL"] = url.set(username="skillforge_app", password="skillforge_app").render_as_string(hide_password=False)
             os.environ["SKILLFORGE_EXECUTION_ENABLED"] = "false"
+            # Dev login is off by default; the API flow tests opt in explicitly.
+            os.environ["SKILLFORGE_DEV_LOGIN"] = "true"
             get_settings.cache_clear()
             db._engine = None
             db._session_factory = None

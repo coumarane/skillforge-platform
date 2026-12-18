@@ -1,14 +1,14 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { api } from "@/lib/api";
+import { FormEvent, useEffect, useState } from "react";
+import { ApiError, api } from "@/lib/api";
+import { SignIn } from "./sign-in";
 
-type Me = { userId: string; permissions: string[] };
-
-const STAFF = ["admin@acme.test", "author@acme.test", "recruiter@acme.test", "interviewer@acme.test"];
+type Me = { userId: string; email: string | null; displayName: string; permissions: string[] };
+type Auth = { state: "loading" } | { state: "signed-out"; error: string | null } | { state: "signed-in"; me: Me };
 
 export default function StaffPage() {
-  const [me, setMe] = useState<Me | null>(null);
+  const [auth, setAuth] = useState<Auth>({ state: "loading" });
   const [error, setError] = useState("");
   const [versionId, setVersionId] = useState("");
   const [eventId, setEventId] = useState("");
@@ -25,12 +25,22 @@ export default function StaffPage() {
     }
   }
 
-  async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const email = String(new FormData(event.currentTarget).get("email"));
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const loginError = params.get("login_error");
+    if (loginError) window.history.replaceState(null, "", window.location.pathname);
+    api<Me>("/api/v1/me")
+      .then((me) => setAuth({ state: "signed-in", me }))
+      .catch((caught) => {
+        if (caught instanceof ApiError && caught.status === 401) setAuth({ state: "signed-out", error: loginError });
+        else setAuth({ state: "signed-out", error: "provider_unavailable" });
+      });
+  }, []);
+
+  async function signOut() {
     await run(async () => {
-      await api("/api/v1/auth/dev-login", { method: "POST", body: JSON.stringify({ email }) });
-      setMe(await api<Me>("/api/v1/me"));
+      const result = await api<{ logoutUrl: string | null }>("/api/v1/auth/logout", { method: "POST" });
+      window.location.assign(result.logoutUrl ?? "/");
     });
   }
 
@@ -103,29 +113,40 @@ export default function StaffPage() {
     });
   }
 
-  return (
-    <main className="mx-auto max-w-3xl px-6 py-12">
-      <p className="text-xs tracking-[0.2em] uppercase text-stone-500">SkillForge</p>
-      <h1 className="mt-2 text-4xl">Staff console</h1>
-      <p className="mt-3 max-w-xl text-stone-700">
-        Local sign-in for the Acme organization. Create a question, schedule it, and send one invitation.
-      </p>
-      {error ? <p className="mt-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p> : null}
+  if (auth.state === "loading") {
+    return (
+      <main className="flex min-h-screen items-center justify-center" aria-busy="true">
+        <p className="text-sm tracking-[0.3em] uppercase text-stone-500">SkillForge</p>
+      </main>
+    );
+  }
+  if (auth.state === "signed-out") return <SignIn error={auth.error} />;
+  const { me } = auth;
 
-      {!me ? (
-        <form onSubmit={login} className="mt-8 flex gap-3">
-          <select name="email" className="flex-1 rounded border border-stone-300 bg-white px-3 py-2">
-            {STAFF.map((email) => (
-              <option key={email}>{email}</option>
-            ))}
-          </select>
-          <button className="rounded bg-stone-900 px-4 py-2 text-white" type="submit">
-            Sign in
+  return (
+    <>
+    <header className="border-b border-stone-300 bg-white/70">
+      <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-6 py-3">
+        <p className="text-sm tracking-[0.3em] uppercase text-stone-600">SkillForge</p>
+        <div className="flex items-center gap-4">
+          <div className="text-right leading-tight">
+            <p className="text-sm">{me.displayName}</p>
+            {me.email ? <p className="text-xs text-stone-500">{me.email}</p> : null}
+          </div>
+          <button onClick={signOut} className="rounded-md border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-100" type="button">
+            Sign out
           </button>
-        </form>
-      ) : (
-        <p className="mt-6 text-sm text-stone-600">Signed in. {me.permissions.length} permissions.</p>
-      )}
+        </div>
+      </div>
+    </header>
+    <main className="mx-auto max-w-3xl px-6 py-12">
+      <h1 className="text-4xl">Staff console</h1>
+      <p className="mt-3 max-w-xl text-stone-700">Create a question, schedule it, and send one invitation.</p>
+      {error ? (
+        <p role="alert" className="mt-4 rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">
+          {error}
+        </p>
+      ) : null}
 
       <section className="mt-10 border-t border-stone-300 pt-6">
         <h2 className="text-2xl">1. Question</h2>
@@ -190,5 +211,6 @@ export default function StaffPage() {
         {report ? <pre className="mt-4 overflow-auto rounded bg-white p-3 text-xs">{report}</pre> : null}
       </section>
     </main>
+    </>
   );
 }

@@ -74,7 +74,8 @@ Severity is the design priority: **Critical** must be mitigated before the featu
 | T-27 | Retention job deletes the wrong tenant | Denial of service, Tampering | High | Job sets tenant GUC per row, test with two orgs, legal hold | 1 |
 | T-28 | CSRF on cookie session | Elevation | High | CSRF header on mutations | 1 |
 | T-29 | Insecure direct object reference on assets | Information disclosure | High | Asset read checks visibility and permission, 404 otherwise | 1 |
-| T-30 | Keycloak misconfiguration (open registration, weak redirect) | Spoofing | High | Documented realm baseline: no open registration, exact redirect URIs, confidential client | 1 |
+| T-30 | Keycloak misconfiguration (open registration, weak redirect) | Spoofing | High | Documented realm baseline: no open registration, exact redirect URIs, confidential client, S256 PKCE required, no direct password grant. The generated local realm matches any loopback port (RFC 8252) because dev ports are random; production must not | 1 |
+| T-31 | Login CSRF, code interception or token substitution in the OIDC callback | Spoofing | High | Single-use hashed `state` with 10-minute expiry, S256 PKCE, `nonce` bound to the ID token, signature/issuer/audience/expiry checks, asymmetric algorithms only, same-origin `returnTo`; tests in `tests/test_identity.py` and `tests/integration/test_oidc.py` | 1 |
 | T-31 | Backup restored into a less protected environment and forgotten | Information disclosure | Medium | Restore drill procedure, access control on backup buckets, labeling | 1 ops |
 | T-32 | Denial of service through expensive reports | Denial of service | Medium | Pagination, export size caps, async export if a candidate's history is large | 1 |
 | T-33 | Observer watches a candidate without disclosure | Repudiation, privacy | Critical | Observation flag fail-closed, candidate-visible banner, audit | 4 |

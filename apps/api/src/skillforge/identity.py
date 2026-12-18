@@ -1,0 +1,304 @@
+"""OIDC authorization code flow with PKCE, and staff session issuance.
+
+Tokens from the provider never leave this module: the browser receives only the
+opaque SkillForge session cookie. Pending logins are single use and stored with
+the state value hashed.
+"""
+
+import base64
+import hashlib
+import secrets
+import time
+from datetime import datetime, timedelta
+from typing import Any
+from urllib.parse import urlencode
+from uuid import UUID
+
+import httpx
+import jwt
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from skillforge.config import get_settings
+from skillforge.db import apply_context
+from skillforge.errors import NotFound, PermissionDenied, SkillForgeError
+from skillforge.ids import hash_secret, uuid7
+
+LOGIN_REQUEST_TTL = timedelta(minutes=10)
+HTTP_TIMEOUT = 5.0
+ALLOWED_ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "ES256"]
+DISCOVERY_TTL_SECONDS = 300
+
+
+class LoginFailed(SkillForgeError):
+    """Any callback failure. The detail is a stable code safe to show users."""
+
+    status = 400
+    type = "urn:skillforge:problem:login-failed"
+    title = "Sign-in failed"
+
+
+def safe_return_path(value: str | None) -> str:
+    """Only same-origin absolute paths; anything else falls back to '/'."""
+    if not value or not value.startswith("/") or value.startswith("//") or "\\" in value:
+        return "/"
+    if any(ord(ch) < 0x20 for ch in value):
+        return "/"
+    return value
+
+
+def pkce_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+# Tests replace this factory with one that uses httpx.MockTransport.
+def http_client() -> httpx.Client:
+    return httpx.Client(timeout=HTTP_TIMEOUT, follow_redirects=False)
+
+
+class OidcProvider:
+    def __init__(self, issuer: str, client_id: str, client_secret: str) -> None:
+        self.issuer = issuer.rstrip("/")
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self._metadata: dict[str, Any] | None = None
+        self._metadata_at = 0.0
+        self._jwks: jwt.PyJWKSet | None = None
+
+    def metadata(self) -> dict[str, Any]:
+        if self._metadata is None or time.monotonic() - self._metadata_at > DISCOVERY_TTL_SECONDS:
+            with http_client() as client:
+                response = client.get(self.issuer + "/.well-known/openid-configuration")
+            response.raise_for_status()
+            document = response.json()
+            if document.get("issuer", "").rstrip("/") != self.issuer:
+                raise LoginFailed("provider_misconfigured")
+            self._metadata = document
+            self._metadata_at = time.monotonic()
+            self._jwks = None
+        return self._metadata
+
+    def _signing_key(self, token: str, refresh: bool = False) -> Any:
+        if self._jwks is None or refresh:
+            with http_client() as client:
+                response = client.get(self.metadata()["jwks_uri"])
+            response.raise_for_status()
+            self._jwks = jwt.PyJWKSet.from_dict(response.json())
+        kid = jwt.get_unverified_header(token).get("kid")
+        for key in self._jwks.keys:
+            if key.key_id == kid:
+                return key.key
+        if not refresh:
+            return self._signing_key(token, refresh=True)
+        raise LoginFailed("invalid_token")
+
+    def authorization_url(self, *, redirect_uri: str, state: str, nonce: str, challenge: str) -> str:
+        query = urlencode(
+            {
+                "response_type": "code",
+                "client_id": self.client_id,
+                "redirect_uri": redirect_uri,
+                "scope": "openid email profile",
+                "state": state,
+                "nonce": nonce,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+            }
+        )
+        return self.metadata()["authorization_endpoint"] + "?" + query
+
+    def exchange(self, *, code: str, verifier: str, redirect_uri: str) -> str:
+        with http_client() as client:
+            response = client.post(
+                self.metadata()["token_endpoint"],
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "code_verifier": verifier,
+                },
+                auth=(self.client_id, self.client_secret),
+            )
+        if response.status_code != 200:
+            raise LoginFailed("token_exchange_failed")
+        id_token = response.json().get("id_token")
+        if not isinstance(id_token, str):
+            raise LoginFailed("token_exchange_failed")
+        return id_token
+
+    def validate_id_token(self, id_token: str, *, nonce: str) -> dict[str, Any]:
+        try:
+            claims = jwt.decode(
+                id_token,
+                key=self._signing_key(id_token),
+                algorithms=ALLOWED_ALGORITHMS,
+                audience=self.client_id,
+                issuer=self.metadata()["issuer"],
+                leeway=30,
+                options={"require": ["exp", "iat", "iss", "aud", "sub", "nonce"]},
+            )
+        except jwt.PyJWTError as exc:
+            raise LoginFailed("invalid_token") from exc
+        if not secrets.compare_digest(str(claims["nonce"]), nonce):
+            raise LoginFailed("invalid_token")
+        audience = claims["aud"]
+        if isinstance(audience, list) and len(audience) > 1 and claims.get("azp") != self.client_id:
+            raise LoginFailed("invalid_token")
+        return claims
+
+    def logout_url(self, post_logout_redirect_uri: str) -> str | None:
+        endpoint = self.metadata().get("end_session_endpoint")
+        if not endpoint:
+            return None
+        return endpoint + "?" + urlencode({"client_id": self.client_id, "post_logout_redirect_uri": post_logout_redirect_uri})
+
+
+_provider: OidcProvider | None = None
+
+
+def provider() -> OidcProvider:
+    global _provider
+    settings = get_settings()
+    if not settings.oidc_issuer_url or not settings.oidc_client_id or not settings.oidc_client_secret:
+        raise NotFound("sign-in is not configured")
+    if _provider is None or _provider.issuer != settings.oidc_issuer_url.rstrip("/") or _provider.client_id != settings.oidc_client_id:
+        _provider = OidcProvider(settings.oidc_issuer_url, settings.oidc_client_id, settings.oidc_client_secret)
+    return _provider
+
+
+def reset_provider() -> None:
+    global _provider
+    _provider = None
+
+
+def begin_login(session: Session, return_to: str | None) -> str:
+    oidc = provider()
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    verifier = secrets.token_urlsafe(64)
+    url = oidc.authorization_url(
+        redirect_uri=get_settings().oidc_redirect_uri,
+        state=state,
+        nonce=nonce,
+        challenge=pkce_challenge(verifier),
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO oidc_login_requests (id, state_hash, nonce, code_verifier, return_to, expires_at)
+            VALUES (:id, :state_hash, :nonce, :code_verifier, :return_to, :expires_at)
+            """
+        ),
+        {
+            "id": uuid7(),
+            "state_hash": hash_secret(state),
+            "nonce": nonce,
+            "code_verifier": verifier,
+            "return_to": safe_return_path(return_to),
+            "expires_at": datetime.now().astimezone() + LOGIN_REQUEST_TTL,
+        },
+    )
+    session.execute(text("DELETE FROM oidc_login_requests WHERE expires_at < now()"))
+    return url
+
+
+def complete_login(session: Session, *, state: str, code: str, correlation_id: str) -> tuple[dict[str, str], str]:
+    """Return the issued session and the path to send the browser to."""
+    # Single use: the row is consumed whether or not the rest succeeds.
+    pending = (
+        session.execute(
+            text(
+                """
+            DELETE FROM oidc_login_requests
+            WHERE state_hash = :state_hash
+            RETURNING nonce, code_verifier, return_to, expires_at > now() AS fresh
+            """
+            ),
+            {"state_hash": hash_secret(state)},
+        )
+        .mappings()
+        .first()
+    )
+    session.commit()
+    if pending is None or not pending["fresh"]:
+        raise LoginFailed("expired")
+    oidc = provider()
+    id_token = oidc.exchange(code=code, verifier=pending["code_verifier"], redirect_uri=get_settings().oidc_redirect_uri)
+    claims = oidc.validate_id_token(id_token, nonce=pending["nonce"])
+    user = (
+        session.execute(
+            text("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject"),
+            {"issuer": claims["iss"], "subject": claims["sub"]},
+        )
+        .mappings()
+        .first()
+    )
+    if user is None:
+        # Accounts are provisioned by an administrator; sign-in never creates one.
+        raise LoginFailed("no_account")
+    name = claims.get("name") or claims.get("preferred_username")
+    if isinstance(name, str) and name.strip():
+        session.execute(
+            text("UPDATE users SET display_name = :name, updated_at = now() WHERE id = :id"),
+            {"name": name.strip()[:200], "id": user["id"]},
+        )
+    try:
+        issued = start_staff_session(session, user["id"], method="oidc", correlation_id=correlation_id)
+    except PermissionDenied as exc:
+        raise LoginFailed("no_membership") from exc
+    return issued, pending["return_to"]
+
+
+def start_staff_session(session: Session, user_id: UUID, *, method: str, correlation_id: str) -> dict[str, str]:
+    from skillforge.services import audit, issue_session
+
+    apply_context(session, organization_id=None, user_id=str(user_id), candidate_id=None, platform_admin=False)
+    membership = (
+        session.execute(
+            text(
+                """
+            SELECT organization_id FROM organization_memberships
+            WHERE user_id = :user_id AND status = 'active'
+            ORDER BY created_at
+            LIMIT 1
+            """
+            ),
+            {"user_id": user_id},
+        )
+        .mappings()
+        .first()
+    )
+    if membership is None:
+        raise PermissionDenied("user has no active organization")
+    organization_id = membership["organization_id"]
+    apply_context(session, organization_id=str(organization_id), user_id=str(user_id), candidate_id=None, platform_admin=False)
+    issued = issue_session(session, user_id=user_id, organization_id=organization_id, candidate_id=None)
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=user_id,
+        action="auth.login",
+        resource_type="session",
+        resource_id=str(user_id),
+        correlation_id=correlation_id,
+        metadata={"method": method},
+    )
+    return issued
+
+
+def logout_url() -> str | None:
+    settings = get_settings()
+    if not settings.oidc_issuer_url:
+        return None
+    try:
+        return provider().logout_url(settings.public_app_url.rstrip("/") + "/")
+    except (httpx.HTTPError, SkillForgeError):
+        return None
+
+
+def describe_user(session: Session, user_id: UUID) -> dict[str, Any]:
+    row = session.execute(text("SELECT email, display_name FROM users WHERE id = :id"), {"id": user_id}).mappings().first()
+    if row is None:
+        raise NotFound("not found")
+    return dict(row)
