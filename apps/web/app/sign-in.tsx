@@ -1,3 +1,9 @@
+import { Wordmark } from "@/components/brand";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { buttonVariants } from "@/components/ui/button";
+import { Callout } from "@/components/ui/status";
+import { cn } from "@/lib/utils";
+
 const LOGIN_ERRORS: Record<string, string> = {
   cancelled: "Sign-in was cancelled.",
   expired: "Your sign-in attempt expired. Please try again.",
@@ -15,40 +21,39 @@ export function SignIn({ error, returnTo = "/" }: { error?: string | null; retur
   const href = `/api/v1/auth/login?returnTo=${encodeURIComponent(returnTo)}`;
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
-      <section className="relative hidden overflow-hidden bg-stone-900 p-12 text-stone-100 lg:flex lg:flex-col lg:justify-between">
-        <p className="text-sm tracking-[0.3em] uppercase text-stone-400">SkillForge</p>
+      <section className="relative hidden overflow-hidden bg-inverse p-12 text-inverse-foreground lg:flex lg:flex-col lg:justify-between">
+        <Wordmark />
         <div>
-          <h1 className="max-w-md text-5xl leading-tight">Assess engineers on the work they actually do.</h1>
-          <p className="mt-6 max-w-md text-lg text-stone-300">
+          <h1 className="max-w-md text-4xl leading-tight font-semibold tracking-tight">Assess engineers on the work they actually do.</h1>
+          <p className="mt-6 max-w-md text-lg text-inverse-muted">
             Author challenges, schedule assessments, and review results with scoring your team can defend.
           </p>
         </div>
-        <p className="text-sm text-stone-500">Self-hosted technical assessment platform</p>
-        <div aria-hidden className="pointer-events-none absolute -right-24 -bottom-24 h-96 w-96 rounded-full border border-stone-700" />
-        <div aria-hidden className="pointer-events-none absolute -right-8 -bottom-8 h-64 w-64 rounded-full border border-stone-700" />
+        <p className="text-sm text-inverse-muted">Self-hosted technical assessment platform</p>
+        <div aria-hidden className="pointer-events-none absolute -right-24 -bottom-24 size-96 rounded-full border border-white/10" />
+        <div aria-hidden className="pointer-events-none absolute -right-8 -bottom-8 size-64 rounded-full border border-white/10" />
       </section>
 
-      <section className="flex items-center justify-center px-6 py-16">
-        <div className="w-full max-w-sm">
-          <p className="text-sm tracking-[0.3em] uppercase text-stone-500 lg:hidden">SkillForge</p>
-          <h2 className="mt-2 text-3xl">Sign in</h2>
-          <p className="mt-3 text-stone-600">Use your organization account to open the staff workspace.</p>
+      <section className="flex flex-col px-6 py-8">
+        <div className="flex justify-end">
+          <ThemeToggle />
+        </div>
+        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
+          <Wordmark className="lg:hidden" />
+          <h2 className="mt-6 text-2xl font-semibold tracking-tight lg:mt-0">Sign in</h2>
+          <p className="mt-2 text-sm text-muted">Use your organization account to open the staff workspace.</p>
 
           {message ? (
-            <div role="alert" className="mt-6 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
-              <span className="font-semibold">Sign-in failed. </span>
+            <Callout tone="danger" title="Sign-in failed" className="mt-6">
               {message}
-            </div>
+            </Callout>
           ) : null}
 
-          <a
-            href={href}
-            className="mt-8 flex w-full items-center justify-center rounded-md bg-stone-900 px-4 py-3 text-white transition hover:bg-stone-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
-          >
+          <a href={href} className={cn(buttonVariants({ size: "lg" }), "mt-8 w-full")}>
             Continue to sign in
           </a>
 
-          <p className="mt-8 border-t border-stone-300 pt-6 text-sm text-stone-500">
+          <p className="mt-8 border-t border-border pt-6 text-sm text-muted">
             Accounts are managed by your organization administrator. Candidates join through the link in their invitation email and do not
             need an account.
           </p>

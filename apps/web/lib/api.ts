@@ -1,9 +1,12 @@
 export class ApiError extends Error {
   readonly status: number;
+  readonly correlationId: string | null;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, correlationId: string | null = null) {
     super(message);
+    this.name = "ApiError";
     this.status = status;
+    this.correlationId = correlationId;
   }
 }
 
@@ -20,9 +23,15 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   const response = await fetch(path, { ...init, headers, credentials: "include" });
   const text = await response.text();
-  const body = text ? JSON.parse(text) : null;
+  let body: { detail?: string; title?: string; correlationId?: string } | null = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = null;
+  }
   if (!response.ok) {
-    throw new ApiError(body?.detail || `${response.status}`, response.status);
+    const correlationId = body?.correlationId || response.headers.get("x-correlation-id");
+    throw new ApiError(body?.detail || body?.title || `Request failed (${response.status})`, response.status, correlationId);
   }
   return body as T;
 }

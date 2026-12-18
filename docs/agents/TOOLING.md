@@ -38,12 +38,13 @@ Use `uv run --locked --project apps/api` for Python tooling from repository root
 | Actions security | `uv run --locked --project apps/api zizmor --offline .github/workflows` |
 | Python vulnerabilities | `uv run --locked --project apps/api python scripts/ci/audit-dependencies.py` |
 | Web vulnerabilities | In `apps/web`: `npm audit --package-lock-only` |
+| Web types, tests, build | In `apps/web`: `npm run typecheck`, `npm test` (Vitest), `npm run build` |
 | Documentation | `python3 scripts/ci/check-doc-links.py` |
 | Runtime isolation | `python3 scripts/dev/smoke-isolation.py` (explicit disposable local Docker resources) |
 
-CI uses `contents: read`, SHA-pinned checkout/setup-uv, disabled checkout credential persistence and disabled setup-uv caches. No deployment secrets, privileged PR trigger, publishing step or shared self-hosted runner is configured. Both jobs have timeouts. SHA pins were verified with `git ls-remote` against their release tags. Dependency locks are enforced; CI scans vulnerabilities without installing untrusted audit target packages. A failed advisory lookup fails the gate. Remote workflow runs, branch protection and required checks are not yet verified/enabled.
+CI uses `contents: read`, SHA-pinned checkout/setup-uv/setup-node, disabled checkout credential persistence and disabled setup-uv and setup-node caches. The web job installs with `npm ci --ignore-scripts`. No deployment secrets, privileged PR trigger, publishing step or shared self-hosted runner is configured. All jobs have timeouts. SHA pins were verified with `git ls-remote` against their release tags. Dependency locks are enforced; CI scans vulnerabilities without installing untrusted audit target packages. A failed advisory lookup fails the gate. Remote workflow runs, branch protection and required checks are not yet verified/enabled.
 
-Terraform/Helm remain fail-closed placeholders when relevant files appear. Frontend typechecking and browser suites are not yet required CI gates. This remediation does not claim production scanning or coverage of every product security requirement.
+Terraform/Helm remain fail-closed placeholders when relevant files appear. Frontend typechecking, Vitest and the production build run in the `web` workflow. Browser suites are not yet CI gates. This remediation does not claim production scanning or coverage of every product security requirement.
 
 ## Secret scan coverage and allowlists
 
