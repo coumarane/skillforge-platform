@@ -67,3 +67,5 @@ tmp/
 # Challenge package build output
 challenges/**/*.tgz
 challenges/**/.build/
+
+note.md
