@@ -50,3 +50,9 @@ class PreconditionFailed(SkillForgeError):
     status = 412
     type = "urn:skillforge:problem:precondition"
     title = "Precondition failed"
+
+
+class Unauthenticated(SkillForgeError):
+    status = 401
+    type = "urn:skillforge:problem:unauthenticated"
+    title = "Authentication required"

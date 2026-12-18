@@ -126,6 +126,12 @@ Platform Administrator is a role on a membership to a designated platform organi
 
 The cookie stores the raw session id. The table stores `sha256` of that id. Raw session ids are not logged.
 
+### 3.6a `oidc_login_requests`
+
+`id`, `state_hash` unique, `nonce`, `code_verifier`, `return_to`, `expires_at`, `created_at`. Added by migration `0002_oidc_login_requests`.
+
+One row per sign-in started with `GET /auth/login`. The callback deletes the row before doing anything else, so a `state` works once even if the rest of the callback fails. Rows live 10 minutes; expired rows are purged when a new sign-in starts. `return_to` is constrained to a same-origin path. The table holds pre-authentication data with no organization, so it has no RLS policy; the runtime role has `SELECT`, `INSERT` and `DELETE` only. Provider tokens are never stored.
+
 ### 3.7 `job_positions`, `candidates`
 
 `job_positions(id, organization_id, title, description, status, timestamps)`.

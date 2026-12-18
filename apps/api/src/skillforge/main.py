@@ -1,16 +1,19 @@
 import json
 from decimal import Decimal
+from urllib.parse import urlencode
 from uuid import UUID
 
+import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from skillforge.config import get_settings
 from skillforge.db import get_engine, get_session
-from skillforge.errors import SkillForgeError
+from skillforge.errors import SkillForgeError, Unauthenticated
+from skillforge.identity import LoginFailed, begin_login, complete_login, describe_user, logout_url
 from skillforge.ids import hash_secret, uuid7
 from skillforge.services import (
     add_manual_review,
@@ -100,7 +103,7 @@ async def handle_domain(request: Request, exc: SkillForgeError) -> JSONResponse:
     return JSONResponse(status_code=exc.status, content=body)
 
 
-def _cookies(response: JSONResponse, issued: dict[str, str]) -> JSONResponse:
+def _cookies(response, issued: dict[str, str]):
     secure = get_settings().env != "local"
     response.set_cookie(SESSION_COOKIE, issued["token"], httponly=True, samesite="lax", secure=secure, path="/")
     response.set_cookie(CSRF_COOKIE, issued["csrf"], httponly=False, samesite="lax", secure=secure, path="/")
@@ -110,9 +113,7 @@ def _cookies(response: JSONResponse, issued: dict[str, str]) -> JSONResponse:
 def principal(request: Request, session: Session = Depends(get_session)) -> dict:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
-        from skillforge.errors import PermissionDenied
-
-        raise PermissionDenied("authentication required")
+        raise Unauthenticated("authentication required")
     loaded = load_principal(session, token)
     request.state.principal = loaded
     return loaded
@@ -134,6 +135,32 @@ def ready() -> dict[str, str]:
     return {"status": "ready"}
 
 
+@app.get("/api/v1/auth/login")
+def oidc_login(returnTo: str | None = None, session: Session = Depends(get_session)) -> RedirectResponse:
+    return RedirectResponse(begin_login(session, returnTo), status_code=302)
+
+
+@app.get("/api/v1/auth/callback")
+def oidc_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    session: Session = Depends(get_session),
+) -> RedirectResponse:
+    try:
+        if error or not code or not state:
+            raise LoginFailed("cancelled" if error == "access_denied" else "provider_error")
+        try:
+            issued, return_to = complete_login(session, state=state, code=code, correlation_id=cid(request))
+        except httpx.HTTPError as exc:
+            raise LoginFailed("provider_unavailable") from exc
+    except LoginFailed as exc:
+        # The detail is a fixed code; never echo provider input back to the browser.
+        return RedirectResponse("/?" + urlencode({"login_error": exc.detail}), status_code=302)
+    return _cookies(RedirectResponse(return_to, status_code=302), issued)
+
+
 @app.post("/api/v1/auth/dev-login")
 def login(body: dict, request: Request, session: Session = Depends(get_session)) -> JSONResponse:
     issued = dev_login(session, body["email"], cid(request))
@@ -142,19 +169,25 @@ def login(body: dict, request: Request, session: Session = Depends(get_session))
 
 
 @app.post("/api/v1/auth/logout")
-def logout(request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def logout(request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> JSONResponse:
     token = request.cookies.get(SESSION_COOKIE, "")
     session.execute(
         text("UPDATE sessions SET revoked_at = now() WHERE token_hash = :token_hash"),
         {"token_hash": hash_secret(token)},
     )
-    return {"status": "revoked", "userId": str(actor["user_id"])}
+    response = JSONResponse({"status": "revoked", "userId": str(actor["user_id"]), "logoutUrl": logout_url()})
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(CSRF_COOKIE, path="/")
+    return response
 
 
 @app.get("/api/v1/me")
-def me(actor: dict = Depends(principal)) -> dict:
+def me(actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+    user = describe_user(session, actor["user_id"])
     return {
         "userId": str(actor["user_id"]),
+        "email": user["email"],
+        "displayName": user["display_name"],
         "organizationId": str(actor["organization_id"]) if actor["organization_id"] else None,
         "candidateId": str(actor["candidate_id"]) if actor["candidate_id"] else None,
         "permissions": sorted(actor["permissions"]),

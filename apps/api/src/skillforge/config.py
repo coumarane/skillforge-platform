@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
     public_app_url: str = Field(default="http://localhost:3000", alias="SKILLFORGE_PUBLIC_APP_URL")
     execution_enabled: bool = Field(default=False, alias="SKILLFORGE_EXECUTION_ENABLED")
-    dev_login_enabled: bool = Field(default=True, alias="SKILLFORGE_DEV_LOGIN")
+    dev_login_enabled: bool = Field(default=False, alias="SKILLFORGE_DEV_LOGIN")
     oidc_issuer_url: str = Field(default="", alias="OIDC_ISSUER_URL")
     oidc_client_id: str = Field(default="", alias="OIDC_CLIENT_ID")
     oidc_client_secret: str = Field(default="", alias="OIDC_CLIENT_SECRET")

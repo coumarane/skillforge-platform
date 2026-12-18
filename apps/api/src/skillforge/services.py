@@ -21,6 +21,7 @@ from skillforge.errors import (
     NotFound,
     PermissionDenied,
     PreconditionFailed,
+    Unauthenticated,
     ValidationFailed,
 )
 from skillforge.ids import canonical_hash, hash_secret, uuid7
@@ -114,7 +115,18 @@ def audit(
     )
 
 
-def seed(session: Session) -> dict[str, Any]:
+LOCAL_ISSUER = "https://local.skillforge"
+STAFF_ACCOUNTS = {
+    "admin@acme.test": ("Ada Admin", "organization_administrator", True),
+    "author@acme.test": ("Grace Author", "challenge_author", False),
+    "recruiter@acme.test": ("Rick Recruiter", "recruiter", False),
+    "interviewer@acme.test": ("Ivy Interviewer", "interviewer", False),
+    "auditor@acme.test": ("Aud Auditor", "auditor", False),
+}
+
+
+def seed(session: Session, identities: dict[str, tuple[str, str]] | None = None) -> dict[str, Any]:
+    """Seed the demo organization. identities maps email -> (issuer, subject) from the IdP."""
     apply_context(session, organization_id=None, user_id=None, candidate_id=None, platform_admin=True)
     for key, description in PERMISSIONS.items():
         session.execute(
@@ -169,29 +181,24 @@ def seed(session: Session) -> dict[str, Any]:
         candidate_id=None,
         platform_admin=True,
     )
-    people = {
-        "admin@acme.test": ("Ada Admin", "organization_administrator", True),
-        "author@acme.test": ("Grace Author", "challenge_author", False),
-        "recruiter@acme.test": ("Rick Recruiter", "recruiter", False),
-        "interviewer@acme.test": ("Ivy Interviewer", "interviewer", False),
-        "auditor@acme.test": ("Aud Auditor", "auditor", False),
-    }
+    people = STAFF_ACCOUNTS
     user_ids: dict[str, UUID] = {}
     for email, (name, role_key, is_platform) in people.items():
         user_id = uuid7()
+        issuer, subject = (identities or {}).get(email, (LOCAL_ISSUER, email))
         session.execute(
             text(
                 """
                 INSERT INTO users (id, issuer, subject, email, display_name)
-                VALUES (:id, 'https://local.skillforge', :subject, :email, :name)
+                VALUES (:id, :issuer, :subject, :email, :name)
                 ON CONFLICT (issuer, subject) DO NOTHING
                 """
             ),
-            {"id": user_id, "subject": email, "email": email, "name": name},
+            {"id": user_id, "issuer": issuer, "subject": subject, "email": email, "name": name},
         )
         stored = session.execute(
-            text("SELECT id FROM users WHERE issuer = 'https://local.skillforge' AND subject = :subject"),
-            {"subject": email},
+            text("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject"),
+            {"issuer": issuer, "subject": subject},
         ).scalar_one()
         user_ids[email] = stored
         if is_platform:
@@ -267,7 +274,7 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
         {"token_hash": hashed},
     )
     if row is None:
-        raise PermissionDenied("session is missing or expired")
+        raise Unauthenticated("session is missing or expired")
     apply_context(
         session,
         organization_id=str(row["organization_id"]) if row["organization_id"] else None,
@@ -329,52 +336,19 @@ def issue_session(
 
 
 def dev_login(session: Session, email: str, correlation_id: str) -> dict[str, str]:
+    """Local-only shortcut, off unless SKILLFORGE_DEV_LOGIN=true. Never in production."""
     if get_settings().env != "local" or not get_settings().dev_login_enabled:
         raise NotFound("not found")
     user = _one(
         session,
-        "SELECT id FROM users WHERE email = :email AND issuer = 'https://local.skillforge'",
-        {"email": email},
+        "SELECT id FROM users WHERE email = :email AND issuer = :issuer",
+        {"email": email, "issuer": LOCAL_ISSUER},
     )
     if user is None:
         raise NotFound("not found")
-    apply_context(session, organization_id=None, user_id=str(user["id"]), candidate_id=None, platform_admin=False)
-    membership = _one(
-        session,
-        """
-        SELECT organization_id FROM organization_memberships
-        WHERE user_id = :user_id AND status = 'active'
-        ORDER BY created_at
-        LIMIT 1
-        """,
-        {"user_id": user["id"]},
-    )
-    if membership is None:
-        raise PermissionDenied("user has no active organization")
-    apply_context(
-        session,
-        organization_id=str(membership["organization_id"]),
-        user_id=str(user["id"]),
-        candidate_id=None,
-        platform_admin=False,
-    )
-    issued = issue_session(
-        session,
-        user_id=user["id"],
-        organization_id=membership["organization_id"],
-        candidate_id=None,
-    )
-    audit(
-        session,
-        organization_id=membership["organization_id"],
-        actor_user_id=user["id"],
-        action="auth.login",
-        resource_type="session",
-        resource_id=str(user["id"]),
-        correlation_id=correlation_id,
-        metadata={"method": "dev"},
-    )
-    return issued
+    from skillforge.identity import start_staff_session
+
+    return start_staff_session(session, user["id"], method="dev", correlation_id=correlation_id)
 
 
 def require(principal: dict[str, Any], permission: str) -> None:

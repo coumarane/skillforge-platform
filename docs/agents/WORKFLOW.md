@@ -48,6 +48,7 @@ All service host ports are allocated by Docker and bound only to loopback. `endp
 python3 scripts/dev/environment.py start
 python3 scripts/dev/environment.py endpoints
 python3 scripts/dev/environment.py health
+python3 scripts/dev/environment.py accounts   # demo sign-in emails and this environment's password
 python3 scripts/dev/environment.py serve
 # Ctrl-C stops only this foreground supervisor's API and web children.
 python3 scripts/dev/environment.py stop
@@ -55,7 +56,7 @@ python3 scripts/dev/environment.py stop
 python3 scripts/dev/environment.py cleanup
 ```
 
-Install the locked API and web dependencies first (`uv sync --locked` in `apps/api`; `npm ci` in `apps/web`). `serve` migrates only its generated development database. The API inherits an already-bound ephemeral socket; the web server listens on port zero. The web proxy uses that API endpoint and a per-project Next build directory. No fixed API/frontend ports are shared. Integration tests create separate Testcontainers instances and never reuse these development databases.
+Install the locked API and web dependencies first (`uv sync --locked` in `apps/api`; `npm ci` in `apps/web`). `serve` migrates only its generated development database and seeds the demo organization, linking its five staff users to this environment's Keycloak accounts. Keycloak 26.8.3 runs in development mode with a realm generated at `start`: a confidential client with S256 PKCE, a random client secret and one random password for the demo accounts, all kept only in the 0600 Compose file. Run `accounts` to see them. Dev login is off. The API and web server each inherit an already-bound ephemeral socket, so the OIDC redirect URI is known before either starts. The web proxy uses that API endpoint and a per-project Next build directory. No fixed API/frontend ports are shared. Integration tests create separate Testcontainers instances and never reuse these development databases.
 
 `stop` retains volumes for restart; `cleanup` removes only the recorded random project and its volumes. A nonempty temporary directory is preserved for inspection. No global Docker prune is used. Do not copy `.local` metadata between worktrees. Stop servers before environment cleanup.
 

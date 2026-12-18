@@ -139,7 +139,16 @@ skillforge-platform/
 
 ## Local development
 
-Not available in Phase 0. Phase 1 introduces Docker Compose for PostgreSQL, Valkey, MinIO, Keycloak, and Mailpit. No paid cloud infrastructure is part of that step.
+Requires Docker, Python 3.13 with `uv`, and Node.js. Each worktree gets its own isolated stack (PostgreSQL, Valkey, MinIO, Mailpit and Keycloak) on random loopback ports.
+
+```sh
+(cd apps/api && uv sync --locked) && (cd apps/web && npm ci)
+python3 scripts/dev/environment.py start      # containers, about 30 s the first time
+python3 scripts/dev/environment.py accounts   # demo sign-in emails and password
+python3 scripts/dev/environment.py serve      # prints the Web URL; Ctrl-C stops it
+```
+
+Open the printed Web URL and choose **Continue to sign in**. Details are in [the workflow guide](docs/agents/WORKFLOW.md#runtime-isolation). No paid cloud infrastructure is involved.
 
 ## Security posture
 

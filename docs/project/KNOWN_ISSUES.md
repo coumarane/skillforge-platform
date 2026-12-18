@@ -5,7 +5,7 @@ Active bugs and findings belong on GitHub Issues. This list records gaps already
 | Area | Gap |
 | --- | --- |
 | Execution | `execution_enabled` is false. Workspace routes fail closed. The security checklist is not signed off. |
-| Identity | Staff sign-in is local dev login. The OIDC adapter and Keycloak service are not in Compose. |
+| Identity | Staff sign in through OIDC (Keycloak locally). There is no staff-management UI yet: accounts are the five seeded demo users (E3-01). One active organization per session; switching arrives with E2-04. Login rate limits are E2-07. The local realm accepts any loopback port for the redirect URI; production realms must register exact URIs. |
 | Web | The exam and staff pages cover the invite-to-report path. They do not yet use the TanStack Query, React Hook Form, and Zod setup required by `.cursor/rules/frontend.mdc`. |
 | API contract | No committed OpenAPI document. The design source is `docs/api/API_DESIGN.md`. |
 | Tests | Unit tests are database-independent; integration tests require disposable Testcontainers PostgreSQL. Pytest covers the API flow. There is no Vitest or Playwright suite yet. The TestClient emits a Starlette deprecation warning about `httpx` versus `httpx2`. |

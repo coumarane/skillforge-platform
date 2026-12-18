@@ -19,7 +19,82 @@ PORTS = {
     "valkey": [6379],
     "minio": [9000, 9001],
     "mailpit": [1025, 8025],
+    "keycloak": [8080],
 }
+KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak:26.8.3"
+REALM = "skillforge"
+CLIENT_ID = "skillforge-web"
+# Demo staff accounts; emails must match skillforge.services.STAFF_ACCOUNTS.
+STAFF = [
+    ("admin@acme.test", "Ada", "Admin"),
+    ("author@acme.test", "Grace", "Author"),
+    ("recruiter@acme.test", "Rick", "Recruiter"),
+    ("interviewer@acme.test", "Ivy", "Interviewer"),
+    ("auditor@acme.test", "Aud", "Auditor"),
+]
+
+
+def keycloak_realm(client_secret, password):
+    """Local-only realm. Loopback redirect URIs match any port (RFC 8252)."""
+    return {
+        "realm": REALM,
+        "enabled": True,
+        "displayName": "SkillForge",
+        "sslRequired": "external",
+        "registrationAllowed": False,
+        "loginWithEmailAllowed": True,
+        "duplicateEmailsAllowed": False,
+        "resetPasswordAllowed": True,
+        "rememberMe": False,
+        "bruteForceProtected": True,
+        "smtpServer": {"host": "mailpit", "port": "1025", "from": "no-reply@skillforge.test", "fromDisplayName": "SkillForge"},
+        "clients": [
+            {
+                "clientId": CLIENT_ID,
+                "name": "SkillForge",
+                "enabled": True,
+                "protocol": "openid-connect",
+                "publicClient": False,
+                "clientAuthenticatorType": "client-secret",
+                "secret": client_secret,
+                "standardFlowEnabled": True,
+                "implicitFlowEnabled": False,
+                "directAccessGrantsEnabled": False,
+                "serviceAccountsEnabled": False,
+                "redirectUris": ["http://127.0.0.1/api/v1/auth/callback"],
+                "webOrigins": [],
+                "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://127.0.0.1/"},
+            }
+        ],
+        "users": [
+            {
+                "id": str(uuid.uuid4()),
+                "username": email,
+                "email": email,
+                "emailVerified": True,
+                "enabled": True,
+                "firstName": first,
+                "lastName": last,
+                "credentials": [{"type": "password", "value": password, "temporary": False}],
+            }
+            for email, first, last in STAFF
+        ],
+    }
+
+
+def identity(state):
+    """Keycloak settings for serve.py, read from the private 0600 Compose file."""
+    config = json.loads(Path(state["compose"]).read_text())
+    if "keycloak" not in config["services"]:
+        raise SystemExit("This environment predates Keycloak. Run `environment.py cleanup`, then `environment.py start`.")
+    realm = json.loads(config["configs"]["realm"]["content"])
+    return {
+        "issuer": "http://" + endpoints(state)["keycloak:8080"] + "/realms/" + REALM,
+        "client_id": CLIENT_ID,
+        "client_secret": realm["clients"][0]["secret"],
+        "subjects": {user["email"]: user["id"] for user in realm["users"]},
+        "password": realm["users"][0]["credentials"][0]["value"],
+    }
 
 
 def command(state, *args):
@@ -97,16 +172,33 @@ def start(path=STATE):
             volumes=["objects:/data"],
         ),
         "mailpit": dict(image="axllent/mailpit:v1.27.7"),
+        "keycloak": dict(
+            image=KEYCLOAK_IMAGE,
+            command=["start-dev", "--import-realm", "--health-enabled=true"],
+            environment={"KC_BOOTSTRAP_ADMIN_USERNAME": "admin", "KC_BOOTSTRAP_ADMIN_PASSWORD": password},
+            configs=[dict(source="realm", target="/opt/keycloak/data/import/skillforge-realm.json", mode=0o444)],
+            healthcheck=dict(
+                test=[
+                    "CMD-SHELL",
+                    "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+                ],
+                interval="3s",
+                timeout="5s",
+                retries=60,
+                start_period="10s",
+            ),
+        ),
     }
     for name, service in services.items():
         service["ports"] = [dict(target=port, host_ip="127.0.0.1", published="0", protocol="tcp") for port in PORTS[name]]
         service["labels"] = {"skillforge.environment": project}
-    config = dict(services=services, volumes={"pg": {}, "objects": {}})
+    realm = keycloak_realm(secrets.token_urlsafe(32), secrets.token_urlsafe(12))
+    config = dict(services=services, volumes={"pg": {}, "objects": {}}, configs={"realm": {"content": json.dumps(realm)}})
     compose = Path(state["compose"])
     compose.write_text(json.dumps(config))
     compose.chmod(0o600)
     try:
-        command(state, "up", "--detach", "--wait", "--wait-timeout", "90")
+        command(state, "up", "--detach", "--wait", "--wait-timeout", "240")
     except BaseException:
         # Ownership is retained for explicit retry/cleanup if Docker is unavailable.
         raise
@@ -128,25 +220,32 @@ def stop(state, cleanup=False):
 def health(state):
     raw = command(state, "ps", "--format", "json")
     rows = json.loads(raw) if raw.lstrip().startswith("[") else [json.loads(line) for line in raw.splitlines()]
-    if len(rows) != 4 or any(row["State"] != "running" or row.get("Health") not in ("", "healthy", None) for row in rows):
+    if len(rows) != len(PORTS) or any(row["State"] != "running" or row.get("Health") not in ("", "healthy", None) for row in rows):
         raise ValueError("environment is not healthy")
     return rows
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["start", "endpoints", "health", "stop", "cleanup", "serve"])
+    parser.add_argument("action", choices=["start", "endpoints", "accounts", "health", "stop", "cleanup", "serve"])
     args = parser.parse_args()
     if args.action == "start":
         if STATE.exists():
             state = read_state()
-            command(state, "up", "--detach", "--wait", "--wait-timeout", "90")
+            command(state, "up", "--detach", "--wait", "--wait-timeout", "240")
         else:
             state = start()
     else:
         state = read_state()
     if args.action in ("start", "endpoints"):
         print(json.dumps(endpoints(state), indent=2))
+    elif args.action == "accounts":
+        details = identity(state)
+        print("Sign-in accounts (local only, password shared by all):")
+        for email, _, _ in STAFF:
+            print("  " + email)
+        print("Password: " + details["password"])
+        print("Keycloak admin console: " + details["issuer"].rsplit("/realms/", 1)[0] + "/admin/ (user admin, password in the Compose file)")
     elif args.action == "health":
         health(state)
         print("services healthy")

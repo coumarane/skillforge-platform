@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 import environment as env
+import oidc_check
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--servers", action="store_true")
@@ -58,7 +59,10 @@ with tempfile.TemporaryDirectory(prefix="skillforge-runtime-check-", dir=env.ROO
                     urllib.request.urlopen(web[1] + "/api/v1/me", timeout=15)
                     raise AssertionError("unauthenticated proxy must reject access")
                 except urllib.error.HTTPError as error:
-                    assert error.code in (401, 403), error.code
+                    assert error.code == 401, error.code
+                state = env.read_state(path)
+                identity = env.identity(state)
+                print(oidc_check.check_sign_in(web[1], identity["issuer"], "recruiter@acme.test", identity["password"]), flush=True)
                 servers.append({"api": api[1], "web": web[1]})
             assert len({url for pair in servers for url in pair.values()}) == 4
         print(
@@ -67,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix="skillforge-runtime-check-", dir=env.ROO
                     "projects": [s["project"] for s in states],
                     "endpoints": endpoints,
                     "servers": servers,
-                    "result": "two concurrent environments healthy and ports disjoint",
+                    "result": "two concurrent environments healthy, ports disjoint" + (", real Keycloak sign-in verified in both" if args.servers else ""),
                 },
                 indent=2,
             )

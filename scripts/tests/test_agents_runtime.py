@@ -61,9 +61,19 @@ def test_runtime_ports_and_projects(tmp_path):
                 states.append(env.start(tmp_path / name / "environment.json"))
         assert states[0]["project"] != states[1]["project"]
         for state in states:
-            services = json.loads(Path(state["compose"]).read_text())["services"]
-            assert set(services) == {"postgres", "valkey", "minio", "mailpit"}
-            assert sum(len(s["ports"]) for s in services.values()) == 6
+            config = json.loads(Path(state["compose"]).read_text())
+            services = config["services"]
+            assert set(services) == {"postgres", "valkey", "minio", "mailpit", "keycloak"}
+            assert sum(len(s["ports"]) for s in services.values()) == 7
+            assert services["keycloak"]["image"] == "quay.io/keycloak/keycloak:26.8.3"
+            assert oct(Path(state["compose"]).stat().st_mode & 0o777) == "0o600"
+            realm = json.loads(config["configs"]["realm"]["content"])
+            client = realm["clients"][0]
+            assert client["attributes"]["pkce.code.challenge.method"] == "S256"
+            assert not client["publicClient"] and not client["directAccessGrantsEnabled"] and not client["implicitFlowEnabled"]
+            assert all(uri.startswith("http://127.0.0.1/") for uri in client["redirectUris"])
+            assert not realm["registrationAllowed"] and realm["bruteForceProtected"]
+            assert len(client["secret"]) >= 40
             for service in services.values():
                 assert all(p["published"] == "0" and p["host_ip"] == "127.0.0.1" for p in service["ports"])
         with patch.object(env, "command", return_value=""), pytest.raises(FileExistsError):
