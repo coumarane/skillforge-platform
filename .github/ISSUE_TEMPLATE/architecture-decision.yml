@@ -1,0 +1,23 @@
+name: Architecture decision
+description: A decision that needs an ADR before the code changes
+title: "adr: "
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Proposed decision
+      description: Link the ADR once it exists. Do not contradict an accepted ADR without a superseding one.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+    validations:
+      required: true

@@ -86,4 +86,3 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     "candidate": {"attempts.take", "reports.read", "candidates.export"},
     "auditor": {"org.audit.read"},
 }
-

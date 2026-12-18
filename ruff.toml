@@ -1,0 +1,2 @@
+# Use the repository API rules for tooling too, independent of user-level Ruff config.
+extend = "apps/api/pyproject.toml"

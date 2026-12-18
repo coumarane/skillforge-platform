@@ -1,83 +1,63 @@
-# Agent guide
+# SkillForge agent guide
 
-This file is the operating guide for humans and coding agents working in `skillforge-platform`.
+SkillForge is a standalone, self-hosted technical assessment platform. The repository is the source of project knowledge. Do not rely on another agent's conversation, memory, or private notes.
 
-## Current phase
+The historical bootstrap prompt is `docs/prompts/MASTER_PROMPT.md`. Reading it does not restart Phase 0 and does not reopen a decision already recorded in an ADR or superseded by a later owner instruction.
 
-The owner approved all implementation phases on 2026-12-18. Do not stop between phases to ask for approval.
+Product implementation phases were approved on 2026-12-18. Continue them in dependency order. Do not enable untrusted code execution until the checklist in `docs/security/SECURITY_ARCHITECTURE.md` passes. Do not provision paid cloud resources. The license is unset. Do not install GitHub Spec Kit or change GitHub repository administration until the owner approves that specific action.
 
-Implement in dependency order: Phase 1 control plane, then practical execution, then advanced challenge types, then enterprise features. Do not enable untrusted code execution until the security checklist passes. Do not provision paid cloud resources. The license is still unset.
+## Architectural principles
 
-## Product constraints that do not drift
+Follow the accepted ADRs in `docs/adr/`. In particular: modular monolith, no CTFd, shared-schema tenancy with forced row-level security, server-authoritative time, immutable published challenge versions, and advisory-only AI. A Kubernetes namespace is not an isolation boundary for candidate code.
 
-- SkillForge is a standalone platform. Do not integrate CTFd or take a dependency on it.
-- The control plane is a modular monolith. Do not introduce microservices, Kafka, or a service mesh without a new ADR that demonstrates the requirement.
-- Authorization is enforced on every backend operation. The browser is never the authority.
-- Published challenge versions are immutable. Attempts keep the version they started with.
-- The assessment timer is server-authoritative.
-- Hidden tests, solutions, and trusted evaluators are not mounted into candidate-controlled environments.
-- The evaluation engine does not trust results produced only inside a candidate-controlled process.
-- AI output is advisory and cannot by itself decide a score or a hiring outcome.
-- Candidate personal data stays inside the owning organization.
-- A Kubernetes namespace is not a sufficient boundary for untrusted candidate code.
-- Do not provision paid cloud infrastructure without explicit approval.
-- Do not commit secrets, tokens, or real `.env` files.
-- Do not push or publish unless the owner asks.
-- Do not claim a feature is complete without running the relevant verification, and do not invent test results.
-- The license is unset. Do not add a `LICENSE` file that selects one.
+## Technology stack
 
-## Where decisions live
+The pinned baseline is [ADR 0003](docs/adr/0003-technology-stack.md). Local runtime today is Python 3.13, FastAPI, PostgreSQL 17, Next.js 16, and React 19. Execution stays off.
+
+## Required documentation
 
 | Question | Document |
 | --- | --- |
 | What the product must do | `docs/product/SOFTWARE_REQUIREMENTS_SPECIFICATION.md` |
-| What to build next | `docs/product/PRODUCT_BACKLOG.md` and `docs/product/IMPLEMENTATION_ROADMAP.md` |
+| What to build next | `docs/product/PRODUCT_BACKLOG.md`, `docs/product/IMPLEMENTATION_ROADMAP.md` |
+| Current high-level status | `docs/project/PROJECT_STATUS.md` |
 | How the system is shaped | `docs/architecture/SYSTEM_ARCHITECTURE.md` |
-| Why a technical choice was made | `docs/adr/` |
-| How to change the database | `docs/architecture/DATABASE_DESIGN.md` and `.cursor/rules/database-migrations.mdc` |
-| How to expose behavior | `docs/api/API_DESIGN.md` |
-| How to keep tenants and candidates safe | `docs/security/` |
+| Why a choice was made | `docs/adr/` |
+| How behavior is exposed | `docs/api/API_DESIGN.md` |
+| How data changes | `docs/architecture/DATABASE_DESIGN.md` |
+| How tenants stay safe | `docs/security/` |
+| How agents collaborate | `docs/agents/COLLABORATION.md` |
+| How a change is built and reviewed | `docs/agents/WORKFLOW.md` |
+| Which tools and MCP examples exist | `docs/agents/TOOLING.md` |
 
-If implementation and a document disagree, fix both in the same change. Do not leave the docs behind "for later" on a behavior change.
+If behavior and a document disagree, fix both in the same change.
 
-## Confirmed requirements and proposed decisions
+## Engineering standards
 
-The owner's prompt is the confirmed product scope. Items marked **Proposed** in the ADRs and architecture docs are recommendations made during Phase 0. Do not silently replace a proposed decision with a different one. Write a new ADR or amend the existing one and call out the change.
+Inspect existing files before editing. Keep domain logic out of HTTP handlers and React components. Schema changes go through Alembic only. Pin dependencies and commit lockfiles. Logs are structured JSON and must not contain tokens, answer keys, or submission bodies. Tenant context comes from the authenticated session.
 
-Proposed defaults that later phases should follow until the owner overrides them:
+Module names: `identity`, `organizations`, `candidates`, `challenges`, `assessments`, `invitations`, `submissions`, `evaluation`, `workspaces`, `reporting`, `notifications`, `audit`, `administration`.
 
-- External candidates enter through a single-use invitation token and receive a scoped session.
-- Organization staff sign in with OIDC. Phase 1 uses Keycloak. Entra ID is the same adapter, scheduled with enterprise SSO.
-- The default Redis-protocol distribution is Valkey, because current Redis releases are not OSI-licensed.
-- Free-text and rubric criteria do not produce an official score until a person submits one.
-- Assessment reports are not publishable while mandatory manual criteria are unscored.
-- Default candidate retention is 180 days after the assessment event closes, configurable per organization.
-- Phase 1 challenges belong to one organization. There is no shared public catalog yet.
-- Practical code execution stays off until the numbered checklist in `docs/security/SECURITY_ARCHITECTURE.md` is approved.
+## Security requirements
 
-## Implementation rules once a phase is approved
+Authorization is enforced on the server. Cross-tenant access returns 404. Invitation tokens and session ids are stored as hashes. Confidential tests and solutions stay out of candidate views. Official scores never trust a candidate-controlled process. AI output cannot set an official score. Details and the execution checklist are in `docs/security/`.
 
-- Inspect existing files before editing them. Do not overwrite unrelated work.
-- Prefer a vertical slice over a layer spread across the whole system.
-- Keep domain logic out of HTTP handlers and React components.
-- Dependency direction is inward: API adapters depend on application services, which depend on domain types. Infrastructure implements interfaces owned by the application.
-- No circular imports between modules.
-- Database schema changes go through Alembic only. Do not call `create_all()` in production or tests that claim to cover migrations.
-- Pin dependencies and commit lockfiles when application code starts. Container images use digest or explicit version tags, never `latest`.
-- New behavior needs acceptance criteria and automated tests at the level described in `docs/operations/TESTING_STRATEGY.md`.
-- Logs are structured JSON. Do not log candidate source, tokens, secrets, or full invitation URLs.
-- Tenant context is taken from the authenticated session, never from an unchecked client header.
+## Testing requirements
 
-## Module boundaries
+Follow `docs/operations/TESTING_STRATEGY.md`. Do not claim a feature is complete without the relevant verification, and do not invent results. UI behavior is verified in a browser. Quality gates are in `.github/workflows/` and `docs/agents/TOOLING.md`. Do not disable or bypass them.
 
-When code exists, place it in these domains. A module may call another only through its public application service.
+## Git workflow
 
-`identity`, `organizations`, `candidates`, `challenges`, `assessments`, `invitations`, `submissions`, `evaluation`, `workspaces`, `reporting`, `notifications`, `audit`, `administration`.
+Trunk-based development targeting protected `main` (remote protection is not yet verified/enabled), short-lived branches, and dedicated worktrees. Branch names are `feat/ISSUE-description`, `fix/ISSUE-description`, `docs/ISSUE-description`, `chore/ISSUE-description`, or `refactor/ISSUE-description`. Commits use Conventional Commits. Humans merge. Agents commit or push only when the owner asks. Procedure: `docs/agents/WORKFLOW.md` and `CONTRIBUTING.md`.
 
-## Verification
+## Agent collaboration rules
 
-Phase 0 is complete when the documents listed in the roadmap's definition of done exist and agree with each other. Later phases are complete when their acceptance tests pass. UI work is verified in a browser, not by a single screenshot.
+GitHub Issues are authoritative for ownership and progress. One active implementation owner per issue. Do not start an issue owned by someone else without explicit coordination. Do not keep a second task-status list. Specs, when used, live in `specs/NNN-feature-name/` and do not override the SRS or ADRs. Full protocol: `docs/agents/COLLABORATION.md`. Skills: `.agents/skills/`.
 
-## Commit and review
+## Definition of done
 
-Use [Conventional Commits](https://www.conventionalcommits.org/). See `CONTRIBUTING.md`. Agents create commits only when the owner asks.
+A change is done when its issue acceptance criteria pass, the relevant automated gates pass, docs and ADRs match the behavior, security constraints for the touched area still hold, and the pull request template is filled with actual evidence. Phase exit criteria remain in `docs/product/IMPLEMENTATION_ROADMAP.md`.
+
+## Handover requirements
+
+A handover lives on the GitHub issue or pull request, using `.agents/templates/handover.md`. It includes the issue, agent identity, branch, commit SHA, completed work, modified components, actual validation, decisions, limitations, dependencies, and the next action. Another agent must be able to continue from the repository and GitHub alone.

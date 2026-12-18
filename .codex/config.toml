@@ -1,0 +1,10 @@
+#:schema https://developers.openai.com/codex/config-schema.json
+
+# Project-local Codex settings. Provider, auth, and telemetry stay in the user config.
+# AGENTS.md is the instruction source. Do not set model_instructions_file.
+
+project_doc_max_bytes = 65536
+
+[agents]
+# Review is a separate session, not a spawned child. See docs/agents/COLLABORATION.md.
+enabled = false

@@ -1,0 +1,22 @@
+name: Research task
+description: A question that needs evidence before a decision
+title: "research: "
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources to check
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: Decision this research unblocks
+    validations:
+      required: true

@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Phase 0 plan. No tests exist yet, and none have been run. |
+| Status | Design strategy with an implemented API suite; verification evidence is in docs/reviews/001-remediation-report.md. |
 | Version | 0.1.0 |
 | Date | 2026-12-17 |
 
@@ -53,6 +53,10 @@ Should:
 Later phases add the execution checklist as tests that fail the build. A mock provider may exist for unit tests of the state machine. The security gate runs against the real runtime and refuses the mock.
 
 ## 3. Fixtures
+
+Unit tests live outside `tests/integration/` and run without PostgreSQL. Integration tests require `SKILLFORGE_TEST_DATABASE=container`; no external or default development database is accepted. A new Testcontainers PostgreSQL 17.6 instance uses random credentials, a unique database, a loopback-only dynamic port and a session ownership label. Before migration the actual database/login/server system identifier is checked; every truncation rechecks the connection identity. Context cleanup and the Testcontainers reaper remove owned containers. Parallel sessions create different instances. See `docs/agents/TOOLING.md` for commands. These privileges are for trusted test infrastructure, not candidate execution.
+
+The integration fixture asserts the actual application login is `skillforge_app` without superuser, BYPASSRLS, CREATEDB or CREATEROLE. A security regression checks forced RLS on tenant columns and append-only audit/erasure grants. Existing cross-tenant API and confidential-evaluation tests remain active.
 
 - Two organizations, two users, one user in both, one candidate in each.
 - One published single-choice version and one free-text version.

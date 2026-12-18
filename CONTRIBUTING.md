@@ -1,6 +1,6 @@
 # Contributing
 
-SkillForge is in Phase 0. Documentation changes are in scope. Application code waits for approval of the next phase. See `AGENTS.md`.
+Read `AGENTS.md` before changing the product. Branch, worktree, and review rules are in `docs/agents/WORKFLOW.md`.
 
 ## Ground rules
 
@@ -13,7 +13,7 @@ SkillForge is in Phase 0. Documentation changes are in scope. Application code w
 
 ## Branches and commits
 
-Use short-lived branches. The default branch is `main`.
+Use a short-lived branch from `main` in its own worktree. Names are `feat/ISSUE-description`, `fix/ISSUE-description`, `docs/ISSUE-description`, `chore/ISSUE-description`, or `refactor/ISSUE-description`. Scripts live in `scripts/worktrees/`.
 
 Commit messages follow Conventional Commits:
 
@@ -37,26 +37,7 @@ The subject explains why the change exists more than it lists files. Do not comm
 
 ## Pull requests
 
-Use the checklist below in the pull request body.
-
-```markdown
-## Summary
-- What changed and why.
-
-## Requirements
-- SRS or backlog IDs:
-
-## Test plan
-- [ ] Unit or migration tests
-- [ ] Authorization or tenant-isolation checks, when data access changed
-- [ ] API contract check, when the HTTP surface changed
-- [ ] Browser pass, when UI behavior changed
-
-## Risks
-- Security, privacy, or migration notes.
-```
-
-A review looks for: tenant isolation, authorization on the server, immutable published challenge versions, no secret leakage, tests that match the risk, and documentation updates.
+Use `.github/pull_request_template.md`. A review looks for tenant isolation, authorization on the server, immutable published challenge versions, no secret leakage, tests that match the risk, and documentation updates. Humans merge.
 
 ## Code conventions
 

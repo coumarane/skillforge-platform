@@ -19,9 +19,13 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-  "pytest>=8.3",
-  "ruff>=0.8",
-  "mypy>=1.13",
+  "pytest==9.2.0",
+  "ruff==0.17.8",
+  "mypy==2.5.0",
+  "testcontainers[postgres]==4.10.0",
+  "openapi-spec-validator==0.7.2",
+  "pip-audit==2.9.0",
+  "zizmor==1.6.0",
 ]
 
 [build-system]
@@ -48,6 +52,10 @@ python_version = "3.13"
 strict = false
 packages = ["skillforge"]
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["yaml", "celery", "celery.*"]
+ignore_missing_imports = true
 
 [tool.uv]
 package = true

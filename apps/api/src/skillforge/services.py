@@ -196,9 +196,7 @@ def seed(session: Session) -> dict[str, Any]:
         user_ids[email] = stored
         if is_platform:
             session.execute(
-                text(
-                    "INSERT INTO platform_administrators (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING"
-                ),
+                text("INSERT INTO platform_administrators (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING"),
                 {"user_id": stored},
             )
         membership_id = uuid7()
@@ -829,12 +827,7 @@ def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict
         "SELECT used_at, revoked_at, expires_at FROM invitations WHERE id = :id FOR UPDATE",
         {"id": found["id"]},
     )
-    if (
-        locked is None
-        or locked["used_at"] is not None
-        or locked["revoked_at"] is not None
-        or locked["expires_at"] < _now()
-    ):
+    if locked is None or locked["used_at"] is not None or locked["revoked_at"] is not None or locked["expires_at"] < _now():
         raise NotFound("invitation not found")
     session.execute(
         text("UPDATE invitations SET used_at = now() WHERE id = :id AND used_at IS NULL"),
@@ -1229,6 +1222,7 @@ def evaluate_attempt(session: Session, organization_id: UUID, attempt_id: UUID) 
             maximum = Decimal(str(criterion["max_score"]))
             configuration = criterion["configuration"] or {}
             advisory = criterion["strategy_key"] == "ai_advisory"
+            evidence: dict[str, Any]
             if criterion["strategy_key"] == "exact_match":
                 score = score_exact(submission, configuration, maximum)
                 evidence = {"matched": score == maximum}
@@ -1566,10 +1560,7 @@ def export_candidate(session: Session, principal: dict[str, Any], candidate_id: 
     )
     return {
         "candidate": {"id": str(candidate["id"]), "email": candidate["email"], "displayName": candidate["display_name"], "status": candidate["status"]},
-        "attempts": [
-            {"id": str(item["id"]), "state": item["state"], "scoreTotal": item["score_total"]}
-            for item in attempts
-        ],
+        "attempts": [{"id": str(item["id"]), "state": item["state"], "scoreTotal": item["score_total"]} for item in attempts],
     }
 
 
@@ -1624,4 +1615,3 @@ def move_workspace(session: Session, workspace_id: UUID, target: str, organizati
         {"id": workspace_id, "state": target},
     )
     return target
-

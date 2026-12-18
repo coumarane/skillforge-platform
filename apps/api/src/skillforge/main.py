@@ -304,16 +304,20 @@ def post_workspace(attempt_id: UUID, body: dict, actor: dict = Depends(principal
 @app.get("/api/v1/audit-events")
 def get_audit(actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
     require(actor, "org.audit.read")
-    rows = session.execute(
-        text(
-            """
+    rows = (
+        session.execute(
+            text(
+                """
             SELECT id, action, resource_type, resource_id, occurred_at
             FROM audit_events
             ORDER BY occurred_at DESC
             LIMIT 100
             """
+            )
         )
-    ).mappings().all()
+        .mappings()
+        .all()
+    )
     return {
         "data": [
             {

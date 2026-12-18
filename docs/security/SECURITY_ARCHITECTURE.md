@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Phase 0 baseline. Controls are specified, not implemented, and not tested. |
+| Status | Design baseline with partial control-plane implementation; see docs/reviews/001-remediation-report.md for local verification. Execution checklist remains unverified. |
 | Version | 0.1.0 |
 | Date | 2026-12-17 |
 

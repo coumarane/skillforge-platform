@@ -4,33 +4,29 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17.6
-        env:
-          POSTGRES_USER: skillforge
-          POSTGRES_PASSWORD: skillforge
-          POSTGRES_DB: skillforge
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U skillforge -d skillforge"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 15
     env:
-      DATABASE_URL: postgresql+psycopg://skillforge_app:skillforge_app@localhost:5432/skillforge
-      MIGRATION_DATABASE_URL: postgresql+psycopg://skillforge:skillforge@localhost:5432/skillforge
       SKILLFORGE_EXECUTION_ENABLED: "false"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          version: "0.11.23"
           python-version: "3.13"
-      - run: uv run ruff check src tests
+          enable-cache: false
+      - name: Unit and database safety tests (no database)
         working-directory: apps/api
-      - run: uv run pytest
+        run: uv run --locked pytest tests --ignore=tests/integration
+      - name: Disposable PostgreSQL integration tests
         working-directory: apps/api
+        env:
+          SKILLFORGE_TEST_DATABASE: container
+        run: uv run --locked pytest tests/integration

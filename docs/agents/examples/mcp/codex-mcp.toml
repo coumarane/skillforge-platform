@@ -1,0 +1,12 @@
+# Inactive example. Separate owner approval required before connection.
+[mcp_servers.github]
+url = "https://api.githubcopilot.com/mcp/readonly"
+bearer_token_env_var = "GITHUB_TOKEN"
+
+[mcp_servers.context7]
+command = "npx"
+args = ["-y", "@upstash/context7-mcp@2.1.0"]
+
+[mcp_servers.playwright]
+command = "npx"
+args = ["-y", "@playwright/mcp@0.0.68", "--headless", "--isolated", "--sandbox", "--block-service-workers", "--allowed-origins", "http://127.0.0.1:3000;http://localhost:3000"]

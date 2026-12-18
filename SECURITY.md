@@ -1,10 +1,10 @@
 # Security policy
 
-SkillForge is a pre-implementation repository at version 0.1.0. There is no deployed application and no production vulnerability surface yet. This policy becomes operational when the first runnable build exists.
+SkillForge 0.1.0 has a runnable local control plane and development UI. OIDC and production deployment are incomplete; candidate execution remains disabled. This policy applies now to the implementation and its tooling.
 
 ## Reporting a vulnerability
 
-Email the repository owners at the address published in the GitHub organization security policy. Until that address is configured, open a private GitHub security advisory on `skillforge-labs/skillforge-platform` rather than a public issue.
+The repository is `coumarane/skillforge-platform`. Use its private vulnerability reporting channel if the owner has enabled it; availability has not been remotely verified. If unavailable, request a private contact channel from the owner without disclosing vulnerability details publicly. No reporting email address has been verified. Do not send sensitive reports to the historical `skillforge-labs` location.
 
 Include:
 
@@ -32,7 +32,7 @@ Critical execution flaws disable candidate code execution until the fix is verif
 
 | Version | Supported |
 | --- | --- |
-| 0.1.0 (documentation baseline) | Design review only |
+| 0.1.0 (local development) | Best-effort review; no production support claim |
 | Future 0.x releases | Will be listed here when they exist |
 
 ## Scope
@@ -65,4 +65,4 @@ Self-hosted deployments are operated by their owners. A report about a third par
 
 ## Hardening expectations for later phases
 
-The security architecture requires isolated execution, non-root workloads, default-deny networking, no platform credentials in candidate environments, encrypted transport, encrypted sensitive data at rest, tenant isolation, and tamper-evident audit records. Those controls are specified in `docs/security/SECURITY_ARCHITECTURE.md` and are not implemented in this version.
+The security architecture requires isolated execution, non-root workloads, default-deny networking, no platform credentials in candidate environments, encrypted transport, encrypted sensitive data at rest, tenant isolation, and tamper-evident audit records. Those controls are specified in `docs/security/SECURITY_ARCHITECTURE.md`. Some control-plane protections have local integration evidence; the execution checklist is still unverified and execution remains disabled. Refer to the remediation report for exact commands, results and limitations.

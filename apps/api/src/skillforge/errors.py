@@ -50,4 +50,3 @@ class PreconditionFailed(SkillForgeError):
     status = 412
     type = "urn:skillforge:problem:precondition"
     title = "Precondition failed"
-
