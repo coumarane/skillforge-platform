@@ -319,12 +319,22 @@ def post_challenge(body: CreateChallengeRequest, request: Request, actor: dict =
         title=body.title,
         instructions=body.instructions_markdown,
         difficulty=body.difficulty,
+        estimated_duration_seconds=body.estimated_duration_seconds,
         options=[option.model_dump(by_alias=True) for option in body.options],
         correct_option_ids=body.correct_option_ids,
         scoring=body.scoring,
         rubric_max=body.rubric_max,
+        skills=body.skills,
+        tags=body.tags,
         correlation_id=cid(request),
     )
+
+
+@app.get("/api/v1/challenge-versions/{version_id}")
+def get_challenge_version(version_id: UUID, actor: dict = requires("challenges.read"), session: Session = Depends(get_session)) -> dict:
+    from skillforge.challenges.service import get_version
+
+    return get_version(session, actor, version_id)
 
 
 @app.post("/api/v1/challenge-versions/{version_id}:publish")
