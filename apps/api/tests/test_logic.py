@@ -38,6 +38,8 @@ def test_exact_and_proportional_scores() -> None:
 def test_candidate_claimed_score_is_ignored() -> None:
     assert score_trusted_result({"source": "candidate", "passed": 10, "total": 10}, Decimal("1")) == Decimal("0")
     assert score_trusted_result({"source": "trusted", "passed": 1, "total": 2}, Decimal("1")) == Decimal("0.50")
+    assert score_exact({"optionId": "b", "score": 1}, {"correctOptionIds": ["a"]}, Decimal("1")) == Decimal("0")
+    assert score_multi({"optionIds": ["a"], "score": 1}, {"correctOptionIds": ["a", "b"], "scoring": "all_or_nothing"}, Decimal("1")) == Decimal("0")
 
 
 def test_advisory_copy_is_not_an_official_score() -> None:

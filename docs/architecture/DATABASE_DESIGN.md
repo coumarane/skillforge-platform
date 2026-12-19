@@ -262,7 +262,7 @@ Unique `(event_id, candidate_id)`.
 
 Small knowledge answers live in `payload`. Files live in the object store and `payload` holds the digest. A check requires one of payload or object key.
 
-`evaluations(id, attempt_item_id, criterion_id, organization_id, strategy_key, strategy_version, attempt_number, state queued|running|succeeded|failed|timed_out|cancelled, official boolean, advisory boolean, score, max_score, evidence jsonb, evidence_object_key, lease_expires_at, started_at, finished_at)`. Unique `(attempt_item_id, criterion_id, attempt_number)`. A retry inserts `attempt_number + 1` and keeps the earlier row.
+`evaluations(id, attempt_item_id, criterion_id, organization_id, strategy_key, strategy_version, attempt_number, state queued|running|succeeded|failed|timed_out|cancelled, official boolean, advisory boolean, score, max_score, evidence jsonb, evidence_object_key, lease_expires_at, started_at, finished_at)`. Unique `(attempt_item_id, criterion_id, attempt_number)`. A retry inserts `attempt_number + 1` and keeps the earlier row. Staff read `score`, `max_score`, `strategy_key` and `strategy_version` for an attempt item. Candidate drafts do not store a trusted score.
 
 `official` and `advisory` cannot both be true. AI rows are `advisory = true`, `official = false`.
 

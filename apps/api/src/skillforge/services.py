@@ -26,6 +26,7 @@ from skillforge.errors import (
     Unauthenticated,
     ValidationFailed,
 )
+from skillforge.evaluation.service import trusted_submission
 from skillforge.evaluation.strategies import get as scoring_strategy
 from skillforge.ids import canonical_hash, hash_secret, uuid7
 from skillforge.logic import (
@@ -1393,6 +1394,7 @@ def save_draft(
         raise NotFound("item not found")
     if item["draft_version"] != draft_version:
         raise Conflict("the draft was updated in another tab")
+    stored = trusted_submission(draft)
     updated = session.execute(
         text(
             """
@@ -1402,7 +1404,7 @@ def save_draft(
             RETURNING draft_version
             """
         ),
-        {"id": item_id, "draft": json.dumps(draft), "draft_version": draft_version},
+        {"id": item_id, "draft": json.dumps(stored), "draft_version": draft_version},
     ).first()
     if updated is None:
         raise Conflict("the draft was updated in another tab")
@@ -1450,6 +1452,69 @@ def candidate_view(session: Session, principal: dict[str, Any], attempt_id: UUID
     encoded = json.dumps(payload)
     if "correctOptionIds" in encoded:
         raise RuntimeError("candidate projection leaked an answer key")
+    return payload
+
+
+def list_item_evaluations(
+    session: Session,
+    principal: dict[str, Any],
+    attempt_id: UUID,
+    item_id: UUID,
+) -> dict[str, Any]:
+    require_any(principal, ("assessments.score", "assessments.monitor"))
+    if principal.get("candidate_id"):
+        raise NotFound("attempt not found")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    item = _one(
+        session,
+        "SELECT * FROM attempt_items WHERE id = :id AND attempt_id = :attempt_id",
+        {"id": item_id, "attempt_id": attempt_id},
+    )
+    if item is None:
+        raise NotFound("item not found")
+    rows = _all(
+        session,
+        """
+        SELECT e.id, e.criterion_id, c.key AS criterion_key, e.score, e.max_score,
+               e.strategy_key, e.strategy_version, e.state, e.official, e.advisory,
+               e.attempt_number, e.evidence
+        FROM evaluations e
+        JOIN evaluation_criteria c ON c.id = e.criterion_id
+        WHERE e.attempt_item_id = :item_id
+        ORDER BY c.key, e.attempt_number
+        """,
+        {"item_id": item_id},
+    )
+    evaluations = []
+    for row in rows:
+        evidence = row["evidence"] or {}
+        encoded = json.dumps(evidence)
+        if "correctOptionIds" in encoded:
+            raise RuntimeError("evaluation evidence leaked an answer key")
+        evaluations.append(
+            {
+                "id": str(row["id"]),
+                "criterionId": str(row["criterion_id"]),
+                "criterionKey": row["criterion_key"],
+                "score": None if row["score"] is None else float(row["score"]),
+                "maxScore": None if row["max_score"] is None else float(row["max_score"]),
+                "strategyKey": row["strategy_key"],
+                "strategyVersion": row["strategy_version"],
+                "state": row["state"],
+                "official": row["official"],
+                "advisory": row["advisory"],
+                "attemptNumber": row["attempt_number"],
+                "evidence": evidence,
+            }
+        )
+    payload = {
+        "attemptId": str(attempt["id"]),
+        "itemId": str(item["id"]),
+        "evaluations": evaluations,
+    }
+    encoded = json.dumps(payload)
+    if "correctOptionIds" in encoded:
+        raise RuntimeError("evaluation projection leaked an answer key")
     return payload
 
 
