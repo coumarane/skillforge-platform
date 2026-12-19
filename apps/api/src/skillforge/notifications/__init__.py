@@ -1,0 +1,1 @@
+"""Invitation and report mail."""

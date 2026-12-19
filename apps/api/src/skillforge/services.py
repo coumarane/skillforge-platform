@@ -33,6 +33,7 @@ from skillforge.logic import (
     transition_workspace,
     validate_workspace_spec,
 )
+from skillforge.notifications.crypto import encrypt_token
 from skillforge.permissions import PERMISSIONS, PLATFORM_ADMINISTRATOR_PERMISSIONS, ROLE_PERMISSIONS
 
 INVITATION_ISSUER = "urn:skillforge:invitation"
@@ -925,7 +926,13 @@ def invite_candidate(
             "expires_at": _now() + timedelta(hours=get_settings().invitation_ttl_hours),
         },
     )
-    link = f"{get_settings().public_app_url}/exam/invite?token={raw_token}"
+    organization = _one(session, "SELECT name FROM organizations WHERE id = :id", {"id": organization_id})
+    assessment = _one(session, "SELECT title FROM assessments WHERE id = :id", {"id": event["assessment_id"]})
+    notification_id = uuid7()
+    mail_payload = {
+        "organizationName": organization["name"] if organization else "",
+        "assessmentTitle": assessment["title"] if assessment else "",
+    }
     session.execute(
         text(
             """
@@ -937,10 +944,32 @@ def invite_candidate(
             """
         ),
         {
-            "id": uuid7(),
+            "id": notification_id,
             "organization_id": organization_id,
             "recipient": email,
-            "payload": json.dumps({"link": link, "organization": "stored-separately"}),
+            "payload": json.dumps(mail_payload),
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO outbox_messages (id, organization_id, event_type, payload)
+            VALUES (:id, :organization_id, 'notification.invitation', CAST(:payload AS jsonb))
+            """
+        ),
+        {
+            "id": uuid7(),
+            "organization_id": organization_id,
+            "payload": json.dumps(
+                {
+                    "notificationId": str(notification_id),
+                    "assignmentId": str(assignment_id),
+                    "recipient": email,
+                    "organizationName": mail_payload["organizationName"],
+                    "assessmentTitle": mail_payload["assessmentTitle"],
+                    "tokenCipher": encrypt_token(raw_token),
+                }
+            ),
         },
     )
     audit(

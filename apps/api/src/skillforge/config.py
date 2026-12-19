@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     s3_secret_key: str = Field(default="", alias="SKILLFORGE_S3_SECRET_KEY")
     s3_assets_bucket: str = Field(default="skillforge-assets", alias="SKILLFORGE_S3_ASSETS_BUCKET")
     s3_confidential_bucket: str = Field(default="skillforge-confidential", alias="SKILLFORGE_S3_CONFIDENTIAL_BUCKET")
+    smtp_host: str = Field(default="", alias="SKILLFORGE_SMTP_HOST")
+    smtp_port: int = Field(default=1025, alias="SKILLFORGE_SMTP_PORT")
+    smtp_from: str = Field(default="no-reply@skillforge.test", alias="SKILLFORGE_SMTP_FROM")
+    mail_key: str = Field(default="", alias="SKILLFORGE_MAIL_KEY")
 
     def model_post_init(self, _context: object) -> None:
         if self.env == "production" and (not self.session_secret or self.dev_login_enabled):
