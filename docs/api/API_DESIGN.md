@@ -67,7 +67,7 @@ Filters are explicit query parameters: `status`, `type`, `difficulty`, `q` for a
 | Method | Path | Permission | Notes |
 | --- | --- | --- | --- |
 | GET | `/auth/login` | public | Query `returnTo` (same-origin path; anything else becomes `/`). 302 to the OIDC provider with S256 PKCE, `state` and `nonce`. 404 when OIDC is not configured. |
-| GET | `/auth/callback` | public | Validates the single-use `state`, exchanges the code, verifies the ID token, sets the session and CSRF cookies, 302 to `returnTo`. On failure, 302 to `/?login_error=<code>` and no cookie. |
+| GET | `/auth/callback` | public | Validates the single-use `state`, exchanges the code, verifies the ID token, sets the session and CSRF cookies, 302 to `returnTo`. On failure, 302 to `/sign-in?login_error=<code>` and no cookie. |
 | POST | `/auth/logout` | session | Revokes the server session and clears cookies. Returns `{ "status", "userId", "logoutUrl" }`; `logoutUrl` is the provider's end-session URL or `null`. |
 | GET | `/me` | session | User id, `email`, `displayName`, `organizationId`, `activeOrganization`, `memberships`, `candidateId`, permissions. `memberships` lists active staff memberships in active organizations as `{ organizationId, slug, name, roles }`; it is empty for a candidate session. `activeOrganization` is one of them, or `null` until the user chooses. |
 | POST | `/auth/dev-login` | local only | Off unless `SKILLFORGE_ENV=local` and `SKILLFORGE_DEV_LOGIN=true`; 404 otherwise. Used by API tests, never by the web app. |

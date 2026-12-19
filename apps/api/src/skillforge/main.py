@@ -158,7 +158,7 @@ def oidc_callback(
             raise LoginFailed("provider_unavailable") from exc
     except LoginFailed as exc:
         # The detail is a fixed code; never echo provider input back to the browser.
-        return RedirectResponse("/?" + urlencode({"login_error": exc.detail}), status_code=302)
+        return RedirectResponse("/sign-in?" + urlencode({"login_error": exc.detail}), status_code=302)
     return _cookies(RedirectResponse(return_to, status_code=302), issued)
 
 

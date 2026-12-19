@@ -52,7 +52,11 @@ def _sign_in(client: TestClient, fake: FakeProvider, subject: str = SUBJECT, ret
 
 def _login_error(response) -> str | None:
     assert response.status_code == 302
-    return parse_qs(urlsplit(response.headers["location"]).query).get("login_error", [None])[0]
+    location = urlsplit(response.headers["location"])
+    error = parse_qs(location.query).get("login_error", [None])[0]
+    if error is not None:
+        assert location.path == "/sign-in"
+    return error
 
 
 def test_login_redirect_uses_pkce_state_and_nonce(client: TestClient, fake: FakeProvider) -> None:
