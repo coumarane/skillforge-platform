@@ -1305,6 +1305,16 @@ def _attempt_for_principal(session: Session, principal: dict[str, Any], attempt_
     return attempt
 
 
+def _expire_open_attempt(session: Session, attempt_id: UUID, assignment_id: UUID) -> None:
+    session.execute(text("UPDATE attempts SET state = 'expired', updated_at = now() WHERE id = :id"), {"id": attempt_id})
+    session.execute(
+        text("UPDATE assignments SET status = 'expired', updated_at = now() WHERE id = :id"),
+        {"id": assignment_id},
+    )
+    # get_session rolls back on the DeadlinePassed exception, so the expiry must commit first.
+    session.commit()
+
+
 def save_draft(
     session: Session,
     principal: dict[str, Any],
@@ -1318,7 +1328,7 @@ def save_draft(
     if attempt["state"] != "in_progress":
         raise Conflict("attempt is not in progress")
     if _now() > attempt["server_deadline_at"]:
-        session.execute(text("UPDATE attempts SET state = 'expired', updated_at = now() WHERE id = :id"), {"id": attempt_id})
+        _expire_open_attempt(session, attempt_id, attempt["assignment_id"])
         raise DeadlinePassed("the server deadline has passed")
     item = _one(session, "SELECT * FROM attempt_items WHERE id = :id AND attempt_id = :attempt_id", {"id": item_id, "attempt_id": attempt_id})
     if item is None:
@@ -1399,7 +1409,7 @@ def submit_attempt(
     if attempt["state"] in {"submitted", "evaluating", "evaluated"}:
         return {"attemptId": str(attempt_id), "state": attempt["state"], "replayed": True}
     if now > attempt["server_deadline_at"]:
-        session.execute(text("UPDATE attempts SET state = 'expired', updated_at = now() WHERE id = :id"), {"id": attempt_id})
+        _expire_open_attempt(session, attempt_id, attempt["assignment_id"])
         raise DeadlinePassed("the server deadline has passed")
     items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
     for item in items:
