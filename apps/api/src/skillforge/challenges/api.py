@@ -12,7 +12,7 @@ from skillforge.challenges import assets, categories
 from skillforge.challenges import service as challenge_service
 from skillforge.db import get_session
 from skillforge.errors import ValidationFailed
-from skillforge.schemas import CreateCategoryRequest
+from skillforge.schemas import CreateCategoryRequest, ReplacePrerequisitesRequest
 
 router = APIRouter()
 
@@ -39,6 +39,23 @@ def post_category(
         name=body.name,
         parent_id=body.parent_id,
         correlation_id=cid(request),
+    )
+
+
+@router.put("/api/v1/challenge-versions/{version_id}/prerequisites")
+def put_prerequisites(
+    version_id: UUID,
+    body: ReplacePrerequisitesRequest,
+    request: Request,
+    actor: dict = requires("challenges.write"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return challenge_service.replace_prerequisites(
+        session,
+        actor,
+        version_id,
+        body.prerequisite_version_ids,
+        cid(request),
     )
 
 

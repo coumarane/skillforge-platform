@@ -52,6 +52,10 @@ class CreateCategoryRequest(ApiModel):
     parent_id: UUID | None = None
 
 
+class ReplacePrerequisitesRequest(ApiModel):
+    prerequisite_version_ids: list[UUID] = Field(default_factory=list, max_length=50)
+
+
 class CreateChallengeRequest(ApiModel):
     slug: str = Field(min_length=1, max_length=80)
     type: str = Field(min_length=1, max_length=64)

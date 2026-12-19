@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from skillforge.challenges import storage
 from skillforge.challenges.types import public_projection
-from skillforge.errors import Conflict, NotFound
+from skillforge.errors import Conflict, NotFound, ValidationFailed
 from skillforge.ids import uuid7
 from skillforge.services import audit, require
 
@@ -123,6 +123,7 @@ def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -
         "publicConfig": public_projection(version["type_key"], version["configuration"] or {}),
         "skills": skills,
         "tags": tags,
+        "prerequisites": list_prerequisites(session, version_id),
         "version": version["version"],
     }
     if _confidential(principal):
@@ -161,6 +162,113 @@ def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -
         body["configuration"] = confidential
         body["criteria"] = described
     return body
+
+
+def list_prerequisites(session: Session, version_id: UUID) -> list[str]:
+    return [
+        str(row["prerequisite_version_id"])
+        for row in session.execute(
+            text(
+                """
+                SELECT prerequisite_version_id FROM challenge_prerequisites
+                WHERE challenge_version_id = :id
+                ORDER BY prerequisite_version_id
+                """
+            ),
+            {"id": version_id},
+        ).mappings()
+    ]
+
+
+def _would_cycle(session: Session, version_id: UUID, prerequisite_ids: list[UUID]) -> bool:
+    graph: dict[UUID, list[UUID]] = {}
+    for row in session.execute(text("SELECT challenge_version_id, prerequisite_version_id FROM challenge_prerequisites")).mappings():
+        source = row["challenge_version_id"]
+        if source == version_id:
+            continue
+        graph.setdefault(source, []).append(row["prerequisite_version_id"])
+    graph[version_id] = list(prerequisite_ids)
+    stack = list(prerequisite_ids)
+    seen: set[UUID] = set()
+    while stack:
+        current = stack.pop()
+        if current == version_id:
+            return True
+        if current in seen:
+            continue
+        seen.add(current)
+        stack.extend(graph.get(current, []))
+    return False
+
+
+def replace_prerequisites(
+    session: Session,
+    principal: dict[str, Any],
+    version_id: UUID,
+    prerequisite_version_ids: list[UUID],
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "challenges.write")
+    version = _version(session, version_id)
+    if version["state"] not in {"draft", "in_review"}:
+        raise Conflict("only a draft or in-review version can change prerequisites")
+    unique_ids = list(dict.fromkeys(prerequisite_version_ids))
+    if version_id in unique_ids:
+        raise ValidationFailed("a version cannot require itself")
+    for prerequisite_id in unique_ids:
+        prerequisite = (
+            session.execute(
+                text("SELECT id, state FROM challenge_versions WHERE id = :id"),
+                {"id": prerequisite_id},
+            )
+            .mappings()
+            .first()
+        )
+        if prerequisite is None:
+            raise NotFound("challenge version not found")
+        if prerequisite["state"] != "published":
+            raise ValidationFailed("only a published challenge version can be a prerequisite")
+    if _would_cycle(session, version_id, unique_ids):
+        raise ValidationFailed("prerequisites cannot form a cycle")
+    session.execute(text("DELETE FROM challenge_prerequisites WHERE challenge_version_id = :id"), {"id": version_id})
+    for prerequisite_id in unique_ids:
+        session.execute(
+            text(
+                """
+                INSERT INTO challenge_prerequisites (
+                  challenge_version_id, prerequisite_version_id, organization_id
+                ) VALUES (:version_id, :prerequisite_id, :organization_id)
+                """
+            ),
+            {
+                "version_id": version_id,
+                "prerequisite_id": prerequisite_id,
+                "organization_id": principal["organization_id"],
+            },
+        )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="challenge.prerequisites",
+        resource_type="challenge_version",
+        resource_id=str(version_id),
+        correlation_id=correlation_id,
+    )
+    return get_version(session, principal, version_id)
+
+
+def _copy_prerequisites(session: Session, *, new_id: UUID, old_id: UUID) -> None:
+    session.execute(
+        text(
+            """
+            INSERT INTO challenge_prerequisites (challenge_version_id, prerequisite_version_id, organization_id)
+            SELECT :new_id, prerequisite_version_id, organization_id
+            FROM challenge_prerequisites WHERE challenge_version_id = :old_id
+            """
+        ),
+        {"new_id": new_id, "old_id": old_id},
+    )
 
 
 def _version(session: Session, version_id: UUID) -> dict[str, Any]:
@@ -320,6 +428,7 @@ def draft_new_version(session: Session, principal: dict[str, Any], challenge_id:
         ),
         {"new_id": version_id, "old_id": source["id"]},
     )
+    _copy_prerequisites(session, new_id=version_id, old_id=source["id"])
     audit(
         session,
         organization_id=principal["organization_id"],
@@ -459,6 +568,7 @@ def duplicate_challenge(session: Session, principal: dict[str, Any], challenge_i
         ),
         {"new_id": version_id, "old_id": source["id"]},
     )
+    _copy_prerequisites(session, new_id=version_id, old_id=source["id"])
     assets = session.execute(
         text("SELECT * FROM challenge_assets WHERE challenge_version_id = :id"),
         {"id": source["id"]},

@@ -76,6 +76,8 @@ Duplicate copies the version into a new challenge or a new version number in `dr
 
 Preview builds the public projection and renders sanitized Markdown. It does not insert an attempt.
 
+Authors record prerequisites between published versions. Template assembly warns when a selected version's prerequisite is missing. Phase 1 does not block the item.
+
 ## 4. Content model for objective items
 
 Proposed configuration stored as confidential criterion config, not in the public version body:
