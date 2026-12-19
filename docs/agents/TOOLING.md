@@ -4,6 +4,8 @@
 
 ## Supported environments and discovery
 
+Active this cycle: Claude Code (specification and review) and Cursor (implementation); see `docs/agents/COLLABORATION.md`. The other adapters are kept and maintained but receive no tasks.
+
 | Client | Adapter | Verification / version |
 | --- | --- | --- |
 | Cursor | `AGENTS.md`, `.cursor/rules/*.mdc`, `.agents/skills/` | Static inspection only; no installed client version certified |

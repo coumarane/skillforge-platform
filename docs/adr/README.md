@@ -18,7 +18,7 @@ Decisions that are expensive to reverse are recorded here. Requirements stay in 
 | [0012](0012-ai-assisted-evaluation.md) | Advisory-only AI evaluation | Accepted |
 | [0013](0013-specification-driven-development.md) | Specification layout without Spec Kit initialization | Accepted |
 
-| [0014](0014-safe-local-agent-validation.md) | Safe local agent coordination and disposable validation | Proposed for independent review |
+| [0014](0014-safe-local-agent-validation.md) | Safe local agent coordination and disposable validation | Accepted |
 
 Status values:
 

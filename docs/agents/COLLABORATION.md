@@ -12,6 +12,20 @@ Three modes are supported. There is no orchestrator that assigns work to agents.
 
 A future ADR is required before any centralized multi-agent orchestrator is introduced.
 
+## Operating model
+
+Approved by the owner on 2026-12-19. It assigns responsibilities; it is not an orchestrator, and GitHub Issues remain the task status.
+
+| Role | Who | Responsible for |
+| --- | --- | --- |
+| Principal architect and technical lead | Claude Code | Product requirements and specifications, architecture and ADRs, issue creation and refinement, backlog priority, dependency analysis, implementation planning, code review, security review, acceptance validation, release readiness |
+| Primary implementation agent | Cursor | Features, bug fixes, refactoring, database migrations, infrastructure, automated tests, implementation documentation, pull request preparation, resolving review findings |
+| Project owner | Human (`coumarane`) | Architectural approval, business decisions, priorities, security-sensitive approvals, assignment blocks, merge approval, release authorization |
+
+Only Claude Code and Cursor are active this cycle. Codex, Gemini CLI and Copilot keep their repository configuration (`.codex/`, `GEMINI.md`, `.github/copilot-instructions.md`) for later use and receive no tasks.
+
+Implementation and review are always different agents: Cursor implements, Claude Code reviews. Claude Code writes the specification an issue needs before Cursor starts it; Cursor does not change a shared contract or ADR on its own, but raises it on the issue. The order of work and the specification tasks are in `docs/project/PHASE1_IMPLEMENTATION_PLAN.md`.
+
 ## Task discovery
 
 Ready work is a GitHub Issue that has acceptance criteria, no implementation owner, and dependencies that are already merged or explicitly unblocked. The backlog document explains product priority. It does not assign the next agent.
@@ -49,7 +63,7 @@ Do not edit files on `main` directly. Do not reuse another agent's worktree.
 
 ## Cross-agent review
 
-The reviewer is not the implementation owner when the change touches authentication, authorization, invitations, evaluation, tenant isolation, migrations, or execution. Review uses the `review-code` skill and the pull request template. The reviewer records the result on the pull request.
+The reviewer is never the implementation owner; under the operating model the reviewer is Claude Code. Changes touching authentication, authorization, invitations, evaluation, tenant isolation, migrations, or execution also get the `security-audit` skill. Review uses the `review-code` skill and the pull request template. The reviewer records the result on the pull request.
 
 ## Escalation
 
