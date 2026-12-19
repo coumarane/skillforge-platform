@@ -1119,6 +1119,10 @@ def start_attempt(
         """,
         {"assessment_id": event["assessment_id"]},
     )
+    if assessment is not None and assessment["randomize_order"]:
+        secrets.SystemRandom().shuffle(items)
+        for index, item in enumerate(items, start=1):
+            item["position"] = index
     snapshot_items = []
     for item in items:
         criteria = _all(
