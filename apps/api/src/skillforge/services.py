@@ -1469,6 +1469,29 @@ def save_draft(
     return {"draftVersion": draft_version + 1}
 
 
+def _public_item_assets(session: Session, version_id: Any) -> list[dict[str, Any]]:
+    rows = _all(
+        session,
+        """
+        SELECT id, kind, visibility, media_type, byte_size
+        FROM challenge_assets
+        WHERE challenge_version_id = :id AND visibility = 'public'
+        ORDER BY created_at, id
+        """,
+        {"id": version_id},
+    )
+    return [
+        {
+            "id": str(row["id"]),
+            "kind": row["kind"],
+            "visibility": row["visibility"],
+            "mediaType": row["media_type"],
+            "byteSize": row["byte_size"],
+        }
+        for row in rows
+    ]
+
+
 def candidate_view(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
     attempt = _attempt_for_principal(session, principal, attempt_id)
     items = _all(
@@ -1493,6 +1516,7 @@ def candidate_view(session: Session, principal: dict[str, Any], attempt_id: UUID
                 "type": body["type"],
                 "instructionsMarkdown": body["instructionsMarkdown"],
                 "publicConfig": body["publicConfig"],
+                "assets": _public_item_assets(session, item["challenge_version_id"]),
             }
         )
     payload = {

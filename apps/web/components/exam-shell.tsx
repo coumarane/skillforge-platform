@@ -19,6 +19,8 @@ import { examMessages } from "@/lib/messages";
 
 type Draft = { optionId?: string; optionIds?: string[]; text?: string };
 
+type AssetRow = { id: string; kind: string; visibility: string; mediaType: string; byteSize: number };
+
 type Item = {
   id: string;
   position: number;
@@ -28,6 +30,7 @@ type Item = {
   draft: Draft | null;
   draftVersion: number;
   publicConfig: { options?: { id: string; markdown: string }[] };
+  assets?: AssetRow[];
 };
 
 type Attempt = {
@@ -40,6 +43,20 @@ type Attempt = {
 };
 
 type SaveState = "idle" | "saving" | "saved" | "offline" | "conflict";
+
+async function downloadAsset(asset: AssetRow) {
+  const response = await fetch(`/api/v1/assets/${asset.id}`, { credentials: "include" });
+  if (!response.ok) {
+    throw new ApiError(`Request failed (${response.status})`, response.status, response.headers.get("x-correlation-id"));
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = asset.kind;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 function answered(item: Item, draft: Draft | undefined): boolean {
   const value = draft ?? item.draft ?? {};
@@ -58,6 +75,7 @@ export function ExamShell() {
   const [receivedAt, setReceivedAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [assetError, setAssetError] = useState<string | null>(null);
   const [result, setResult] = useState<{ state: string } | null>(null);
   const timers = useRef<Record<string, number>>({});
   const dirty = useRef<Record<string, boolean>>({});
@@ -215,6 +233,35 @@ export function ExamShell() {
           </p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{item.title}</h1>
           <p className="mt-3 text-foreground">{item.instructionsMarkdown}</p>
+          {(item.assets ?? []).length > 0 ? (
+            <Card className="mt-6">
+              <CardBody>
+                <h2 className="text-sm font-semibold">{examMessages.assets}</h2>
+                <ul className="mt-3 grid gap-2">
+                  {(item.assets ?? []).map((asset) => (
+                    <li key={asset.id} className="flex flex-wrap items-center gap-3 text-sm">
+                      <span>
+                        {asset.kind} · {asset.mediaType}
+                      </span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setAssetError(null);
+                          void downloadAsset(asset).catch((error: unknown) => {
+                            setAssetError(error instanceof Error ? error.message : examMessages.downloadFailed);
+                          });
+                        }}
+                      >
+                        {examMessages.downloadAsset} {asset.kind}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                {assetError ? <p className="mt-3 text-sm text-danger">{assetError}</p> : null}
+              </CardBody>
+            </Card>
+          ) : null}
           <Card className="mt-6">
             <CardBody>
               <h2 className="text-sm font-semibold">{examMessages.rules}</h2>

@@ -10,6 +10,7 @@ const { ExamShell } = await import("./exam-shell");
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 function json(body: unknown, status = 200) {
@@ -32,6 +33,7 @@ const attempt = {
       draft: { optionId: "a" },
       draftVersion: 2,
       publicConfig: { options: [{ id: "a", markdown: "id" }, { id: "b", markdown: "name" }] },
+      assets: [{ id: "a-public", kind: "starter", visibility: "public", mediaType: "text/plain", byteSize: 12 }],
     },
     {
       id: "item-2",
@@ -61,6 +63,35 @@ describe("ExamShell", () => {
     expect(screen.getByRole("radio", { name: "id" })).toHaveProperty("checked", true);
     expect(screen.getByText(/Ends/)).toBeTruthy();
     expect(document.body.textContent).not.toContain("correctOptionIds");
+    expect(screen.getByRole("button", { name: "Download starter" })).toBeTruthy();
+  });
+
+  it("downloads a public asset and keeps confidential files off the page", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/v1/attempts/att-1") return json(attempt);
+      if (path === "/api/v1/assets/a-public") {
+        return new Response("starter notes", { status: 200, headers: { "content-type": "text/plain" } });
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    const createObjectURL = vi.fn(() => "blob:asset");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: createObjectURL });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, writable: true, value: revokeObjectURL });
+    render(
+      <QueryProvider>
+        <ExamShell />
+      </QueryProvider>,
+    );
+    await screen.findByRole("heading", { name: "Primary key" });
+    expect(screen.queryByText("solution")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Download starter" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/assets/a-public")).toBe(true);
+    });
+    expect(createObjectURL).toHaveBeenCalled();
   });
 
   it("requires confirmation before submit", async () => {
