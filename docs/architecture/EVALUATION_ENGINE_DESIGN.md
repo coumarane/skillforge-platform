@@ -169,5 +169,6 @@ Container-based strategies pin the runner image by digest in the evaluation row'
 - Duplicate outbox delivery does not double the total.
 - A manual criterion blocks report publication.
 - An advisory row does not change `score_total`.
+- Report skill groups sum official criterion scores for each skill declared on the challenge version. The report does not rank candidates.
 - Candidate serializer snapshots do not contain `correctOptionIds`.
 - A unit-test strategy, when it exists, is killed if it tries to open the metadata IP, and that test runs in the sandbox suite rather than as a mock.
