@@ -67,9 +67,9 @@ Tests do not use production dumps. Factories build the smallest graph.
 
 ## 4. Authorization tests
 
-A route inventory test imports the FastAPI router and fails if a route other than `/health`, `/ready`, `/auth/login`, `/auth/callback`, and `/invitations:redeem` lacks a permission dependency.
+A route inventory test imports the FastAPI router and fails if a route lacks exactly one `public`, `signed_in`, or `requires` declaration, or if the declared access differs from the reviewed table in `apps/api/tests/test_authorization.py`. Public routes are `/health`, `/ready`, `/auth/login`, `/auth/callback`, `/auth/dev-login`, `/auth/login:invitation`, and `/invitations:redeem`. Session routes use `signed_in`. Every other route names a catalog permission.
 
-A matrix test, not a snapshot of UI, calls representative routes with each role. The full matrix can be generated from the permission table in the requirements specification so the document and the test share one list once code exists. Until then the table is the spec.
+A matrix test, not a snapshot of UI, calls every permission-declared route and every `signed_in` route with each role. A new route fails CI until it is added to the reviewed table and to the matching probe list. The examination-shell read of `GET /attempts/{id}` is included: the candidate projection must not contain `correctOptionIds`.
 
 ## 5. Tenant isolation tests
 
