@@ -27,13 +27,9 @@ from skillforge.errors import (
     Unauthenticated,
     ValidationFailed,
 )
+from skillforge.evaluation.strategies import get as scoring_strategy
 from skillforge.ids import canonical_hash, hash_secret, uuid7
 from skillforge.logic import (
-    STRATEGY_VERSIONS,
-    advisory_suggestion,
-    score_exact,
-    score_multi,
-    score_trusted_result,
     transition_workspace,
     validate_workspace_spec,
 )
@@ -442,10 +438,10 @@ def create_challenge(
         text(
             """
             INSERT INTO challenge_versions (
-              id, challenge_id, organization_id, version_number, state, type_key, title,
+              id, challenge_id, organization_id, version_number, state, type_key, type_version, title,
               difficulty, estimated_duration_seconds, max_score, instructions_markdown, configuration
             ) VALUES (
-              :id, :challenge_id, :organization_id, 1, 'draft', :type_key, :title,
+              :id, :challenge_id, :organization_id, 1, 'draft', :type_key, :type_version, :title,
               :difficulty, :duration, :max_score, :instructions, CAST(:configuration AS jsonb)
             )
             """
@@ -455,6 +451,7 @@ def create_challenge(
             "challenge_id": challenge_id,
             "organization_id": organization_id,
             "type_key": type_key,
+            "type_version": spec.version,
             "title": title,
             "difficulty": difficulty,
             "duration": estimated_duration_seconds,
@@ -638,6 +635,7 @@ def publish_version(session: Session, principal: dict[str, Any], version_id: UUI
     for criterion in criteria:
         if criterion["strategy_key"] not in allowed:
             raise ValidationFailed("criterion strategy is not allowed for this type")
+        scoring_strategy(criterion["strategy_key"]).parse_config(criterion["configuration"] or {})
         if Decimal(str(criterion["weight"])) <= 0:
             raise ValidationFailed("criterion weights must be positive")
     maximum = sum((Decimal(str(item["max_score"])) for item in criteria), Decimal("0"))
@@ -1353,72 +1351,10 @@ def submit_attempt(
 
 
 def evaluate_attempt(session: Session, organization_id: UUID, attempt_id: UUID) -> None:
+    from skillforge.evaluation.service import evaluate_attempt as run_evaluations
+
     apply_context(session, organization_id=str(organization_id), user_id=None, candidate_id=None, platform_admin=False)
-    items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
-    for item in items:
-        criteria = _all(
-            session,
-            "SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id",
-            {"id": item["challenge_version_id"]},
-        )
-        submission = item["draft"] or {}
-        for criterion in criteria:
-            existing = _one(
-                session,
-                """
-                SELECT id FROM evaluations
-                WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id AND official = true AND state = 'succeeded'
-                """,
-                {"item_id": item["id"], "criterion_id": criterion["id"]},
-            )
-            if existing is not None or criterion["strategy_key"] == "manual_rubric":
-                continue
-            maximum = Decimal(str(criterion["max_score"]))
-            configuration = criterion["configuration"] or {}
-            advisory = criterion["strategy_key"] == "ai_advisory"
-            evidence: dict[str, Any]
-            if criterion["strategy_key"] == "exact_match":
-                score = score_exact(submission, configuration, maximum)
-                evidence = {"matched": score == maximum}
-            elif criterion["strategy_key"] == "multi_match":
-                score = score_multi(submission, configuration, maximum)
-                evidence = {"scoring": configuration.get("scoring", "all_or_nothing")}
-            elif criterion["strategy_key"] in {"unit_test", "script", "kubernetes_api", "terraform_plan", "conftest"}:
-                score = score_trusted_result(submission.get("trustedResult") or {"source": "candidate"}, maximum)
-                evidence = {"source": "trusted-runner"}
-            elif advisory:
-                score = None
-                evidence = advisory_suggestion(submission)
-            else:
-                continue
-            if evidence and "correctOptionIds" in json.dumps(evidence):
-                raise RuntimeError("evidence must not contain the answer key")
-            session.execute(
-                text(
-                    """
-                    INSERT INTO evaluations (
-                      id, attempt_item_id, criterion_id, organization_id, strategy_key, strategy_version,
-                      state, official, advisory, score, max_score, evidence, finished_at
-                    ) VALUES (
-                      :id, :item_id, :criterion_id, :organization_id, :strategy_key, :strategy_version,
-                      'succeeded', :official, :advisory, :score, :max_score, CAST(:evidence AS jsonb), now()
-                    )
-                    """
-                ),
-                {
-                    "id": uuid7(),
-                    "item_id": item["id"],
-                    "criterion_id": criterion["id"],
-                    "organization_id": organization_id,
-                    "strategy_key": criterion["strategy_key"],
-                    "strategy_version": STRATEGY_VERSIONS.get(criterion["strategy_key"], "1"),
-                    "official": not advisory,
-                    "advisory": advisory,
-                    "score": score,
-                    "max_score": maximum,
-                    "evidence": json.dumps(evidence),
-                },
-            )
+    run_evaluations(session, organization_id, attempt_id)
     recompute_scores(session, attempt_id)
     session.execute(
         text("UPDATE attempts SET state = 'evaluated', updated_at = now() WHERE id = :id AND state IN ('submitted', 'evaluating', 'evaluated')"),

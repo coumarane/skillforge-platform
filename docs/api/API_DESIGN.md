@@ -241,6 +241,8 @@ Attempt response, candidate view:
 
 Staff monitor view adds candidate display name, item state, and scores when evaluations exist. It still omits answer keys unless the caller has `challenges.solutions.read`.
 
+Submit scores through the strategy registry. Each evaluation row records strategy key, strategy version, attempt number, state, score, maximum, timestamps and evidence. A strategy that exceeds `timeout_seconds` is stored as `timed_out`. The attempt then leaves `evaluating`. Evidence never contains `correctOptionIds`.
+
 ### Reports and audit
 
 | Method | Path | Permission |
