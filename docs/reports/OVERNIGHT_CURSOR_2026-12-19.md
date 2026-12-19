@@ -9,8 +9,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
 | `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
+| `main` at this snapshot | `2856978986377a8168a5958533cb165c3087d920` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
+| Open product issues at this snapshot | 30, including unmerged #12 |
 | Independent review | Not done. Every overnight and autonomous-mode merge needs retrospective Claude Code review. Cursor self-review is not independent review. |
 | Operating mode | Temporary autonomous Cursor mode, `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. |
 
@@ -29,14 +31,35 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #85 | Merged | https://github.com/coumarane/skillforge-platform/pull/86 | `82ab39d5f52bff4fe6759340909ff2df924fdfce` | `4877c236-8a8c-4f4e-a498-cf1d4c065e01` |
 | #87 | Merged | https://github.com/coumarane/skillforge-platform/pull/88 | `935f56b7a65be45c7e2694befd6c400de5996694` | `da677891-9b34-4543-8014-5d181381c080` |
 | #89 | Merged | https://github.com/coumarane/skillforge-platform/pull/91 | `77b41ce6c2549185f0869f68e0b2703b8b6da605` | `6b30a63a-b1c6-4f7f-8399-2e80f9336b95` |
+| #90 | Merged | https://github.com/coumarane/skillforge-platform/pull/92 | `f81f105f11e3fa075eb97ee3e0f68125f49b8ce7` | `a82f676c-b38f-40e2-a612-32c7b0baefd5` |
+| #13 | Merged | https://github.com/coumarane/skillforge-platform/pull/93 | `77a1b22d2efa03277720af7a77f2bd1748203afc` | `6ed97703-954a-426d-9722-f9a03e4da2d5` |
+| #16 | Merged | https://github.com/coumarane/skillforge-platform/pull/94 | `f6b128bc03b4cc44056a4640d1f3484f8f3aeb1a` | `bdc3b2a3-8593-4826-94c1-a98afa30d55a` |
+| #14 | Merged | https://github.com/coumarane/skillforge-platform/pull/95 | `14c002ece48ef0a2ed3b5a4a16c6a95e6e0dc596` | `1ad6b8c1-0da1-4796-adb9-f727a0b3cb0d` |
+| #19 | Merged | https://github.com/coumarane/skillforge-platform/pull/96 | `a27426157f3da0b466f796873564c39c9d1a007d` | `7d1a74df-4074-4d5d-84fa-3a2e5762ce60` |
+| #28 | Merged | https://github.com/coumarane/skillforge-platform/pull/97 | `81e2c14fab435d072a5dad01e98c81063bd02105` | `a0748dac-1d8e-4c7e-a251-d07d2cb6d1b1` |
+| #51 | Merged | https://github.com/coumarane/skillforge-platform/pull/98 | `2da2c266ed62bee795cb4e8dcc1ac0a2e73ef66a` | `44a1a360-55ab-4fa5-90ed-9bcd84da1289` |
+| #12 | Implemented; left unmerged pending independent review | https://github.com/coumarane/skillforge-platform/pull/99 | none | `789a17fd-20d2-4127-a568-9e14427c2174` |
+| #15 | Merged | https://github.com/coumarane/skillforge-platform/pull/100 | `2508ba16aa76ce09a9369a94244d260c6fd45969` | `52a6c813-390d-4980-95ff-d04e4dcee90c` |
+| #18 | Closed as already met by #16 | none | none | none |
+| #20 | Merged | https://github.com/coumarane/skillforge-platform/pull/101 | `78a428ed569b5264258b86ddac80d6013fbdaa47` | `9cf19ad9-d5ac-47fd-8fcb-4f6cab73bb4f` |
+| #21 | Merged | https://github.com/coumarane/skillforge-platform/pull/102 | `da82e4a0c15a133f51b05363a8419bbeae687f7e` | `06e3edda-f990-4b40-b1bf-4cc73bd03b20` |
+| #42 | Merged | https://github.com/coumarane/skillforge-platform/pull/103 | `b5eadb3e26d47e9b284c6a8effbc741d4aeca75c` | `81bbb48d-2c05-41ef-a750-36575264dc9a` |
+| #31 | Merged | https://github.com/coumarane/skillforge-platform/pull/104 | `ab438315b295aa3bd937ab554c7ddd853720d417` | `56572b55-ce25-4622-873b-b2192f3c304f` |
+| #22 | Merged | https://github.com/coumarane/skillforge-platform/pull/105 | `b4e144f4982326a84b000e309f0f8ef46e63ec6a` | `1fa8282e-e1b3-4ec1-b707-b3c67ddaa04d` |
+| #23 | Merged | https://github.com/coumarane/skillforge-platform/pull/106 | `3d27c1f4c9d5684a8442405cb494ee8802e57fda` | `5d591657-378f-42ab-ae68-c749c0ece8ff` |
+| #24 | Merged | https://github.com/coumarane/skillforge-platform/pull/107 | `a5e7af16b8c63e180f0839b87fd04733eb22ccf4` | `81098c0a-fe1b-4bc1-9621-7d99ff4b314c` |
+| #29 | Merged | https://github.com/coumarane/skillforge-platform/pull/108 | `e26f21af7d8fe1a5efa08c88bfa5c4204cb6042e` | `806ea2ce-bb38-4bb9-8f54-ada64a351995` |
+| #17 | Merged | https://github.com/coumarane/skillforge-platform/pull/109 | `f0e20c51ff8da20357eaba60b59b7a1932ce73c6` | `69126c7e-6e8d-48e2-9ca1-4fb5214068b0` |
+| #32 | Merged | https://github.com/coumarane/skillforge-platform/pull/110 | `9e5ce85ab199e9e4b694256fc30edba2ce872d59` | `61d9f7fc-ea30-4a06-b82d-9b2ce30b63d2` |
+| #33 | Merged | https://github.com/coumarane/skillforge-platform/pull/111 | `fd40f1d93e1dff8e813ae5b3187cddd9cfb29480` | `ca868ca3-de1e-4ab8-98dd-1e4f4e7de9ac` |
+| #34 | Merged | https://github.com/coumarane/skillforge-platform/pull/112 | `53db0f324690cbbc92f2f3fdcf6ffd9bfa75ec85` | `abb06486-0a44-4ede-b53c-b04c2af2d853` |
+| #35 | Merged | https://github.com/coumarane/skillforge-platform/pull/113 | `2856978986377a8168a5958533cb165c3087d920` | `ae17a508-df09-46e8-abd4-8a05638e4f49` |
 
-Required checks `api`, `web` and `quality` passed on each merged pull request and on `main` after each merge. One `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. After #85, `main` checks `api`, `web` and `quality` succeeded.
+Required checks `api`, `web` and `quality` passed on each merged pull request listed above and on `main` after each of those merges. One earlier `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. PR #99 for #12 is open and unmerged.
 
 ## Continuation pass
 
-The owner asked Cursor to continue the remaining 51 open issues after #64. #65, #63 and #64 were already closed. Cursor re-read the open issue bodies, assignment blocks, listed dependencies, `docs/project/PHASE1_IMPLEMENTATION_PLAN.md`, and the merged specification files. No remaining product issue was eligible for implementation.
-
-An issue is eligible only when it is open, its listed dependencies are merged, no other agent holds an active reservation, and the work is specified or otherwise unambiguous. Overnight mode does not authorize taking over an active `claude-code` block, writing a missing specification, or starting an issue whose dependencies are still open.
+The owner asked Cursor to continue the remaining 51 open issues after #64. That continuation first stopped because specification and reservation work belonged to Claude Code. The owner then authorized temporary autonomous mode. Cursor released the stale Claude Code reservations, wrote and approved S2–S15 against existing ADRs, and implemented eligible issues in dependency order.
 
 ## Validation highlights
 
@@ -47,7 +70,25 @@ An issue is eligible only when it is open, its listed dependencies are merged, n
 - #70: CORS methods and headers are restricted; `/docs`, `/redoc` and `/openapi.json` are local-only.
 - #68: local unit 57, integration 53, foundation 44. Replay, reuse 422, missing key, expiry, candidate start, submit, report publish and concurrent invite passed.
 - #67: local unit 60, integration 55, foundation 44. Malformed bodies on every body-taking route return 422 without echoing input values.
-- Continuation: GitHub listed 51 open product issues. Assignment blocks on #12, #13, #14, #16, #19, #28 and #51 still named `claude-code`, session `c1259238-a3cd-4bbe-9eac-684bce3c39b7`, state `active`. Every other remaining product issue was unassigned and blocked by an open dependency, a missing specification, or both.
+- #13: login, callback and invitation redemption are rate-limited.
+- #16: organization settings, retention, quotas and branding persist. Legal hold blocks deletion.
+- #14: staff invitations, role changes, suspend and session revoke.
+- #19: unknown challenge types return 422. Public projections are allowlists.
+- #28: candidate profiles and positions stay organization-scoped.
+- #51: audit hash chain and auditor verification.
+- #15: teams accept only active members of the same organization.
+- #20 and #21: choice and rubric drafts keep answer keys and author notes off candidate views.
+- #42: strategy registry, timeout as `timed_out`, evidence rows.
+- #31: illegal candidate status changes return 409. Withdrawn candidates cannot start.
+- #22: categories and draft metadata.
+- #23: review, publish, archive, new draft version, published freeze.
+- #24: public and confidential assets in separate buckets. Candidate confidential reads return 404.
+- #29: invitation mail through the outbox. Tokens stay hashed.
+- #17: organization suspend revokes sessions and keeps platform audit readable.
+- #32: local unit 80, integration 105, foundation 44. Only published versions attach. Weights must be greater than 0.
+- #33: local unit 80, integration 108, foundation 44. Start outside the window returns 409. Live mode does not enable observation.
+- #34: local unit 80, integration 109, foundation 44. A candidate cannot open another assignment id.
+- #35: local unit 80, integration 110, foundation 44. Reload returns the last draft. A stale `draftVersion` returns 409.
 
 ## Architectural decisions
 
@@ -55,7 +96,10 @@ No accepted ADR was overridden.
 
 - #68 follows the issue criterion: a reused key with a different request returns 422 `urn:skillforge:problem:idempotency-key-reuse`. `BACKEND_ARCHITECTURE.md` previously said 409 and was updated in the same change.
 - #67 implements S1 request models and the 422 problem body. Response models stay with later route rebuilds so current response shapes remain unchanged.
-- Continuation did not implement #14, #19 or #51. Their specification files exist, but those issues still have active `claude-code` reservations. `specs/001-staff-members-and-invitations/spec.md` still says draft for owner approval. `specs/002-challenge-types-and-scoring-strategies/spec.md` and `specs/003-audit-trail-integrity/spec.md` still say draft for review.
+- S3 keeps dedicated platform administration, MFA, least privilege, audited emergency access, and separation from tenant administration.
+- S15 keeps asynchronous idempotent deletion, existing retention defaults, and audit without extra personal data. No legal retention period was invented.
+- #35 changes a stale draft write from 412 to 409 to match the issue and S10. Organization `version` conflicts already used 409.
+- #19's squash commit on `main` lacks Agent/Issue/Session trailers. Later merges include them.
 
 ## Security findings
 
@@ -63,71 +107,50 @@ No accepted ADR was overridden.
 - Invitation create responses, including the one-time token, are stored in `idempotency_keys` for 24 hours so a retry can replay the first body. Rows are limited by RLS to the creating principal.
 - Validation errors name the field and do not echo tokens or drafts.
 - CI still shows a Node.js 20 deprecation annotation on pinned Actions.
-- Continuation left the seven active `claude-code` reservations untouched and did not delete leftover worktrees from other sessions.
+- #12 introduces platform administration and break-glass. It stays unmerged until independent review. Its migration `0008_break_glass` collides with later heads and must be rebased before any future merge.
+- #53 deletion stays unimplemented and unmerged until independent review.
+- Official `minio/minio` images are no longer anonymously pullable. Integration tests use a Chainguard MinIO digest. Local compose still defaults to the official tag.
 
 ## Specifications
 
-S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 are marked approved against the owner decisions already recorded. S3–S6, S8 and S10–S15 are written under `specs/004` through `specs/014`. `#12` and `#53` stay unmerged after implementation until independent review.
+S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 were finalized against owner decisions already recorded. S3–S6, S8 and S10–S15 were written and approved in autonomous mode under `specs/004` through `specs/014`.
 
 ## Remaining blockers
 
-Active `claude-code` reservations were left untouched: #12, #13, #14, #16, #19, #28, #51. Leftover worktrees for other sessions were not deleted: `chore-74`, `docs-14`, `docs-19`, `docs-51`, `docs-66`. Those leftover trees were clean and still tracked their origin branches.
-
-| Issue | Blocker |
+| Issue | Status |
 | --- | --- |
-| #12 | Active `claude-code` reservation. S3 is missing and needs owner approval. |
-| #13 | Active `claude-code` reservation. S4 is missing. |
-| #14 | Active `claude-code` reservation. S2 is written and still marked draft for owner approval. |
-| #15 | Depends on open #14. S2. |
-| #16 | Active `claude-code` reservation. S5 is missing. |
-| #17 | Depends on open #14. S2. |
-| #18 | Depends on open #16. S5 is missing. |
-| #19 | Active `claude-code` reservation. S7 is written and still marked draft for review. |
-| #20 | Depends on open #19. S7. |
-| #21 | Depends on open #19. S7. |
-| #22 | Depends on open #20. S7. |
-| #23 | Depends on open #20. S10 refinement is missing. |
-| #24 | Depends on open #20. S12 is missing. |
-| #25 | Depends on open #23. |
-| #26 | Depends on open #23. |
-| #27 | Depends on open #23. |
-| #28 | Active `claude-code` reservation. S6 is missing. |
-| #29 | Depends on open #28 and #14. S6 and S11 are missing. |
-| #30 | Depends on open #29. S6 is missing. |
-| #31 | Depends on open #28. S6 is missing. |
-| #32 | Depends on open #23. S13 is missing. |
-| #33 | Depends on open #32. S13 is missing. |
-| #34 | Depends on open #33 and #29. S13 is missing. |
-| #35 | Depends on open #34. S10 refinement is missing. |
-| #36 | Depends on open #35. S10 refinement is missing. |
-| #37 | Depends on open #35. S8 is missing. |
+| #12 | Implemented on PR #99. Unmerged until independent review. |
+| #25 | Eligible. Depends on merged #23. |
+| #26 | Eligible. Depends on merged #23. |
+| #27 | Eligible. Depends on merged #23. |
+| #30 | Eligible. Depends on merged #29. |
+| #36 | Eligible. Depends on merged #35. |
+| #37 | Eligible. Depends on merged #35. |
+| #39 | Eligible. Depends on merged #33. |
+| #40 | Eligible. Depends on merged #35. |
+| #41 | Eligible. Depends on merged #35. |
+| #55 | Eligible. Depends on merged #14. |
+| #56 | Eligible. Depends on merged #21. |
 | #38 | Depends on open #36. |
-| #39 | Depends on open #33. S13 is missing. |
-| #40 | Depends on open #35. S13 is missing. |
-| #41 | Depends on open #35. S13 is missing. |
-| #42 | Depends on open #19. S7. |
-| #43 | Depends on open #42 and #37. S7. |
-| #44 | Depends on open #42 and #37. S7. |
-| #45 | Depends on open #43. S8 is missing. |
-| #46 | Depends on open #43 and #44. S8 is missing. |
-| #47 | Depends on open #46. S10 and S14 are missing. |
-| #48 | Depends on open #47. S14 is missing. |
-| #49 | Depends on open #47. S14 is missing. |
-| #50 | Depends on open #47. S14 is missing. |
-| #51 | Active `claude-code` reservation. S9 is written and still marked draft for review. |
-| #52 | Depends on open #37 and #47. S15 is missing and needs owner approval. |
-| #53 | Depends on open #16 and #52. S5 and S15 are missing. Deletion needs owner approval. |
-| #54 | Depends on open #29 and #47. S11 is missing. |
-| #55 | Depends on open #14. S2. |
-| #56 | Depends on open #21. |
-| #57 | Depends on open #33. S13 is missing. |
-| #58 | Depends on open #37. S8 is missing. |
-| #59 | Depends on open #44 and #47. S14 is missing. |
-| #60 | Depends on open #51 and #52. S9. |
-| #61 | Depends on open #58. S10 refinement is missing. |
+| #43 | Depends on open #37. |
+| #44 | Depends on open #37. |
+| #45 | Depends on open #43. |
+| #46 | Depends on open #43 and #44. |
+| #47 | Depends on open #46. |
+| #48 | Depends on open #47. |
+| #49 | Depends on open #47. |
+| #50 | Depends on open #47. |
+| #52 | Depends on open #37 and #47. |
+| #53 | Depends on open #16 and #52. Deletion stays unmerged until independent review. |
+| #54 | Depends on open #47. |
+| #57 | Depends on merged #33; UI work remains. |
+| #58 | Depends on open #37. |
+| #59 | Depends on open #44 and #47. |
+| #60 | Depends on open #52. |
+| #61 | Depends on open #58. |
 | #62 | Depends on open #58 and #59. |
 
-The next eligible product work is a specification or reservation release on one of #12, #13, #14, #16, #19, #28 or #51. Cursor cannot perform that work while Claude Code is inactive and those blocks remain active.
+The next eligible product work is #36, then the other eligible issues above. #12 remains the security-sensitive unmerged change.
 
 ## Remaining technical debt
 
@@ -138,12 +161,14 @@ The next eligible product work is a specification or reservation release on one 
 - Domain logic still lives largely in `services.py`.
 - Practical execution remains off until the security checklist passes.
 - The license is unset.
+- Local compose still defaults to an unpullable official MinIO tag.
+- The prototype exam page does not yet explain a 409 draft conflict.
 
 ## Retrospective review priorities
 
-1. #69 and #70, because they change authentication material and the public HTTP surface.
-2. #68, because it stores first responses, including invitation tokens, under RLS.
-3. #67, because it changes request validation for every body-taking route.
-4. #65, #63 and #64, the first implementation batch.
-5. #75, closed from merge evidence only.
-6. #85 and this continuation snapshot, because they record overnight merges that still need independent review.
+1. #12 / PR #99, because it adds platform administration and break-glass.
+2. #17, because it suspends an organization and changes session and audit access.
+3. #69 and #70, because they change authentication material and the public HTTP surface.
+4. #68 and #29, because they store invitation material under RLS or encrypted outbox payloads.
+5. #35, because it changes the draft conflict status from 412 to 409.
+6. Remaining autonomous-mode merges, all pending independent Claude Code review.
