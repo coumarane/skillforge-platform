@@ -43,6 +43,7 @@ Use `uv run --locked --project apps/api` for Python tooling from repository root
 | Web types, tests, build | In `apps/web`: `npm run typecheck`, `npm test` (Vitest), `npm run build` |
 | Documentation | `python3 scripts/ci/check-doc-links.py` |
 | Runtime isolation | `python3 scripts/dev/smoke-isolation.py` (explicit disposable local Docker resources) |
+| Local backup drill | After `environment.py start` in a worktree: `python3 scripts/ops/backup_restore_drill.py`. Restores into a separate database and refuses the ordinary `skillforge` database. |
 
 CI uses `contents: read`, SHA-pinned checkout/setup-uv/setup-node, disabled checkout credential persistence and disabled setup-uv and setup-node caches. The web job installs with `npm ci --ignore-scripts`. No deployment secrets, privileged PR trigger, publishing step or shared self-hosted runner is configured. All jobs have timeouts. SHA pins were verified with `git ls-remote` against their release tags. Dependency locks are enforced; CI scans vulnerabilities without installing untrusted audit target packages. A failed advisory lookup fails the gate. Each workflow has one job named after it: `api`, `web` and `quality`. They run on pull requests and on pushes to `main`, and are the required checks for `main` (`docs/operations/REPOSITORY_GOVERNANCE.md`).
 

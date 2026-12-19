@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Phase 0 targets. No backup has been taken and no restore has been demonstrated. |
+| Status | Phase 1 local Compose drill completed. See [the 2026-12-19 drill log](BACKUP_RESTORE_DRILL_2026-12-19.md). Production backup and restore remain undemonstrated. |
 | Version | 0.1.0 |
 | Date | 2026-12-17 |
 
@@ -87,12 +87,12 @@ Add `erasure_events` to the first schema. It is small and it prevents a known pr
 
 | Drill | When | Record |
 | --- | --- | --- |
-| Restore local Compose database and read an attempt | Phase 1, backlog E11-04 | Note in the pull request or ops log |
+| Restore local Compose database and read an attempt | Phase 1, backlog E11-04 | [Drill log](BACKUP_RESTORE_DRILL_2026-12-19.md) |
 | Restore staging from backup and re-apply erasure markers | Before production data | Date, duration, person |
 | Lose one API replica | Staging, after HA exists | Confirm no user-visible error beyond a single retry |
 | Lose the broker | Staging | Confirms submits still commit and evaluations catch up |
 
-A drill that has not been done is not a control. This document does not claim one has been done.
+A drill that has not been done is not a control. The local Compose drill recorded in [BACKUP_RESTORE_DRILL_2026-12-19.md](BACKUP_RESTORE_DRILL_2026-12-19.md) restored one attempt row into a separate database. It does not claim a production RPO. Staging and production drills remain undone.
 
 ## 7. Incident communication
 
