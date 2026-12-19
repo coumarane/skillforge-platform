@@ -441,6 +441,69 @@ def open_event(session: Session, principal: dict[str, Any], event_id: UUID, corr
     return get_event(session, principal, event_id)
 
 
+def close_event(session: Session, principal: dict[str, Any], event_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "assessments.schedule")
+    row = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
+    if row is None:
+        raise NotFound("not found")
+    if row["status"] == "closed":
+        return describe_event(row)
+    if row["status"] != "open":
+        raise Conflict("only an open event can be closed")
+    session.execute(
+        text("UPDATE assessment_events SET status = 'closed', updated_at = now() WHERE id = :id AND status = 'open'"),
+        {"id": event_id},
+    )
+    retention_days = session.execute(
+        text("SELECT retention_days FROM organizations WHERE id = :id"),
+        {"id": principal["organization_id"]},
+    ).scalar_one()
+    session.execute(
+        text(
+            """
+            UPDATE candidates AS candidate
+            SET retention_delete_at = CASE
+                WHEN EXISTS (
+                    SELECT 1
+                    FROM assignments AS other_assignment
+                    JOIN assessment_events AS other_event ON other_event.id = other_assignment.event_id
+                    WHERE other_assignment.candidate_id = candidate.id
+                      AND other_event.id <> :event_id
+                      AND other_event.status = 'open'
+                ) THEN
+                    CASE
+                        WHEN candidate.retention_delete_at IS NULL THEN NULL
+                        ELSE GREATEST(
+                            candidate.retention_delete_at,
+                            now() + make_interval(days => :retention_days)
+                        )
+                    END
+                ELSE GREATEST(
+                    COALESCE(candidate.retention_delete_at, now() + make_interval(days => :retention_days)),
+                    now() + make_interval(days => :retention_days)
+                )
+            END,
+            updated_at = now()
+            WHERE candidate.id IN (
+                SELECT assignment.candidate_id FROM assignments AS assignment WHERE assignment.event_id = :event_id
+            )
+              AND candidate.status <> 'deleted'
+            """
+        ),
+        {"event_id": event_id, "retention_days": int(retention_days)},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.close",
+        resource_type="assessment_event",
+        resource_id=str(event_id),
+        correlation_id=correlation_id,
+    )
+    return get_event(session, principal, event_id)
+
+
 def create_event(
     session: Session,
     principal: dict[str, Any],

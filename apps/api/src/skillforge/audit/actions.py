@@ -6,6 +6,7 @@ ACTIONS: dict[str, frozenset[str]] = {
     "assessment.create": frozenset(),
     "assessment.item_added": frozenset(),
     "assessment.cancel": frozenset({"cancelInProgress"}),
+    "assessment.close": frozenset(),
     "assessment.reschedule": frozenset(),
     "assessment.open": frozenset(),
     "assessment.schedule": frozenset(),
