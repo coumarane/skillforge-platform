@@ -62,6 +62,7 @@ EXPECTED_ROUTES = {
     "PATCH /api/v1/assessments/{assessment_id}": "assessments.write",
     "POST /api/v1/assessments/{assessment_id}/items": "assessments.write",
     "POST /api/v1/events": "assessments.schedule",
+    "GET /api/v1/events/{event_id}": "assessments.read",
     "POST /api/v1/invitations": "assessments.invite",
     "POST /api/v1/attempts": "attempts.take",
     "GET /api/v1/attempts/{attempt_id}": "attempts.take | assessments.monitor | assessments.score",

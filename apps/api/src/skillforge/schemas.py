@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 _ACCENT = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -96,11 +96,23 @@ class AddAssessmentItemRequest(ApiModel):
 
 
 class CreateEventRequest(ApiModel):
-    challenge_version_id: UUID
-    title: str = Field(min_length=1, max_length=200)
+    challenge_version_id: UUID | None = None
+    assessment_id: UUID | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
     duration_seconds: int = Field(default=3600, ge=60, le=86400)
+    mode: Literal["asynchronous", "live"] = "asynchronous"
     window_start: datetime
     window_end: datetime
+
+    @model_validator(mode="after")
+    def require_one_source(self) -> CreateEventRequest:
+        if (self.challenge_version_id is None) == (self.assessment_id is None):
+            raise ValueError("provide exactly one of challengeVersionId or assessmentId")
+        if self.challenge_version_id is not None and not self.title:
+            raise ValueError("title is required when scheduling a single challenge version")
+        if self.window_end <= self.window_start:
+            raise ValueError("windowEnd must be after windowStart")
+        return self
 
 
 class CreateInvitationRequest(ApiModel):

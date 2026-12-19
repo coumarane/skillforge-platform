@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from skillforge.errors import Conflict, NotFound, ValidationFailed
 from skillforge.ids import uuid7
-from skillforge.services import audit, require
+from skillforge.services import audit, create_event_with_item, require
 
 
 def _one(session: Session, sql: str, params: dict[str, Any]) -> dict[str, Any] | None:
@@ -234,3 +235,95 @@ def add_item(
         correlation_id=correlation_id,
     )
     return get_assessment(session, principal, assessment_id)
+
+
+def describe_event(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "assessmentId": str(row["assessment_id"]),
+        "mode": row["mode"],
+        "status": row["status"],
+        "windowStart": row["window_start"].isoformat(),
+        "windowEnd": row["window_end"].isoformat(),
+    }
+
+
+def get_event(session: Session, principal: dict[str, Any], event_id: UUID) -> dict[str, Any]:
+    require(principal, "assessments.read")
+    row = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
+    if row is None:
+        raise NotFound("not found")
+    return describe_event(row)
+
+
+def create_event(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    challenge_version_id: UUID | None,
+    assessment_id: UUID | None,
+    title: str | None,
+    duration_seconds: int,
+    mode: str,
+    window_start: datetime,
+    window_end: datetime,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.schedule")
+    if challenge_version_id is not None:
+        created = create_event_with_item(
+            session,
+            principal,
+            version_id=challenge_version_id,
+            title=title or "",
+            duration_seconds=duration_seconds,
+            window_start=window_start,
+            window_end=window_end,
+            correlation_id=correlation_id,
+            mode=mode,
+        )
+        return {**created, **get_event(session, principal, UUID(created["eventId"]))}
+    assert assessment_id is not None
+    row = _one(session, "SELECT * FROM assessments WHERE id = :id", {"id": assessment_id})
+    if row is None:
+        raise NotFound("not found")
+    items = _items(session, assessment_id)
+    if not items:
+        raise ValidationFailed("an assessment needs at least one published challenge version")
+    if row["status"] == "draft":
+        session.execute(
+            text("UPDATE assessments SET status = 'published', updated_at = now() WHERE id = :id"),
+            {"id": assessment_id},
+        )
+    elif row["status"] != "published":
+        raise Conflict("only a draft or published template can be scheduled")
+    event_id = uuid7()
+    session.execute(
+        text(
+            """
+            INSERT INTO assessment_events (
+              id, organization_id, assessment_id, mode, window_start, window_end, status
+            ) VALUES (
+              :id, :organization_id, :assessment_id, :mode, :window_start, :window_end, 'open'
+            )
+            """
+        ),
+        {
+            "id": event_id,
+            "organization_id": principal["organization_id"],
+            "assessment_id": assessment_id,
+            "mode": mode,
+            "window_start": window_start,
+            "window_end": window_end,
+        },
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.schedule",
+        resource_type="assessment_event",
+        resource_id=str(event_id),
+        correlation_id=correlation_id,
+    )
+    return {"assessmentId": str(assessment_id), "eventId": str(event_id), **get_event(session, principal, event_id)}

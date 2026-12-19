@@ -692,6 +692,7 @@ def create_event_with_item(
     window_start: datetime,
     window_end: datetime,
     correlation_id: str,
+    mode: str = "asynchronous",
 ) -> dict[str, Any]:
     require(principal, "assessments.schedule")
     version = _one(
@@ -750,7 +751,7 @@ def create_event_with_item(
             INSERT INTO assessment_events (
               id, organization_id, assessment_id, mode, window_start, window_end, status
             ) VALUES (
-              :id, :organization_id, :assessment_id, 'asynchronous', :window_start, :window_end, 'open'
+              :id, :organization_id, :assessment_id, :mode, :window_start, :window_end, 'open'
             )
             """
         ),
@@ -758,6 +759,7 @@ def create_event_with_item(
             "id": event_id,
             "organization_id": organization_id,
             "assessment_id": assessment_id,
+            "mode": mode,
             "window_start": window_start,
             "window_end": window_end,
         },
@@ -771,7 +773,7 @@ def create_event_with_item(
         resource_id=str(event_id),
         correlation_id=correlation_id,
     )
-    return {"assessmentId": str(assessment_id), "eventId": str(event_id)}
+    return {"assessmentId": str(assessment_id), "eventId": str(event_id), "mode": mode}
 
 
 def _ensure_candidate_membership(session: Session, organization_id: UUID, user_id: UUID) -> None:

@@ -38,7 +38,6 @@ from skillforge.schemas import (
     CandidateHoldResponse,
     ChooseOrganizationRequest,
     CreateChallengeRequest,
-    CreateEventRequest,
     CreateInvitationRequest,
     DevLoginRequest,
     ManualReviewRequest,
@@ -55,7 +54,6 @@ from skillforge.services import (
     add_manual_review,
     candidate_view,
     create_challenge,
-    create_event_with_item,
     dev_login,
     erase_candidate,
     export_candidate,
@@ -358,20 +356,6 @@ def get_challenge_version(version_id: UUID, actor: dict = requires("challenges.r
 @app.post("/api/v1/challenge-versions/{version_id}:publish")
 def post_publish(version_id: UUID, request: Request, actor: dict = requires("challenges.publish"), session: Session = Depends(get_session)) -> dict:
     return publish_version(session, actor, version_id, cid(request))
-
-
-@app.post("/api/v1/events")
-def post_event(body: CreateEventRequest, request: Request, actor: dict = requires("assessments.schedule"), session: Session = Depends(get_session)) -> dict:
-    return create_event_with_item(
-        session,
-        actor,
-        version_id=body.challenge_version_id,
-        title=body.title,
-        duration_seconds=body.duration_seconds,
-        window_start=body.window_start,
-        window_end=body.window_end,
-        correlation_id=cid(request),
-    )
 
 
 def _idempotent(request: Request, session: Session, actor: dict, body: dict, compute):
