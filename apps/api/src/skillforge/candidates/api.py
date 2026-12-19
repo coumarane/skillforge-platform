@@ -22,10 +22,11 @@ def get_candidates(
     limit: int = Query(default=50, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=64),
     status: str | None = Query(default=None, max_length=32),
+    email: str | None = Query(default=None, max_length=320),
     actor: dict = requires("candidates.read"),
     session: Session = Depends(get_session),
 ) -> dict:
-    return service.list_candidates(session, actor, limit=limit, cursor=cursor, status=status)
+    return service.list_candidates(session, actor, limit=limit, cursor=cursor, status=status, email=email)
 
 
 @router.post("/api/v1/candidates")

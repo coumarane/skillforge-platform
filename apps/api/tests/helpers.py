@@ -10,6 +10,12 @@ def drain_evaluations() -> int:
     return dispatch_evaluations()
 
 
+def drain_deletions() -> int:
+    from skillforge.candidates.deletion import dispatch_deletions
+
+    return dispatch_deletions()
+
+
 def login(client: TestClient, email: str) -> TestClient:
     client.cookies.clear()
     client.headers.pop("x-csrf-token", None)

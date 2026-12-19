@@ -24,6 +24,14 @@ celery_app.conf.beat_schedule = {
         "task": "skillforge.dispatch_evaluations",
         "schedule": 2.0,
     },
+    "dispatch-deletions": {
+        "task": "skillforge.dispatch_deletions",
+        "schedule": 2.0,
+    },
+    "sweep-retention": {
+        "task": "skillforge.sweep_retention",
+        "schedule": 60.0,
+    },
 }
 
 
@@ -53,6 +61,20 @@ def dispatch_evaluations_task() -> int:
     from skillforge.evaluation.dispatch import dispatch_evaluations
 
     return dispatch_evaluations()
+
+
+@celery_app.task(name="skillforge.dispatch_deletions")
+def dispatch_deletions_task() -> int:
+    from skillforge.candidates.deletion import dispatch_deletions
+
+    return dispatch_deletions()
+
+
+@celery_app.task(name="skillforge.sweep_retention")
+def sweep_retention_task() -> int:
+    from skillforge.candidates.deletion import sweep_retention
+
+    return sweep_retention()
 
 
 @celery_app.task(name="skillforge.evaluate_attempt")

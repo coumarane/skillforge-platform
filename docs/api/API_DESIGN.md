@@ -150,11 +150,13 @@ Staff list DTOs do not include candidate emails. Candidate endpoints are separat
 | POST | `/candidates/{id}:release-hold` | `candidates.delete` |
 | GET, POST | `/positions` | `candidates.read`, `candidates.write` |
 
-Delete is asynchronous. The response is 202 with a job id once the job model exists; Phase 1 may run deletion synchronously if the object count is small and still return the resulting status. The backlog allows either as long as the acceptance criteria hold.
+`POST /candidates/{id}:delete` requires `candidates.delete`. A legal hold returns 409. The request sets `deletion_pending` and returns 202 `{ jobId, candidateId, status: "deletion_pending" }`. The worker then replaces email and display name with NULL, clears submission payloads and drafts, revokes the candidate session, sets status `deleted`, and writes `erasure_events`. A second delete of an already deleted candidate returns 200 `{ candidateId, status: "deleted" }` and does not write another audit row. Cross-tenant ids return 404.
 
-`POST /candidates/{id}:hold` and `POST /candidates/{id}:release-hold` set or clear `legalHold` and return `{ candidateId, legalHold }`. A held candidate cannot be deleted. Cross-tenant ids return 404. The retention job is a later issue.
+`POST /candidates/{id}:hold` and `POST /candidates/{id}:release-hold` set or clear `legalHold` and return `{ candidateId, legalHold }`. A held candidate cannot be deleted. Cross-tenant ids return 404.
 
-`GET /candidates` and `GET /positions` require `candidates.read`. `POST /candidates`, `PATCH /candidates/{id}` and `POST /positions` require `candidates.write`. Create stores email in lowercase. A duplicate live email in the same organization is 409. Cross-tenant candidate ids return 404. Candidate sessions do not receive `candidates.read`.
+`GET /candidates` accepts `email` for an exact lowercase match. Deleted candidates are omitted. `GET /candidates` and `GET /positions` require `candidates.read`. `POST /candidates`, `PATCH /candidates/{id}` and `POST /positions` require `candidates.write`. Create stores email in lowercase. A duplicate live email in the same organization is 409. Cross-tenant candidate ids return 404. Candidate sessions do not receive `candidates.read`.
+
+The retention sweep queues deletion when `retention_delete_at` is in the past, or when that column is still null and the candidate has no open event window and the later of the last `window_end` or `created_at` plus the organization `retention_days` has passed. Legal hold skips the candidate. The existing defaults stay 180 days after close and the 30-day operational window after a deletion request. This is not a legal retention opinion.
 
 The Candidates screen lists `GET /candidates` and shows Export only when the session holds `candidates.export`. `POST /candidates/{id}:export` requires `candidates.export`. A candidate session may export only its own id. The JSON contains that candidate's profile, assignments, final submitted answers, and published scores. It omits other candidates, draft reports, hidden tests and answer keys. The action is audited with the candidate id and without email. Cross-tenant ids return 404.
 

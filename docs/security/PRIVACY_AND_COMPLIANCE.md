@@ -74,7 +74,7 @@ Target time: deletion completes within 30 days of the request, and the job itsel
 
 ## 5. Retention and residency
 
-Default: 180 days after the assessment event closes, then delete. The organization can set `retention_days`. Closing the event writes `retention_delete_at` on the related candidates if they have no other open assignment. A candidate with a newer assignment keeps the later date.
+Default: 180 days after the assessment event closes, then delete. The organization can set `retention_days`. Closing the event writes `retention_delete_at` on the related candidates if they have no other open assignment. A candidate with a newer assignment keeps the later date. Until that close path writes the column, the retention sweep treats a null `retention_delete_at` as due after the later of the last event `window_end` or the candidate `created_at`, plus `retention_days`.
 
 Legal hold blocks the job and is audited when set and cleared.
 
