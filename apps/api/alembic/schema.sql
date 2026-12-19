@@ -585,6 +585,17 @@ BEGIN
   END LOOP;
 END $$;
 
+DROP POLICY idempotency_keys_staff ON idempotency_keys;
+CREATE POLICY idempotency_keys_scope ON idempotency_keys
+  USING (
+    skillforge_visible(organization_id)
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  )
+  WITH CHECK (
+    skillforge_visible(organization_id)
+    AND user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+  );
+
 DROP POLICY organization_memberships_tenant ON organization_memberships;
 CREATE POLICY organization_memberships_scope ON organization_memberships
   USING (

@@ -14,6 +14,7 @@ from skillforge.authorization import SESSION_COOKIE, public, requires, signed_in
 from skillforge.config import get_settings
 from skillforge.db import get_engine, get_session
 from skillforge.errors import SkillForgeError
+from skillforge.idempotency import replay_or_store, request_hash
 from skillforge.identity import LoginFailed, begin_login, complete_login, describe_user, logout_url
 from skillforge.ids import hash_secret, uuid7
 from skillforge.organizations import describe_membership, select_organization, staff_memberships
@@ -263,22 +264,41 @@ def post_event(body: dict, request: Request, actor: dict = requires("assessments
     )
 
 
+def _idempotent(request: Request, session: Session, actor: dict, body: dict, compute):
+    key = request.headers.get("idempotency-key")
+    digest = request_hash(request.method, request.url.path, body)
+    status, payload = replay_or_store(session, actor, key, digest, compute)
+    return JSONResponse(payload, status_code=status)
+
+
 @app.post("/api/v1/invitations")
-def post_invitation(body: dict, request: Request, actor: dict = requires("assessments.invite"), session: Session = Depends(get_session)) -> dict:
-    return invite_candidate(
+def post_invitation(body: dict, request: Request, actor: dict = requires("assessments.invite"), session: Session = Depends(get_session)) -> JSONResponse:
+    return _idempotent(
+        request,
         session,
         actor,
-        event_id=UUID(body["eventId"]),
-        email=body["email"],
-        display_name=body.get("displayName", body["email"]),
-        accommodation_seconds=int(body.get("accommodationSeconds", 0)),
-        correlation_id=cid(request),
+        body,
+        lambda: invite_candidate(
+            session,
+            actor,
+            event_id=UUID(body["eventId"]),
+            email=body["email"],
+            display_name=body.get("displayName", body["email"]),
+            accommodation_seconds=int(body.get("accommodationSeconds", 0)),
+            correlation_id=cid(request),
+        ),
     )
 
 
 @app.post("/api/v1/attempts")
-def post_attempt(body: dict, request: Request, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> dict:
-    return start_attempt(session, actor, UUID(body["assignmentId"]), correlation_id=cid(request))
+def post_attempt(body: dict, request: Request, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> JSONResponse:
+    return _idempotent(
+        request,
+        session,
+        actor,
+        body,
+        lambda: start_attempt(session, actor, UUID(body["assignmentId"]), correlation_id=cid(request)),
+    )
 
 
 @app.get("/api/v1/attempts/{attempt_id}")
@@ -303,10 +323,13 @@ def put_draft(
 
 @app.post("/api/v1/attempts/{attempt_id}:submit")
 def post_submit(attempt_id: UUID, request: Request, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> JSONResponse:
-    result = submit_attempt(session, actor, attempt_id, correlation_id=cid(request))
-    if isinstance(result.get("scoreTotal"), Decimal):
-        result["scoreTotal"] = float(result["scoreTotal"])
-    return JSONResponse(json.loads(json.dumps(result, default=str)))
+    def compute():
+        result = submit_attempt(session, actor, attempt_id, correlation_id=cid(request))
+        if isinstance(result.get("scoreTotal"), Decimal):
+            result["scoreTotal"] = float(result["scoreTotal"])
+        return json.loads(json.dumps(result, default=str))
+
+    return _idempotent(request, session, actor, {"attemptId": str(attempt_id)}, compute)
 
 
 @app.post("/api/v1/manual-reviews")
@@ -323,8 +346,14 @@ def post_review(body: dict, request: Request, actor: dict = requires("assessment
 
 
 @app.post("/api/v1/attempts/{attempt_id}/report:publish")
-def post_report(attempt_id: UUID, request: Request, actor: dict = requires("reports.publish"), session: Session = Depends(get_session)) -> dict:
-    return publish_report(session, actor, attempt_id, cid(request))
+def post_report(attempt_id: UUID, request: Request, actor: dict = requires("reports.publish"), session: Session = Depends(get_session)) -> JSONResponse:
+    return _idempotent(
+        request,
+        session,
+        actor,
+        {"attemptId": str(attempt_id)},
+        lambda: publish_report(session, actor, attempt_id, cid(request)),
+    )
 
 
 @app.get("/api/v1/attempts/{attempt_id}/report")
@@ -353,8 +382,20 @@ def post_observe(attempt_id: UUID, actor: dict = requires("workspaces.observe"),
 
 
 @app.post("/api/v1/attempts/{attempt_id}/workspace")
-def post_workspace(attempt_id: UUID, body: dict, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> dict:
-    return request_workspace(session, actor, attempt_id, body.get("spec") or {})
+def post_workspace(
+    attempt_id: UUID,
+    body: dict,
+    request: Request,
+    actor: dict = requires("attempts.take"),
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    return _idempotent(
+        request,
+        session,
+        actor,
+        body,
+        lambda: request_workspace(session, actor, attempt_id, body.get("spec") or {}),
+    )
 
 
 @app.get("/api/v1/audit-events")
