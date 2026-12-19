@@ -1,5 +1,8 @@
 import os
 import secrets
+import time
+import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from uuid import uuid4
 
@@ -28,11 +31,35 @@ def disposable_database() -> Iterator[Target]:
     valkey = DockerContainer("valkey/valkey:8.1.4")
     valkey.with_kwargs(labels={"skillforge.test-session": session_id})
     valkey.with_bind_ports(6379, ("127.0.0.1", None))
+    minio_user = "sf" + secrets.token_hex(4)
+    minio_password = secrets.token_hex(16)
+    # Official minio/minio tags are no longer anonymously pullable. Chainguard rebuilds MinIO
+    # from source; the digest pins the image used by this suite.
+    minio_image = os.environ.get(
+        "SKILLFORGE_DEV_MINIO_IMAGE",
+        "cgr.dev/chainguard/minio@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a",
+    )
+    minio = DockerContainer(minio_image)
+    minio.with_kwargs(labels={"skillforge.test-session": session_id}, tmpfs={"/data": "rw,mode=1777"})
+    minio.with_env("MINIO_ROOT_USER", minio_user)
+    minio.with_env("MINIO_ROOT_PASSWORD", minio_password)
+    minio.with_command("server /data")
+    minio.with_bind_ports(9000, ("127.0.0.1", None))
     previous = {
-        key: os.environ.get(key) for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "SKILLFORGE_EXECUTION_ENABLED", "SKILLFORGE_DEV_LOGIN", "REDIS_URL")
+        key: os.environ.get(key)
+        for key in (
+            "DATABASE_URL",
+            "MIGRATION_DATABASE_URL",
+            "SKILLFORGE_EXECUTION_ENABLED",
+            "SKILLFORGE_DEV_LOGIN",
+            "REDIS_URL",
+            "SKILLFORGE_S3_ENDPOINT",
+            "SKILLFORGE_S3_ACCESS_KEY",
+            "SKILLFORGE_S3_SECRET_KEY",
+        )
     }
     try:
-        with container, valkey:
+        with container, valkey, minio:
             wrapped = container.get_wrapped_container()
             wrapped.reload()
             if wrapped.labels.get("skillforge.test-session") != session_id:
@@ -62,10 +89,33 @@ def disposable_database() -> Iterator[Target]:
             if len(valkey_bindings) != 1 or valkey_bindings[0]["HostIp"] != "127.0.0.1":
                 raise RuntimeError("valkey test container must have one loopback-only port")
             os.environ["REDIS_URL"] = f"redis://127.0.0.1:{valkey_bindings[0]['HostPort']}/0"
+            minio_wrapped = minio.get_wrapped_container()
+            minio_wrapped.reload()
+            if minio_wrapped.labels.get("skillforge.test-session") != session_id:
+                raise RuntimeError("minio container ownership mismatch")
+            minio_bindings = minio_wrapped.attrs["NetworkSettings"]["Ports"]["9000/tcp"]
+            if len(minio_bindings) != 1 or minio_bindings[0]["HostIp"] != "127.0.0.1":
+                raise RuntimeError("minio test container must have one loopback-only port")
+            os.environ["SKILLFORGE_S3_ENDPOINT"] = f"http://127.0.0.1:{minio_bindings[0]['HostPort']}"
+            os.environ["SKILLFORGE_S3_ACCESS_KEY"] = minio_user
+            os.environ["SKILLFORGE_S3_SECRET_KEY"] = minio_password
+            ready = False
+            for _ in range(40):
+                try:
+                    with urllib.request.urlopen(os.environ["SKILLFORGE_S3_ENDPOINT"] + "/minio/health/live", timeout=1) as response:
+                        if response.status == 200:
+                            ready = True
+                            break
+                except (urllib.error.URLError, TimeoutError, ConnectionError):
+                    time.sleep(0.25)
+            if not ready:
+                raise RuntimeError("minio test container did not become ready")
             get_settings.cache_clear()
+            from skillforge.challenges.storage import reset_client as reset_storage
             from skillforge.rate_limit import reset_client
 
             reset_client()
+            reset_storage()
             db._engine = None
             db._session_factory = None
             command.upgrade(Config("alembic.ini"), "head")
@@ -91,9 +141,11 @@ def disposable_database() -> Iterator[Target]:
             else:
                 os.environ[key] = value
         get_settings.cache_clear()
+        from skillforge.challenges.storage import reset_client as reset_storage
         from skillforge.rate_limit import reset_client
 
         reset_client()
+        reset_storage()
 
 
 @pytest.fixture(autouse=True)
