@@ -2,7 +2,7 @@ title = "SkillForge: upstream rules with one exact-line false-positive exception
 [extend]
 useDefault = true
 
-# Proposed false-positive exception for independent human review before merge.
+# False-positive exception in force until the review date.
 # Owner: coumarane; review by 2027-03-18. Not a credential, only deployment prose.
 # Both exact path and complete line must match. No blanket docs/fixture exclusions.
 [[rules]]
