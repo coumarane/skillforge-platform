@@ -116,7 +116,7 @@ Severity is the design priority: **Critical** must be mitigated before the featu
 | Test | Threats |
 | --- | --- |
 | RLS and candidate-scope integration suite | T-03, T-04, T-27 |
-| Route permission inventory (`apps/api/tests/test_authorization.py`, `tests/integration/test_authorization_matrix.py`) | T-03, T-20, T-37 |
+| Route permission inventory and role matrix, including signed-in session routes and the examination-shell attempt read (`apps/api/tests/test_authorization.py`, `tests/integration/test_authorization_matrix.py`) | T-03, T-20, T-37 |
 | Immutability trigger test | T-22 |
 | Deadline test with a skewed client fixture | T-21 |
 | Log redaction test | T-18 |

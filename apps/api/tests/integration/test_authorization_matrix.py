@@ -155,7 +155,7 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
     }
 
 
-def _declared() -> dict[str, tuple[str, ...]]:
+def _routes_by_kind(kind: str) -> dict[str, tuple[str, ...]]:
     from skillforge.main import app
 
     routes = {}
@@ -168,10 +168,29 @@ def _declared() -> dict[str, tuple[str, ...]]:
             found.extend(item for item in original.routes if isinstance(item, APIRoute))
     for route in found:
         access = declared_access(route.dependant)[0]
-        if access.kind == "permission":
+        if access.kind == kind:
             for method in route.methods:
                 routes[f"{method} {route.path}"] = access.permissions
     return routes
+
+
+def _declared() -> dict[str, tuple[str, ...]]:
+    return _routes_by_kind("permission")
+
+
+def _signed_in() -> dict[str, tuple[str, ...]]:
+    return _routes_by_kind("signed_in")
+
+
+def _signed_in_probes(organization_id: str) -> dict[str, tuple[str, str, dict | None]]:
+    """One request per signed_in route. Logout is last because it revokes the session."""
+    return {
+        "GET /api/v1/me": ("GET", "/api/v1/me", None),
+        "GET /api/v1/members": ("GET", "/api/v1/members", None),
+        "GET /api/v1/organizations/{organization_id}": ("GET", f"/api/v1/organizations/{organization_id}", None),
+        "POST /api/v1/me/organization": ("POST", "/api/v1/me/organization", {"organizationId": organization_id}),
+        "POST /api/v1/auth/logout": ("POST", "/api/v1/auth/logout", None),
+    }
 
 
 def _candidate_session(client: TestClient) -> None:
@@ -209,6 +228,10 @@ def _candidate_session(client: TestClient) -> None:
 
 def test_every_permission_route_has_a_probe() -> None:
     assert set(_declared()) == set(_probes())
+
+
+def test_every_signed_in_route_has_a_probe() -> None:
+    assert set(_signed_in()) == set(_signed_in_probes(str(uuid4())))
 
 
 ROLES = {
@@ -276,3 +299,70 @@ def test_a_session_without_an_active_organization_is_asked_to_choose(client: Tes
 def test_no_session_is_401_on_a_permission_route(client: TestClient) -> None:
     client.cookies.clear()
     assert client.get("/api/v1/audit-events").status_code == 401
+
+
+def test_no_session_is_401_on_every_signed_in_route(client: TestClient) -> None:
+    client.cookies.clear()
+    client.headers.pop("x-csrf-token", None)
+    for name, (method, path, body) in _signed_in_probes(str(uuid4())).items():
+        response = client.request(method, path, json=body)
+        # Mutating routes check CSRF before the session, so an anonymous POST is 403.
+        expected = {401} if method == "GET" else {401, 403}
+        assert response.status_code in expected, f"{name}: {response.status_code} {response.text}"
+
+
+@pytest.mark.parametrize("role", list(ROLES))
+def test_each_role_reaches_signed_in_routes(client: TestClient, role: str) -> None:
+    if ROLES[role] is None:
+        _candidate_session(client)
+    else:
+        login(client, ROLES[role])
+    organization_id = client.get("/api/v1/me").json()["organizationId"] or str(uuid4())
+    probes = _signed_in_probes(organization_id)
+    logout = probes.pop("POST /api/v1/auth/logout")
+    for name, (method, path, body) in probes.items():
+        response = client.request(method, path, json=body)
+        assert response.status_code != 401, f"{role} {name}: {response.status_code} {response.text}"
+    method, path, body = logout
+    assert client.request(method, path, json=body).status_code != 401
+
+
+def test_exam_shell_candidate_attempt_omits_the_answer_key(client: TestClient) -> None:
+    """The examination shell reads GET /attempts/{id}. That projection must not include the key."""
+    login(client, "admin@acme.test")
+    created = client.post(
+        "/api/v1/challenges",
+        json={
+            "slug": "exam-shell-matrix",
+            "type": "single_choice",
+            "title": "Exam shell",
+            "options": [{"id": "a", "markdown": "a"}, {"id": "b", "markdown": "b"}],
+            "correctOptionIds": ["a"],
+        },
+    )
+    version_id = created.json()["versionId"]
+    assert client.post(f"/api/v1/challenge-versions/{version_id}:publish").status_code == 200
+    now = datetime.now(UTC)
+    event = client.post(
+        "/api/v1/events",
+        json={
+            "challengeVersionId": version_id,
+            "title": "Exam shell",
+            "windowStart": (now - timedelta(minutes=5)).isoformat(),
+            "windowEnd": (now + timedelta(hours=1)).isoformat(),
+        },
+    )
+    invited = client.post("/api/v1/invitations", json={"eventId": event.json()["eventId"], "email": "exam-shell@example.test"})
+    assignment_id = invited.json()["assignmentId"]
+    token = invited.json()["token"]
+    client.cookies.clear()
+    client.headers.pop("x-csrf-token", None)
+    redeemed = client.post("/api/v1/invitations:redeem", json={"token": token})
+    assert redeemed.status_code == 200, redeemed.text
+    client.headers["x-csrf-token"] = redeemed.cookies["sf_csrf"]
+    started = client.post("/api/v1/attempts", json={"assignmentId": assignment_id})
+    assert started.status_code == 200, started.text
+    view = client.get(f"/api/v1/attempts/{started.json()['attemptId']}")
+    assert view.status_code == 200, view.text
+    assert "correctOptionIds" not in view.text
+    assert "attempts.take" in client.get("/api/v1/me").json()["permissions"]

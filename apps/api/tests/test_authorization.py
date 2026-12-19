@@ -148,6 +148,18 @@ def test_route_access_matches_the_reviewed_table() -> None:
     assert actual == EXPECTED_ROUTES
 
 
+def test_signed_in_routes_are_the_session_routes() -> None:
+    """A new signed_in route must be added here and to the integration matrix in the same change."""
+    signed = {name for name, access in EXPECTED_ROUTES.items() if access == "signed_in"}
+    assert signed == {
+        "POST /api/v1/auth/logout",
+        "GET /api/v1/me",
+        "POST /api/v1/me/organization",
+        "GET /api/v1/organizations/{organization_id}",
+        "GET /api/v1/members",
+    }
+
+
 def test_public_routes_say_why() -> None:
     for name, access in _routes().items():
         if access[0].kind == "public":
