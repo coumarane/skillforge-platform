@@ -49,6 +49,7 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         "GET /api/v1/assessments": ("GET", "/api/v1/assessments", None),
         "POST /api/v1/assessments": ("POST", "/api/v1/assessments", {"title": "Probe template"}),
         "GET /api/v1/assessments/{assessment_id}": ("GET", f"/api/v1/assessments/{some()}", None),
+        "GET /api/v1/assessments/{assessment_id}/completion": ("GET", f"/api/v1/assessments/{some()}/completion", None),
         "PATCH /api/v1/assessments/{assessment_id}": ("PATCH", f"/api/v1/assessments/{some()}", {"version": 1, "title": "Probe"}),
         "POST /api/v1/assessments/{assessment_id}/items": (
             "POST",
