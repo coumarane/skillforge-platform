@@ -83,7 +83,7 @@ def test_objective_attempt_scores_on_the_server_and_hides_the_key(client: TestCl
         f"/api/v1/attempts/{attempt_id}/items/{item_id}/draft",
         json={"draft": {"optionId": "b"}, "draftVersion": body["items"][0]["draftVersion"]},
     )
-    assert stale.status_code == 412
+    assert stale.status_code == 409
     submitted = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert submitted.status_code == 200, submitted.text
     assert submitted.json()["scoreTotal"] == 1.0

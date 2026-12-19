@@ -23,7 +23,6 @@ from skillforge.errors import (
     NotFound,
     OrganizationRequired,
     PermissionDenied,
-    PreconditionFailed,
     Unauthenticated,
     ValidationFailed,
 )
@@ -1271,17 +1270,20 @@ def save_draft(
     if item is None:
         raise NotFound("item not found")
     if item["draft_version"] != draft_version:
-        raise PreconditionFailed("the draft was updated in another tab")
-    session.execute(
+        raise Conflict("the draft was updated in another tab")
+    updated = session.execute(
         text(
             """
             UPDATE attempt_items
             SET draft = CAST(:draft AS jsonb), draft_version = draft_version + 1, state = 'in_progress'
             WHERE id = :id AND draft_version = :draft_version
+            RETURNING draft_version
             """
         ),
         {"id": item_id, "draft": json.dumps(draft), "draft_version": draft_version},
-    )
+    ).first()
+    if updated is None:
+        raise Conflict("the draft was updated in another tab")
     return {"draftVersion": draft_version + 1}
 
 

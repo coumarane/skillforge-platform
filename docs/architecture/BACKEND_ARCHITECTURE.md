@@ -112,11 +112,10 @@ Unhandled exceptions become a problem document with status 500 and a correlation
 | --- | --- |
 | `NotFound` | 404 |
 | `PermissionDenied` | 403 |
-| `Conflict` | 409 |
+| `Conflict` | 409, including a stale draft `draftVersion` or organization `version` |
 | `ValidationFailed` | 422 |
 | `IdempotencyKeyReuse` | 422 `urn:skillforge:problem:idempotency-key-reuse` |
 | `DeadlinePassed` | 409 |
-| `PreconditionFailed` | 412 for stale `version` |
 
 422 payloads include `errors: [{ "pointer": "/weight", "detail": "must be > 0" }]`.
 
