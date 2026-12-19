@@ -32,9 +32,9 @@ class ChallengeType(Protocol):
     def public_projection(self, config: BaseModel) -> BaseModel: ...
 ```
 
-`public_projection` strips answer keys and author notes. Candidate APIs and attempt snapshots that the browser can read use only that projection. The confidential configuration stays in `evaluation_criteria.configuration` and confidential assets.
+`public_projection` is an allowlist built field by field from the type's public model. Candidate APIs and attempt snapshots that the browser can read use only that projection. The confidential configuration stays in `evaluation_criteria.configuration` and confidential assets.
 
-Registration is a dict populated at startup from an explicit list. There is no plugin discovery from a candidate-writable directory. New types are code changes with tests.
+Registration is a dict populated at startup from an explicit list in `skillforge.challenges.types`. There is no plugin discovery from a candidate-writable directory. New types are code changes with tests. An unknown key is 422. Phase 1 registers `single_choice`, `multiple_choice`, `true_false`, `free_text` and `scenario`. Workspace types stay unregistered while `execution_enabled` is false.
 
 Phase 1 registrations:
 

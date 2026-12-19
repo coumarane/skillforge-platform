@@ -165,6 +165,8 @@ Delete is asynchronous. The response is 202 with a job id once the job model exi
 
 The candidate attempt DTO does not use these challenge routes. It uses the attempt projection, which cannot be switched into confidential mode by a query parameter.
 
+`POST /challenges` looks up `type` in the challenge type registry. An unknown key, including a workspace type that is not registered in Phase 1, returns 422 `urn:skillforge:problem:validation` with `errors[]` naming `/type`. The public projection is an allowlist built by the type, never a denylist of known secret keys.
+
 ### Assessments
 
 | Method | Path | Permission |

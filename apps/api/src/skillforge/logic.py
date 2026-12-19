@@ -64,10 +64,9 @@ WORKSPACE_TRANSITIONS = {
 
 
 def public_projection(type_key: str, configuration: dict[str, Any]) -> dict[str, Any]:
-    if type_key not in CHALLENGE_TYPES:
-        raise ValidationFailed(f"unknown challenge type {type_key}")
-    hidden = {"correctOptionIds", "correctBoolean", "answerKey", "hiddenTests"}
-    return {key: value for key, value in configuration.items() if key not in hidden}
+    from skillforge.challenges.types import public_projection as project
+
+    return project(type_key, configuration)
 
 
 def score_exact(submission: dict[str, Any], configuration: dict[str, Any], maximum: Decimal) -> Decimal:
