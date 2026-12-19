@@ -433,4 +433,26 @@ export const candidateMessages = {
   archived: "Candidate archived",
   notFound: "This candidate list is not available.",
   unnamed: "Candidate",
+  positions: "Positions",
+} as const;
+
+export const positionMessages = {
+  title: "Positions",
+  description: "Job positions owned by this organization.",
+  back: "Back to candidates",
+  empty: "No positions yet",
+  emptyHint: "Create a position before attaching it to a candidate.",
+  columnTitle: "Title",
+  columnDescription: "Description",
+  columnStatus: "Status",
+  statusOpen: "Open",
+  statusClosed: "Closed",
+  createTitle: "Create a position",
+  createDescription: "A position stays inside this organization.",
+  positionTitle: "Title",
+  positionDescription: "Description",
+  create: "Create position",
+  created: "Position created",
+  required: "This field is required.",
+  notFound: "This position list is not available.",
 } as const;

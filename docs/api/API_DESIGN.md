@@ -154,7 +154,7 @@ Delete is asynchronous. The response is 202 with a job id once the job model exi
 
 `POST /candidates/{id}:hold` and `POST /candidates/{id}:release-hold` set or clear `legalHold` and return `{ candidateId, legalHold }`. A held candidate cannot be deleted. Cross-tenant ids return 404. The retention job is a later issue.
 
-`GET /candidates` and `GET /positions` require `candidates.read`. `POST /candidates`, `PATCH /candidates/{id}` and `POST /positions` require `candidates.write`. Create stores email in lowercase. A duplicate live email in the same organization is 409. Cross-tenant candidate ids return 404. Candidate sessions do not receive `candidates.read`.
+`GET /candidates` and `GET /positions` require `candidates.read`. `POST /candidates`, `PATCH /candidates/{id}` and `POST /positions` require `candidates.write`. Create stores email in lowercase. A duplicate live email in the same organization is 409. Cross-tenant candidate ids return 404. Candidate sessions do not receive `candidates.read`. The positions screen lists `GET /positions` and, when the session holds `candidates.write`, creates a position through `POST /positions`.
 
 The Candidates screen lists `GET /candidates`. A session with `candidates.write` can withdraw or archive a candidate. Export appears only when the session holds `candidates.export`. The screen does not offer deletion. `POST /candidates/{id}:export` requires `candidates.export`. A candidate session may export only its own id. The JSON contains that candidate's profile, assignments, final submitted answers, and published scores. It omits other candidates, draft reports, hidden tests and answer keys. The action is audited with the candidate id and without email. Cross-tenant ids return 404.
 
