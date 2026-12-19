@@ -9,7 +9,7 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
 | `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
-| `main` at this snapshot | `7f01ec432a2a81332f51aa7999734223816af600` |
+| `main` at this snapshot | `8609303563cb597b722a5233813ddd0db07f0389` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
 | Open product issues at this snapshot | 2: unmerged #12 and unmerged #53 |
@@ -85,6 +85,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #61 | Merged | https://github.com/coumarane/skillforge-platform/pull/144 | `ffcb2279fb3a94cc38bed82ee9ac9acb75cfdc80` | `ad592cc0-a1b1-40da-8d10-cb9590c38c8a` |
 | #62 | Merged | https://github.com/coumarane/skillforge-platform/pull/145 | `7f01ec432a2a81332f51aa7999734223816af600` | `600b3de4-cb94-489d-af16-221b58dfecf4` |
 | #53 | Implemented; left unmerged pending independent review | https://github.com/coumarane/skillforge-platform/pull/146 | none | `08fd4d7b-3653-4a9a-ad52-a8f70b65a64c` |
+| #147 | Merged | https://github.com/coumarane/skillforge-platform/pull/148 | `4f52140f99be841d3546abdb7d797953dcf04c1a` | `0f8b2b42-beb5-4b2c-9613-06f0ea6ba37a` |
+| #149 | Merged | https://github.com/coumarane/skillforge-platform/pull/152 | `529ad55f929efae9610f2f2ce8f70b5cc7fe9fb4` | `a4aa17d9-ff56-4b0f-80c5-29e14a86d0f8` |
+| #150 | Merged | https://github.com/coumarane/skillforge-platform/pull/153 | `7f5ffb0170c24e1abcf125a2340bea0493579357` | `77330be3-6745-4934-b067-210190eb82d3` |
+| #151 | Merged | https://github.com/coumarane/skillforge-platform/pull/154 | `8609303563cb597b722a5233813ddd0db07f0389` | `e23aa24c-4e84-4b20-9361-569321d1415f` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request listed above and on `main` after each of those merges. One earlier `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. PR #99 for #12 and PR #146 for #53 are open and unmerged.
 
@@ -141,6 +145,10 @@ The owner asked Cursor to continue the remaining 51 open issues after #64. That 
 - #61: local unit 84, integration 164, foundation 44. The matrix covers signed-in routes and the examination-shell attempt read.
 - #62: Playwright invite-take-score-publish passed against the isolated stack with disposable Keycloak users and Mailpit links. Local web tests 164, typecheck, build, doc links and gitleaks passed. Recruiter invite UI showed no token; axe reported 0 violations in light and dark.
 - #53: local unit 84, integration 167, foundation 44. Deletion is asynchronous, idempotent, skipped under legal hold, and audited without email. PR #146 stays unmerged.
+- #147: overnight report snapshot through #62. Doc links and gitleaks passed.
+- #149: isolated stack started MinIO from `minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e` without an override. Official `minio/minio:RELEASE.2025-09-07T16-13-09Z` still fails anonymous pull.
+- #150: Vitest 166, typecheck and build passed. Browser save changed retention from 180 to 90 and reload kept 90. axe reported 0 violations in light and dark.
+- #151: local unit 84, integration 167, foundation 44. Close wrote `retention_delete_at`, blocked invite and start, and kept a later existing date. Browser close showed Closed and hid invite. axe reported 0 violations in light and dark.
 
 ## Architectural decisions
 
@@ -166,7 +174,7 @@ No accepted ADR was overridden.
 - CI still shows a Node.js 20 deprecation annotation on pinned Actions.
 - #12 introduces platform administration and break-glass. It stays unmerged until independent review. Its migration `0008_break_glass` collides with later heads and must be rebased before any future merge.
 - #53 deletion is implemented on PR #146 and stays unmerged until independent review.
-- Official `minio/minio` images are no longer anonymously pullable. Integration tests use a Chainguard MinIO digest. Local compose still defaults to the official tag.
+- Official `minio/minio` tags are no longer anonymously pullable. Integration tests use a Chainguard MinIO digest. Local compose and isolated stacks default to a pullable `minio/minio` digest.
 
 ## Specifications
 
@@ -179,7 +187,7 @@ S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 were finalized ag
 | #12 | Implemented on PR #99. Unmerged until independent review. Migration `0008_break_glass` collides with later heads and must be rebased before any future merge. |
 | #53 | Implemented on PR #146. Unmerged until independent review because it performs irreversible deletion. |
 
-No other product issues remain open. Independent Claude Code review of the autonomous-mode merges is still pending.
+No other product issues remain open. Settings, local MinIO bootstrap and event close were completed as #149, #150 and #151. Independent Claude Code review of the autonomous-mode merges is still pending.
 
 ## Remaining technical debt
 
@@ -189,8 +197,6 @@ No other product issues remain open. Independent Claude Code review of the auton
 - Domain logic still lives largely in `services.py`.
 - Practical execution remains off until the security checklist passes.
 - The license is unset.
-- Local compose still defaults to an unpullable official MinIO tag.
-- Event close does not yet write `retention_delete_at`; the #53 sweep uses the documented fallback while that column is null.
 - The Candidates screen has no deletion control.
 
 ## Retrospective review priorities
