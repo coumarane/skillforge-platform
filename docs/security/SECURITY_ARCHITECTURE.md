@@ -100,6 +100,7 @@ Service-to-service calls inside the cluster use the network policy plus, where t
 - 404 hides cross-tenant existence.
 - Solutions and hidden tests have a separate permission and a separate bucket.
 - The Auditor role has no grant on submission content.
+- CORS allows only configured origins, the methods `GET`, `POST`, `PUT`, `PATCH` and `DELETE`, and the headers `content-type`, `x-csrf-token`, `idempotency-key` and `x-correlation-id`. `*` is refused with credentials. Interactive API documentation is served only when `SKILLFORGE_ENV=local`.
 
 Permission evaluation order:
 
