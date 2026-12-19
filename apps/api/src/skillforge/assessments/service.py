@@ -30,7 +30,11 @@ def describe_item(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def describe_assessment(row: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, Any]:
+def describe_assessment(
+    row: dict[str, Any],
+    items: list[dict[str, Any]],
+    warnings: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     threshold = row["passing_threshold_percent"]
     return {
         "id": str(row["id"]),
@@ -43,7 +47,39 @@ def describe_assessment(row: dict[str, Any], items: list[dict[str, Any]]) -> dic
         "documentationPolicy": row["documentation_policy"],
         "version": row["version"],
         "items": [describe_item(item) for item in items],
+        "warnings": warnings or [],
     }
+
+
+def _prerequisite_warnings(session: Session, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    present = {item["challenge_version_id"] for item in items}
+    warnings: list[dict[str, Any]] = []
+    for item in items:
+        for row in session.execute(
+            text(
+                """
+                SELECT prerequisite_version_id FROM challenge_prerequisites
+                WHERE challenge_version_id = :id
+                ORDER BY prerequisite_version_id
+                """
+            ),
+            {"id": item["challenge_version_id"]},
+        ).mappings():
+            prerequisite_id = row["prerequisite_version_id"]
+            if prerequisite_id not in present:
+                warnings.append(
+                    {
+                        "code": "missing_prerequisite",
+                        "challengeVersionId": str(item["challenge_version_id"]),
+                        "prerequisiteVersionId": str(prerequisite_id),
+                    }
+                )
+    return warnings
+
+
+def _described(session: Session, row: dict[str, Any]) -> dict[str, Any]:
+    items = _items(session, row["id"])
+    return describe_assessment(row, items, _prerequisite_warnings(session, items))
 
 
 def _items(session: Session, assessment_id: UUID) -> list[dict[str, Any]]:
@@ -57,7 +93,7 @@ def _items(session: Session, assessment_id: UUID) -> list[dict[str, Any]]:
 def list_assessments(session: Session, principal: dict[str, Any]) -> dict[str, Any]:
     require(principal, "assessments.read")
     rows = session.execute(text("SELECT * FROM assessments ORDER BY created_at DESC, id DESC")).mappings()
-    return {"data": [describe_assessment(dict(row), _items(session, row["id"])) for row in rows]}
+    return {"data": [_described(session, dict(row)) for row in rows]}
 
 
 def get_assessment(session: Session, principal: dict[str, Any], assessment_id: UUID) -> dict[str, Any]:
@@ -65,7 +101,7 @@ def get_assessment(session: Session, principal: dict[str, Any], assessment_id: U
     row = _one(session, "SELECT * FROM assessments WHERE id = :id", {"id": assessment_id})
     if row is None:
         raise NotFound("not found")
-    return describe_assessment(row, _items(session, assessment_id))
+    return _described(session, row)
 
 
 _SUBMITTED_STATES = ("submitted", "evaluating", "evaluated")

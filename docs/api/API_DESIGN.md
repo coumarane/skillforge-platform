@@ -168,6 +168,7 @@ Status transitions: `invited → active | withdrawn`, `active → withdrawn | ar
 | POST | `/challenges/{id}/versions` | `challenges.write` |
 | GET | `/challenge-versions/{id}` | `challenges.read` for public projection; authors receive confidential fields |
 | PATCH | `/challenge-versions/{id}` | `challenges.write`, draft or in review only, requires `version` |
+| PUT | `/challenge-versions/{id}/prerequisites` | `challenges.write`, draft or in review only |
 | POST | `/challenge-versions/{id}:submit-review` | `challenges.write` |
 | POST | `/challenge-versions/{id}:publish` | `challenges.publish` |
 | POST | `/challenge-versions/{id}:archive` | `challenges.publish` |
@@ -190,6 +191,8 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 
 `GET /challenge-versions/{id}:preview` requires `challenges.write`. It returns the candidate projection: title, instructions, public configuration and public assets. It omits answer keys and confidential assets. Preview creates no attempt and writes no report. Cross-tenant ids return 404.
 
+`PUT /challenge-versions/{id}/prerequisites` replaces the prerequisite published version ids on a draft or in-review version. `GET /challenge-versions/{id}` returns those ids to callers with `challenges.read`. A published version rejects the replacement with 409. Cross-tenant ids return 404.
+
 ### Assessments
 
 | Method | Path | Permission |
@@ -208,7 +211,7 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 | POST | `/invitations:batch` | `assessments.invite` |
 | PATCH | `/assignments/{id}` | `assessments.invite` |
 
-`POST /assessments` creates a draft template with title, duration, optional pass threshold, and `randomizeOrder`. An unset threshold stores scores later without a pass flag. `POST /assessments/{id}/items` accepts only a published challenge version and a weight greater than 0. Cross-tenant ids return 404.
+`POST /assessments` creates a draft template with title, duration, optional pass threshold, and `randomizeOrder`. An unset threshold stores scores later without a pass flag. `POST /assessments/{id}/items` accepts only a published challenge version and a weight greater than 0. Cross-tenant ids return 404. `GET /assessments/{id}` and item assembly include `warnings` when a selected version lists a prerequisite that is not also on the template. Phase 1 records the warning and still accepts the item.
 
 `GET /assessments/{id}/completion` returns submitted, expired and cancelled attempt counts for that template. Submitted includes `submitted`, `evaluating` and `evaluated`. The same response includes in-progress count, average submitted duration, and a score distribution of official totals. It does not list candidates or produce a shortlist. A candidate session receives 403. Cross-tenant ids return 404.
 

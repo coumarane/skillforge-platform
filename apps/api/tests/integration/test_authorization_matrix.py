@@ -44,6 +44,11 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         "POST /api/v1/challenge-versions/{version_id}:archive": ("POST", f"/api/v1/challenge-versions/{some()}:archive", None),
         "POST /api/v1/challenges/{challenge_id}/versions": ("POST", f"/api/v1/challenges/{some()}/versions", None),
         "POST /api/v1/challenges/{challenge_id}:duplicate": ("POST", f"/api/v1/challenges/{some()}:duplicate", None),
+        "PUT /api/v1/challenge-versions/{version_id}/prerequisites": (
+            "PUT",
+            f"/api/v1/challenge-versions/{some()}/prerequisites",
+            {"prerequisiteVersionIds": []},
+        ),
         "POST /api/v1/challenge-versions/{version_id}/assets": ("POST", f"/api/v1/challenge-versions/{some()}/assets", None),
         "GET /api/v1/assets/{asset_id}": ("GET", f"/api/v1/assets/{some()}", None),
         "GET /api/v1/challenge-categories": ("GET", "/api/v1/challenge-categories", None),
