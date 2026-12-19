@@ -137,6 +137,17 @@ class CreateInvitationRequest(ApiModel):
     accommodation_seconds: int = Field(default=0, ge=0, le=86400)
 
 
+class BatchInvitationRow(ApiModel):
+    email: str = Field(min_length=1, max_length=320)
+    display_name: str | None = Field(default=None, max_length=200)
+    accommodation_seconds: int = Field(default=0, ge=0, le=86400)
+
+
+class BatchInvitationRequest(ApiModel):
+    event_id: UUID
+    rows: list[BatchInvitationRow] = Field(min_length=1, max_length=100)
+
+
 class StartAttemptRequest(ApiModel):
     assignment_id: UUID
 

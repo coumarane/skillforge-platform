@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -12,6 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from skillforge.challenges.types import get as challenge_type
@@ -25,6 +27,7 @@ from skillforge.errors import (
     NotFound,
     OrganizationRequired,
     PermissionDenied,
+    SkillForgeError,
     Unauthenticated,
     ValidationFailed,
 )
@@ -1008,6 +1011,59 @@ def invite_candidate(
     if get_settings().env == "local":
         result["token"] = raw_token
     return result
+
+
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def invite_candidates_batch(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    event_id: UUID,
+    rows: list[dict[str, Any]],
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.invite")
+    event = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
+    if event is None:
+        raise NotFound("event not found")
+    if event["status"] != "open":
+        raise Conflict("the event is not open")
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        email = str(row.get("email") or "").strip().lower()
+        display_name = str(row.get("display_name") or email)
+        accommodation_seconds = int(row.get("accommodation_seconds") or 0)
+        nested = session.begin_nested()
+        try:
+            if not _EMAIL.match(email):
+                raise ValidationFailed("email is invalid")
+            invited = invite_candidate(
+                session,
+                principal,
+                event_id=event_id,
+                email=email,
+                display_name=display_name,
+                accommodation_seconds=accommodation_seconds,
+                correlation_id=correlation_id,
+            )
+            nested.commit()
+            session.commit()
+            apply_context(
+                session,
+                organization_id=str(principal["organization_id"]) if principal.get("organization_id") else None,
+                user_id=str(principal["user_id"]) if principal.get("user_id") else None,
+                candidate_id=str(principal["candidate_id"]) if principal.get("candidate_id") else None,
+                platform_admin=bool(principal.get("platform_admin")),
+            )
+            item = {"email": email, "status": "invited", **invited}
+            results.append(item)
+        except (SkillForgeError, IntegrityError) as exc:
+            nested.rollback()
+            detail = exc.detail if isinstance(exc, SkillForgeError) else "invitation could not be created"
+            results.append({"email": email, "status": "failed", "detail": detail})
+    return {"results": results}
 
 
 def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict[str, str]:

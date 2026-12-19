@@ -67,6 +67,7 @@ EXPECTED_ROUTES = {
     "POST /api/v1/events/{event_id}:cancel": "assessments.schedule",
     "POST /api/v1/events/{event_id}:reschedule": "assessments.schedule",
     "POST /api/v1/invitations": "assessments.invite",
+    "POST /api/v1/invitations:batch": "assessments.invite",
     "PATCH /api/v1/assignments/{assignment_id}": "assessments.invite",
     "POST /api/v1/attempts": "attempts.take",
     "GET /api/v1/attempts/{attempt_id}": "attempts.take | assessments.monitor | assessments.score",
