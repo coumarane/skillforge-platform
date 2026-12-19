@@ -395,13 +395,21 @@ def create_challenge(
     title: str,
     instructions: str,
     difficulty: str,
+    estimated_duration_seconds: int,
     options: list[dict[str, str]],
     correct_option_ids: list[str],
     scoring: str,
     rubric_max: Decimal,
+    skills: list[str],
+    tags: list[str],
     correlation_id: str,
 ) -> dict[str, Any]:
+    from skillforge.challenges.markup import reject_html
+
     require(principal, "challenges.write")
+    reject_html(instructions, field="/instructionsMarkdown")
+    for index, option in enumerate(options):
+        reject_html(option.get("markdown") or "", field=f"/options/{index}/markdown")
     spec = challenge_type(type_key)
     if spec.needs_workspace and not get_settings().execution_enabled:
         raise ValidationFailed("this challenge type requires execution, which is disabled")
@@ -435,7 +443,7 @@ def create_challenge(
               difficulty, estimated_duration_seconds, max_score, instructions_markdown, configuration
             ) VALUES (
               :id, :challenge_id, :organization_id, 1, 'draft', :type_key, :title,
-              :difficulty, 600, :max_score, :instructions, CAST(:configuration AS jsonb)
+              :difficulty, :duration, :max_score, :instructions, CAST(:configuration AS jsonb)
             )
             """
         ),
@@ -446,11 +454,13 @@ def create_challenge(
             "type_key": type_key,
             "title": title,
             "difficulty": difficulty,
+            "duration": estimated_duration_seconds,
             "max_score": maximum,
             "instructions": instructions,
             "configuration": json.dumps(public_config),
         },
     )
+    _attach_skills_and_tags(session, organization_id, version_id, skills, tags)
     session.execute(
         text(
             """
@@ -483,6 +493,74 @@ def create_challenge(
         correlation_id=correlation_id,
     )
     return {"challengeId": str(challenge_id), "versionId": str(version_id), "state": "draft"}
+
+
+def _skill_key(name: str) -> str:
+    key = "".join(character.lower() if character.isalnum() else "-" for character in name.strip()).strip("-")
+    if not key:
+        raise ValidationFailed("skill is invalid")
+    return key[:64]
+
+
+def _attach_skills_and_tags(
+    session: Session,
+    organization_id: UUID,
+    version_id: UUID,
+    skills: list[str],
+    tags: list[str],
+) -> None:
+    for name in dict.fromkeys(item.strip() for item in skills if item.strip()):
+        skill_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO skills (id, organization_id, key, name)
+                VALUES (:id, :organization_id, :key, :name)
+                ON CONFLICT (organization_id, key) DO NOTHING
+                """
+            ),
+            {"id": skill_id, "organization_id": organization_id, "key": _skill_key(name), "name": name[:200]},
+        )
+        stored = session.execute(
+            text("SELECT id FROM skills WHERE organization_id = :organization_id AND key = :key"),
+            {"organization_id": organization_id, "key": _skill_key(name)},
+        ).scalar_one()
+        session.execute(
+            text(
+                """
+                INSERT INTO challenge_version_skills (challenge_version_id, skill_id, organization_id)
+                VALUES (:version_id, :skill_id, :organization_id)
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {"version_id": version_id, "skill_id": stored, "organization_id": organization_id},
+        )
+    for name in dict.fromkeys(item.strip() for item in tags if item.strip()):
+        tag_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO tags (id, organization_id, name)
+                VALUES (:id, :organization_id, :name)
+                ON CONFLICT (organization_id, name) DO NOTHING
+                """
+            ),
+            {"id": tag_id, "organization_id": organization_id, "name": name[:80]},
+        )
+        stored = session.execute(
+            text("SELECT id FROM tags WHERE organization_id = :organization_id AND name = :name"),
+            {"organization_id": organization_id, "name": name[:80]},
+        ).scalar_one()
+        session.execute(
+            text(
+                """
+                INSERT INTO challenge_version_tags (challenge_version_id, tag_id, organization_id)
+                VALUES (:version_id, :tag_id, :organization_id)
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {"version_id": version_id, "tag_id": stored, "organization_id": organization_id},
+        )
 
 
 def publish_version(session: Session, principal: dict[str, Any], version_id: UUID, correlation_id: str) -> dict[str, Any]:

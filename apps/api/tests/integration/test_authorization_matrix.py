@@ -35,6 +35,7 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
                 "correctOptionIds": ["a"],
             },
         ),
+        "GET /api/v1/challenge-versions/{version_id}": ("GET", f"/api/v1/challenge-versions/{some()}", None),
         "POST /api/v1/challenge-versions/{version_id}:publish": ("POST", f"/api/v1/challenge-versions/{some()}:publish", None),
         "POST /api/v1/events": (
             "POST",

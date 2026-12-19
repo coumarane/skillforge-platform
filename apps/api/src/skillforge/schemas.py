@@ -45,10 +45,13 @@ class CreateChallengeRequest(ApiModel):
     title: str = Field(min_length=1, max_length=200)
     instructions_markdown: str = Field(default="", max_length=20000)
     difficulty: Literal["beginner", "intermediate", "advanced", "expert"] = "intermediate"
+    estimated_duration_seconds: int = Field(default=600, ge=60, le=86400)
     options: list[ChallengeOption] = Field(default_factory=list, max_length=50)
     correct_option_ids: list[str] = Field(default_factory=list, max_length=50)
     scoring: str = Field(default="all_or_nothing", max_length=64)
     rubric_max: Decimal = Field(default=Decimal("1"), gt=0, le=Decimal("1000"))
+    skills: list[str] = Field(default_factory=list, max_length=20)
+    tags: list[str] = Field(default_factory=list, max_length=20)
 
 
 class CreateEventRequest(ApiModel):
