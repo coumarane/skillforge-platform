@@ -197,7 +197,7 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 
 `GET /challenge-versions/{id}:preview` requires `challenges.write`. It returns the candidate projection: title, instructions, public configuration and public assets. It omits answer keys and confidential assets. Preview creates no attempt and writes no report. Cross-tenant ids return 404.
 
-`PUT /challenge-versions/{id}/prerequisites` replaces the prerequisite published version ids on a draft or in-review version. `GET /challenge-versions/{id}` returns those ids to callers with `challenges.read`. A published version rejects the replacement with 409. Cross-tenant ids return 404.
+`PUT /challenge-versions/{id}/prerequisites` replaces the prerequisite published version ids on a draft or in-review version. `GET /challenge-versions/{id}` returns those ids to callers with `challenges.read`. A published version rejects the replacement with 409. Cross-tenant ids return 404. The challenge editor saves that set on a draft or in-review version and shows it read-only after publish.
 
 ### Assessments
 

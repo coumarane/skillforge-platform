@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { ErrorState, Skeleton } from "@/components/ui/state";
 import { Callout, StatusBadge } from "@/components/ui/status";
 import { notify } from "@/components/ui/toast";
@@ -36,6 +36,7 @@ type VersionView = {
   instructionsMarkdown: string;
   publicConfig: { options?: { id: string; markdown: string }[] };
   configuration?: { correctOptionIds?: string[]; correctBoolean?: boolean; scoring?: string };
+  prerequisites?: string[];
   version: number;
 };
 
@@ -46,6 +47,9 @@ type PreviewView = {
   instructionsMarkdown: string;
   publicConfig: { options?: { id: string; markdown: string }[] };
 };
+
+type ChallengeRow = { id: string };
+type PublishedOption = { id: string; title: string };
 
 const schema = z.object({
   title: z.string().trim().min(1, challengeMessages.required).max(200),
@@ -115,6 +119,24 @@ export function ChallengeEditorScreen() {
     queryFn: () => api<PreviewView>(`/api/v1/challenge-versions/${latest?.id}:preview`),
     enabled: Boolean(latest?.id) && canWrite,
   });
+  const libraryQuery = useQuery({
+    queryKey: ["org", organization.slug, "challenges"],
+    queryFn: () => api<{ data: ChallengeRow[] }>("/api/v1/challenges"),
+    enabled: canWrite,
+  });
+  const publishedQuery = useQuery({
+    queryKey: ["org", organization.slug, "published-challenge-versions", libraryQuery.data?.data.map((row) => row.id).join(",") ?? ""],
+    enabled: canWrite && Boolean(libraryQuery.data),
+    queryFn: async () => {
+      const rows = libraryQuery.data?.data ?? [];
+      const details = await Promise.all(rows.map((row) => api<ChallengeDetail>(`/api/v1/challenges/${row.id}`)));
+      return details.flatMap((detail) => {
+        const published = detail.versions.find((item) => item.state === "published");
+        return published ? [{ id: published.id, title: published.title }] : [];
+      });
+    },
+  });
+  const [selectedPrerequisites, setSelectedPrerequisites] = useState<string[]>([]);
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -133,6 +155,7 @@ export function ChallengeEditorScreen() {
       optionC: options[2]?.markdown ?? "",
       correct: version.configuration?.correctOptionIds?.[0] ?? (version.configuration?.correctBoolean === false ? "false" : "a"),
     });
+    setSelectedPrerequisites(version.prerequisites ?? []);
   }, [form, versionQuery.data]);
 
   const save = useMutation({
@@ -204,6 +227,21 @@ export function ChallengeEditorScreen() {
     },
     onError: (error) => notify.error(error),
   });
+  const savePrerequisites = useMutation({
+    mutationFn: () => {
+      const version = versionQuery.data;
+      if (!version) throw new Error("missing version");
+      return api(`/api/v1/challenge-versions/${version.id}/prerequisites`, {
+        method: "PUT",
+        body: JSON.stringify({ prerequisiteVersionIds: selectedPrerequisites }),
+      });
+    },
+    onSuccess: async () => {
+      notify.success(challengeMessages.prerequisitesSaved);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+    },
+    onError: (error) => notify.error(error),
+  });
 
   if (challengeQuery.isPending || (latest && versionQuery.isPending)) {
     return (
@@ -236,6 +274,8 @@ export function ChallengeEditorScreen() {
   const state = stateBadge(version.state);
   const preview = previewQuery.data;
   const previewSafe = preview && !JSON.stringify(preview).includes("correctOptionIds") ? preview : null;
+  const publishedOptions = (publishedQuery.data ?? []).filter((item) => item.id !== version.id);
+  const recordedPrerequisites = version.prerequisites ?? [];
 
   return (
     <div className="grid gap-6">
@@ -353,6 +393,66 @@ export function ChallengeEditorScreen() {
             />
           ) : null}
         </div>
+      ) : null}
+      {canWrite && editable ? (
+        <Card>
+          <CardHeader title={challengeMessages.prerequisites} description={challengeMessages.prerequisitesHint} />
+          <CardBody>
+            <form
+              className="grid max-w-2xl gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                savePrerequisites.mutate();
+              }}
+            >
+              <fieldset className="grid gap-2">
+                <legend className="text-sm font-medium text-foreground">{challengeMessages.prerequisites}</legend>
+                {publishedOptions.length === 0 ? (
+                  <p className="text-sm text-muted">{challengeMessages.prerequisitesEmpty}</p>
+                ) : (
+                  publishedOptions.map((option) => {
+                    const checked = selectedPrerequisites.includes(option.id);
+                    return (
+                      <label key={option.id} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedPrerequisites((current) =>
+                              checked ? current.filter((id) => id !== option.id) : [...current, option.id],
+                            )
+                          }
+                        />
+                        {option.title}
+                      </label>
+                    );
+                  })
+                )}
+              </fieldset>
+              <div>
+                <Button type="submit" pending={savePrerequisites.isPending}>
+                  {challengeMessages.savePrerequisites}
+                </Button>
+              </div>
+            </form>
+          </CardBody>
+        </Card>
+      ) : canWrite ? (
+        <Card>
+          <CardHeader title={challengeMessages.prerequisites} description={challengeMessages.prerequisitesHint} />
+          <CardBody>
+            {recordedPrerequisites.length === 0 ? (
+              <p className="text-sm text-muted">{challengeMessages.prerequisitesNone}</p>
+            ) : (
+              <ul className="grid gap-2">
+                {recordedPrerequisites.map((id) => (
+                  <li key={id} className="text-sm">
+                    {publishedOptions.find((option) => option.id === id)?.title ?? id}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
       ) : null}
       {canWrite && version.configuration ? (
         <Callout title={challengeMessages.authorKey}>
