@@ -16,4 +16,4 @@ Active bugs and findings belong on GitHub Issues. This list records gaps already
 
 Do not turn a row into an in-progress task by editing this file. Open or claim a GitHub Issue.
 
-Remediation verification and remaining tool/runtime compatibility limitations are recorded in `docs/reviews/001-remediation-report.md`. The default MinIO release could not be pulled during remediation; an existing local digest was used explicitly for the isolation smoke test.
+Remediation verification and remaining tool/runtime compatibility limitations are recorded in `docs/reviews/001-remediation-report.md`. Local compose and isolated stacks now default to a pullable MinIO digest. Integration tests use a Chainguard MinIO digest.
