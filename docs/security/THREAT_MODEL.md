@@ -63,7 +63,7 @@ Severity is the design priority: **Critical** must be mitigated before the featu
 | T-16 | Evaluation regex denial of service | Denial of service | High | Linear-time engine, length caps, timeout. Strategy not shipped in Phase 1. | 2 |
 | T-17 | Supply-chain compromise of a dependency or base image | Tampering | High | Lockfiles, digest pins, scanning, SBOM, pinned Actions | 1 |
 | T-18 | Log or trace leakage of answers or tokens | Information disclosure | High | Redaction filter, tests that a known token does not appear in log capture | 1 |
-| T-19 | Audit log alteration | Repudiation | High | Insert-only grants, hash chain, verifier test | 1 |
+| T-19 | Audit log alteration | Repudiation | High | Application role has `SELECT` only on `audit_events`. Appends lock `audit_chain_heads` and write through `skillforge_append_audit`. Hash version 2 covers every stored field. Triggers refuse `UPDATE` and `DELETE`. `POST /audit-events:verify` and `skillforge audit verify` recompute the chain. | 1 |
 | T-20 | Platform admin browses candidate content | Information disclosure | High | Break-glass with reason, audited, time bounded | 1 |
 | T-21 | Clock tampering to extend an attempt | Tampering | High | Server deadline, client clock ignored | 1 |
 | T-22 | Stale published challenge mutated | Tampering | High | Trigger plus digest, test update fails | 1 |

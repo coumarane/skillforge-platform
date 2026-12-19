@@ -63,6 +63,7 @@ EXPECTED_ROUTES = {
     "POST /api/v1/attempts/{attempt_id}:observe": "workspaces.observe",
     "POST /api/v1/attempts/{attempt_id}/workspace": "attempts.take",
     "GET /api/v1/audit-events": "org.audit.read",
+    "POST /api/v1/audit-events:verify": "org.audit.read",
     "GET /api/v1/members": "signed_in",
     "GET /api/v1/members/{membership_id}": "org.members.manage",
     "PUT /api/v1/members/{membership_id}/roles": "org.members.manage",
