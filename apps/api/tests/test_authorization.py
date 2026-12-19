@@ -53,6 +53,7 @@ EXPECTED_ROUTES = {
     "POST /api/v1/challenge-versions/{version_id}:submit-review": "challenges.write",
     "POST /api/v1/challenge-versions/{version_id}:archive": "challenges.publish",
     "POST /api/v1/challenges/{challenge_id}/versions": "challenges.write",
+    "POST /api/v1/challenges/{challenge_id}:duplicate": "challenges.write",
     "POST /api/v1/challenge-versions/{version_id}/assets": "challenges.write",
     "GET /api/v1/assets/{asset_id}": "challenges.read | attempts.take",
     "GET /api/v1/challenge-categories": "challenges.read",

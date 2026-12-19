@@ -197,6 +197,8 @@ A `BEFORE UPDATE` trigger rejects changes to content columns when `OLD.state` is
 
 `challenge_prerequisites(challenge_version_id, prerequisite_version_id, organization_id)`.
 
+Duplicate copies the latest published or archived version into a new challenge draft, including confidential assets. The source version stays published.
+
 `challenge_assets`:
 
 | Column | Notes |
