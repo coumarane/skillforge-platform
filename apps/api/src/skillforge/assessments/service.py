@@ -1,0 +1,236 @@
+"""Assessment templates. Only published challenge versions attach."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from skillforge.errors import Conflict, NotFound, ValidationFailed
+from skillforge.ids import uuid7
+from skillforge.services import audit, require
+
+
+def _one(session: Session, sql: str, params: dict[str, Any]) -> dict[str, Any] | None:
+    row = session.execute(text(sql), params).mappings().first()
+    return dict(row) if row is not None else None
+
+
+def describe_item(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "challengeVersionId": str(row["challenge_version_id"]),
+        "position": row["position"],
+        "weight": str(row["weight"]),
+        "mandatory": row["mandatory"],
+    }
+
+
+def describe_assessment(row: dict[str, Any], items: list[dict[str, Any]]) -> dict[str, Any]:
+    threshold = row["passing_threshold_percent"]
+    return {
+        "id": str(row["id"]),
+        "title": row["title"],
+        "status": row["status"],
+        "durationSeconds": row["duration_seconds"],
+        "passingThresholdPercent": str(threshold) if threshold is not None else None,
+        "randomizeOrder": row["randomize_order"],
+        "toolsPolicy": row["tools_policy"],
+        "documentationPolicy": row["documentation_policy"],
+        "version": row["version"],
+        "items": [describe_item(item) for item in items],
+    }
+
+
+def _items(session: Session, assessment_id: UUID) -> list[dict[str, Any]]:
+    rows = session.execute(
+        text("SELECT * FROM assessment_items WHERE assessment_id = :id ORDER BY position, id"),
+        {"id": assessment_id},
+    ).mappings()
+    return [dict(row) for row in rows]
+
+
+def list_assessments(session: Session, principal: dict[str, Any]) -> dict[str, Any]:
+    require(principal, "assessments.read")
+    rows = session.execute(text("SELECT * FROM assessments ORDER BY created_at DESC, id DESC")).mappings()
+    return {"data": [describe_assessment(dict(row), _items(session, row["id"])) for row in rows]}
+
+
+def get_assessment(session: Session, principal: dict[str, Any], assessment_id: UUID) -> dict[str, Any]:
+    require(principal, "assessments.read")
+    row = _one(session, "SELECT * FROM assessments WHERE id = :id", {"id": assessment_id})
+    if row is None:
+        raise NotFound("not found")
+    return describe_assessment(row, _items(session, assessment_id))
+
+
+def create_assessment(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    title: str,
+    duration_seconds: int,
+    passing_threshold_percent: Decimal | None,
+    randomize_order: bool,
+    tools_policy: str,
+    documentation_policy: str,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.write")
+    assessment_id = uuid7()
+    session.execute(
+        text(
+            """
+            INSERT INTO assessments (
+              id, organization_id, title, status, duration_seconds, passing_threshold_percent,
+              randomize_order, tools_policy, documentation_policy
+            ) VALUES (
+              :id, :organization_id, :title, 'draft', :duration_seconds, :passing_threshold_percent,
+              :randomize_order, :tools_policy, :documentation_policy
+            )
+            """
+        ),
+        {
+            "id": assessment_id,
+            "organization_id": principal["organization_id"],
+            "title": title,
+            "duration_seconds": duration_seconds,
+            "passing_threshold_percent": passing_threshold_percent,
+            "randomize_order": randomize_order,
+            "tools_policy": tools_policy,
+            "documentation_policy": documentation_policy,
+        },
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.create",
+        resource_type="assessment",
+        resource_id=str(assessment_id),
+        correlation_id=correlation_id,
+    )
+    return get_assessment(session, principal, assessment_id)
+
+
+def patch_assessment(
+    session: Session,
+    principal: dict[str, Any],
+    assessment_id: UUID,
+    *,
+    version: int,
+    title: str | None,
+    duration_seconds: int | None,
+    passing_threshold_percent: Decimal | None,
+    threshold_set: bool,
+    randomize_order: bool | None,
+    tools_policy: str | None,
+    documentation_policy: str | None,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.write")
+    row = _one(session, "SELECT * FROM assessments WHERE id = :id", {"id": assessment_id})
+    if row is None:
+        raise NotFound("not found")
+    if row["status"] != "draft":
+        raise Conflict("only a draft template can be changed")
+    if row["version"] != version:
+        raise Conflict("version conflict")
+    session.execute(
+        text(
+            """
+            UPDATE assessments SET
+              title = COALESCE(:title, title),
+              duration_seconds = COALESCE(:duration_seconds, duration_seconds),
+              passing_threshold_percent = CASE WHEN :threshold_set THEN :passing_threshold_percent ELSE passing_threshold_percent END,
+              randomize_order = COALESCE(:randomize_order, randomize_order),
+              tools_policy = COALESCE(:tools_policy, tools_policy),
+              documentation_policy = COALESCE(:documentation_policy, documentation_policy),
+              version = version + 1,
+              updated_at = now()
+            WHERE id = :id
+            """
+        ),
+        {
+            "id": assessment_id,
+            "title": title,
+            "duration_seconds": duration_seconds,
+            "threshold_set": threshold_set,
+            "passing_threshold_percent": passing_threshold_percent,
+            "randomize_order": randomize_order,
+            "tools_policy": tools_policy,
+            "documentation_policy": documentation_policy,
+        },
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.update",
+        resource_type="assessment",
+        resource_id=str(assessment_id),
+        correlation_id=correlation_id,
+    )
+    return get_assessment(session, principal, assessment_id)
+
+
+def add_item(
+    session: Session,
+    principal: dict[str, Any],
+    assessment_id: UUID,
+    *,
+    challenge_version_id: UUID,
+    weight: Decimal,
+    mandatory: bool,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.write")
+    if weight <= 0:
+        raise ValidationFailed("weight must be greater than 0")
+    row = _one(session, "SELECT * FROM assessments WHERE id = :id", {"id": assessment_id})
+    if row is None:
+        raise NotFound("not found")
+    if row["status"] != "draft":
+        raise Conflict("only a draft template can accept items")
+    version = _one(session, "SELECT id, state FROM challenge_versions WHERE id = :id", {"id": challenge_version_id})
+    if version is None:
+        raise NotFound("not found")
+    if version["state"] != "published":
+        raise ValidationFailed("only a published challenge version can be added")
+    position = session.execute(
+        text("SELECT COALESCE(MAX(position), 0) + 1 FROM assessment_items WHERE assessment_id = :id"),
+        {"id": assessment_id},
+    ).scalar_one()
+    session.execute(
+        text(
+            """
+            INSERT INTO assessment_items (
+              id, assessment_id, challenge_version_id, organization_id, position, weight, mandatory
+            ) VALUES (
+              :id, :assessment_id, :challenge_version_id, :organization_id, :position, :weight, :mandatory
+            )
+            """
+        ),
+        {
+            "id": uuid7(),
+            "assessment_id": assessment_id,
+            "challenge_version_id": challenge_version_id,
+            "organization_id": principal["organization_id"],
+            "position": position,
+            "weight": weight,
+            "mandatory": mandatory,
+        },
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.item_added",
+        resource_type="assessment",
+        resource_id=str(assessment_id),
+        correlation_id=correlation_id,
+    )
+    return get_assessment(session, principal, assessment_id)

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 ACTIONS: dict[str, frozenset[str]] = {
+    "assessment.create": frozenset(),
+    "assessment.item_added": frozenset(),
     "assessment.schedule": frozenset(),
+    "assessment.update": frozenset(),
     "attempt.scored": frozenset(),
     "attempt.started": frozenset(),
     "attempt.submitted": frozenset(),
