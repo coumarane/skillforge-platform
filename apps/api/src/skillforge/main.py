@@ -27,6 +27,7 @@ from skillforge.organizations import (
     select_organization,
     set_legal_hold,
     staff_memberships,
+    suspend_organization,
     update_organization,
 )
 from skillforge.organizations.api import router as organizations_router
@@ -272,6 +273,16 @@ def choose_organization(body: ChooseOrganizationRequest, request: Request, actor
 @app.get("/api/v1/organizations/{organization_id}", response_model=OrganizationResponse)
 def get_organization_route(organization_id: UUID, actor: dict = signed_in(), session: Session = Depends(get_session)) -> dict:
     return get_organization(session, actor, organization_id)
+
+
+@app.post("/api/v1/organizations/{organization_id}:suspend", response_model=OrganizationResponse)
+def suspend_organization_route(
+    organization_id: UUID,
+    request: Request,
+    actor: dict = requires("platform.organizations.manage"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return suspend_organization(session, actor, organization_id, cid(request))
 
 
 @app.patch("/api/v1/organizations/{organization_id}", response_model=OrganizationResponse)

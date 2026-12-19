@@ -11,9 +11,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from skillforge.audit.actions import ACTIONS, FORBIDDEN_KEYS
+from skillforge.db import apply_context
 from skillforge.errors import NotFound, ValidationFailed
 from skillforge.ids import canonical_hash, uuid7
-from skillforge.services import require
+from skillforge.services import require, require_any
 
 GENESIS = "0" * 64
 HASH_VERSION = 2
@@ -162,8 +163,24 @@ def list_events(
     actor_user_id: UUID | None,
     occurred_from: datetime | None,
     occurred_to: datetime | None,
+    organization_id: UUID | None = None,
 ) -> dict[str, Any]:
-    require(principal, "org.audit.read")
+    require_any(principal, ("org.audit.read", "platform.audit.read"))
+    if "org.audit.read" not in principal["permissions"]:
+        if organization_id is None:
+            raise ValidationFailed("organizationId is required")
+        apply_context(
+            session,
+            organization_id=str(organization_id),
+            user_id=str(principal["user_id"]),
+            candidate_id=None,
+            platform_admin=True,
+        )
+        found = session.execute(text("SELECT 1 FROM organizations WHERE id = :id"), {"id": organization_id}).first()
+        if found is None:
+            raise NotFound("not found")
+    elif organization_id is not None and principal["organization_id"] != organization_id:
+        raise NotFound("not found")
     if limit < 1 or limit > 100:
         raise ValidationFailed("limit must be between 1 and 100")
     params: dict[str, Any] = {
