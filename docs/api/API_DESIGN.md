@@ -109,7 +109,7 @@ When `Idempotency-Key` is present, the server stores `(organization, principal, 
 | GET | `/organizations` | `platform.organizations.manage` |
 | GET | `/organizations/{id}` | member of that org, or platform manage |
 | PATCH | `/organizations/{id}` | `org.settings.manage`; also `org.retention.manage` when `retentionDays` is present |
-| POST | `/organizations/{id}:suspend` | `platform.organizations.manage` |
+| POST | `/organizations/{id}:suspend` | `platform.organizations.manage`. Sets `status` to `suspended`, revokes every session in that organization, and writes `organization.suspended`. Later staff sign-in and candidate redeem for that organization fail. |
 | GET | `/members` | `org.members.manage`; other staff get the reduced DTO (name and roles, no email) |
 | GET | `/members/{id}` | `org.members.manage` |
 | PUT | `/members/{id}/roles` | `org.members.manage` |
@@ -259,10 +259,10 @@ Submit scores through the strategy registry. Each evaluation row records strateg
 | GET | `/attempts/{id}/report` | `reports.read` and in scope |
 | POST | `/attempts/{id}/report:publish` | `reports.publish` |
 | GET | `/attempts/{id}/report.csv` | `reports.read` |
-| GET | `/audit-events` | `org.audit.read` |
+| GET | `/audit-events` | `org.audit.read` for the active organization, or `platform.audit.read` with `organizationId` |
 | POST | `/audit-events:verify` | `org.audit.read`; checks the organization's hash chain ([specs/003-audit-trail-integrity](../../specs/003-audit-trail-integrity/spec.md)) |
 
-`GET /audit-events` returns the active organization's events newest first, with cursor pagination and filters `action`, `resourceType`, `actorUserId`, `from` and `to`. `POST /audit-events:verify` returns `{ verified, checked, legacy, firstFailure }`. Version 1 rows report as `legacy` rather than failing.
+`GET /audit-events` returns the active organization's events newest first, with cursor pagination and filters `action`, `resourceType`, `actorUserId`, `from` and `to`. A platform administrator with `platform.audit.read` passes `organizationId` and can still read a suspended organization's trail. `POST /audit-events:verify` returns `{ verified, checked, legacy, firstFailure }`. Version 1 rows report as `legacy` rather than failing.
 
 Publish returns 409 with `urn:skillforge:problem:manual-score-missing` when a required manual criterion has no review.
 

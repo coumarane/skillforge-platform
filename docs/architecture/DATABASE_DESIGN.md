@@ -96,6 +96,8 @@ Invitation-only candidates may have a user row with `issuer = 'urn:skillforge:in
 
 `id`, `slug` unique, `name`, `status` in `active | suspended | archived`, `region`, `retention_days` default 180, `invitation_ttl_hours` nullable, `branding jsonb`, `quotas jsonb`, `settings jsonb`, `version`, timestamps.
 
+A suspended organization rejects new staff sessions, invitation redemption, and new attempts. `skillforge_organization_status(id)` returns only the status so a candidate session can learn that its organization is no longer active.
+
 ### 3.3 `organization_memberships`
 
 `id`, `organization_id`, `user_id`, `status` in `invited | active | suspended | removed`, timestamps.

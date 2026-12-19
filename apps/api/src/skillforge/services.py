@@ -288,6 +288,18 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
         text("SELECT 1 FROM platform_administrators WHERE user_id = :user_id"),
         {"user_id": row["user_id"]},
     ).first()
+    if row["organization_id"] is not None:
+        organization_status = session.execute(
+            text("SELECT skillforge_organization_status(:id)"),
+            {"id": row["organization_id"]},
+        ).scalar()
+        if organization_status != "active":
+            session.execute(
+                text("UPDATE sessions SET revoked_at = now() WHERE id = :id AND revoked_at IS NULL"),
+                {"id": row["id"]},
+            )
+            session.commit()
+            raise Unauthenticated("session is missing or expired")
     if row["candidate_id"] is None and row["organization_id"] is not None:
         membership = session.execute(
             text(
@@ -377,7 +389,8 @@ def require(principal: dict[str, Any], permission: str) -> None:
 def require_any(principal: dict[str, Any], permissions: tuple[str, ...]) -> None:
     """Passes when the principal holds at least one of `permissions`. Organization permissions need an active organization."""
     platform_only = all(permission.startswith("platform.") for permission in permissions)
-    if principal["organization_id"] is None and principal["candidate_id"] is None and not platform_only:
+    held_platform = any(permission.startswith("platform.") and permission in principal["permissions"] for permission in permissions)
+    if principal["organization_id"] is None and principal["candidate_id"] is None and not platform_only and not held_platform:
         raise OrganizationRequired("choose an organization first")
     if not set(permissions) & principal["permissions"]:
         raise PermissionDenied(f"missing permission {' or '.join(permissions)}")
@@ -1004,6 +1017,9 @@ def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict
         candidate_id=None,
         platform_admin=False,
     )
+    organization = _one(session, "SELECT status FROM organizations WHERE id = :id", {"id": found["organization_id"]})
+    if organization is None or organization["status"] != "active":
+        raise NotFound("invitation not found")
     assignment = _one(session, "SELECT * FROM assignments WHERE id = :id", {"id": found["assignment_id"]})
     if assignment is None:
         raise NotFound("invitation not found")
@@ -1063,6 +1079,12 @@ def start_attempt(
         raise NotFound("assignment not found")
     if principal["candidate_id"] and assignment["candidate_id"] != principal["candidate_id"]:
         raise NotFound("assignment not found")
+    organization_status = session.execute(
+        text("SELECT skillforge_organization_status(:id)"),
+        {"id": principal["organization_id"]},
+    ).scalar()
+    if organization_status != "active":
+        raise Conflict("the organization is not active")
     apply_context(
         session,
         organization_id=str(principal["organization_id"]),

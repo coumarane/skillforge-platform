@@ -33,6 +33,7 @@ ACTIONS: dict[str, frozenset[str]] = {
     "member.roles_changed": frozenset({"previous", "roles"}),
     "member.suspended": frozenset({"reason", "sessionsRevoked"}),
     "organization.settings_updated": frozenset({"fields"}),
+    "organization.suspended": frozenset({"sessionsRevoked"}),
     "position.create": frozenset(),
     "report.published": frozenset(),
     "team.created": frozenset({"name"}),

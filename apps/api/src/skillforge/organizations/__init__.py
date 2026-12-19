@@ -7,6 +7,7 @@ from skillforge.organizations.service import (
     select_organization,
     set_legal_hold,
     staff_memberships,
+    suspend_organization,
     update_organization,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "select_organization",
     "set_legal_hold",
     "staff_memberships",
+    "suspend_organization",
     "update_organization",
 ]

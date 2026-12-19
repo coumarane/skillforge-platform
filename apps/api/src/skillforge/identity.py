@@ -423,7 +423,7 @@ def revoke_sessions(
             SET revoked_at = now()
             WHERE organization_id = :organization_id
               AND revoked_at IS NULL
-              AND (:user_id IS NULL OR user_id = :user_id)
+              AND (CAST(:user_id AS uuid) IS NULL OR user_id = CAST(:user_id AS uuid))
             RETURNING id
             """
         ),
@@ -450,7 +450,13 @@ def start_staff_session(session: Session, user_id: UUID, *, method: str, correla
 
     memberships = staff_memberships(session, user_id)
     if not memberships:
-        raise PermissionDenied("user has no active organization")
+        platform = session.execute(
+            text("SELECT 1 FROM platform_administrators WHERE user_id = :user_id"),
+            {"user_id": user_id},
+        ).first()
+        if platform is None:
+            raise PermissionDenied("user has no active organization")
+        return issue_session(session, user_id=user_id, organization_id=None, candidate_id=None)
     if len(memberships) > 1:
         # No tenant yet, so nothing to audit in a tenant trail: the choice is audited as the login (organizations.py).
         return issue_session(session, user_id=user_id, organization_id=None, candidate_id=None)

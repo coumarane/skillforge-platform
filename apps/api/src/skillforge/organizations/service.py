@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from skillforge.db import apply_context
-from skillforge.errors import Conflict, NotFound, ValidationFailed
+from skillforge.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from skillforge.schemas import PatchOrganizationRequest
 
 
@@ -114,6 +114,61 @@ def get_organization(session: Session, principal: dict[str, Any], organization_i
     if row is None:
         raise NotFound("not found")
     return describe_organization(row)
+
+
+def suspend_organization(
+    session: Session,
+    principal: dict[str, Any],
+    organization_id: UUID,
+    correlation_id: str,
+) -> dict[str, Any]:
+    """Suspend an organization, revoke its sessions, and keep the audit trail."""
+    from skillforge.identity import revoke_sessions
+    from skillforge.services import audit, require
+
+    require(principal, "platform.organizations.manage")
+    if not principal.get("platform_admin"):
+        raise PermissionDenied("missing permission platform.organizations.manage")
+    apply_context(
+        session,
+        organization_id=str(organization_id),
+        user_id=str(principal["user_id"]),
+        candidate_id=None,
+        platform_admin=True,
+    )
+    row = _organization_row(session, organization_id)
+    if row is None:
+        raise NotFound("not found")
+    if row["status"] == "suspended":
+        raise Conflict("organization is already suspended")
+    if row["status"] != "active":
+        raise Conflict("only an active organization can be suspended")
+    session.execute(
+        text("UPDATE organizations SET status = 'suspended', updated_at = now(), version = version + 1 WHERE id = :id"),
+        {"id": organization_id},
+    )
+    revoked = revoke_sessions(
+        session,
+        user_id=None,
+        organization_id=organization_id,
+        reason="organization_suspended",
+        actor_user_id=principal["user_id"],
+        correlation_id=correlation_id,
+    )
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=principal["user_id"],
+        action="organization.suspended",
+        resource_type="organization",
+        resource_id=str(organization_id),
+        correlation_id=correlation_id,
+        metadata={"sessionsRevoked": revoked},
+    )
+    updated = _organization_row(session, organization_id)
+    if updated is None:
+        raise NotFound("not found")
+    return describe_organization(updated)
 
 
 def update_organization(

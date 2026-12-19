@@ -11,9 +11,11 @@ from uuid import uuid4
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from tests.helpers import join_organization, login
 
 from skillforge.authorization import declared_access
+from skillforge.db import get_migration_engine
 from skillforge.permissions import ROLE_PERMISSIONS
 
 FORBIDDEN = "urn:skillforge:problem:forbidden"
@@ -70,6 +72,11 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         "POST /api/v1/attempts/{attempt_id}:observe": ("POST", f"/api/v1/attempts/{some()}:observe", None),
         "POST /api/v1/attempts/{attempt_id}/workspace": ("POST", f"/api/v1/attempts/{some()}/workspace", {}),
         "GET /api/v1/audit-events": ("GET", "/api/v1/audit-events", None),
+        "POST /api/v1/organizations/{organization_id}:suspend": (
+            "POST",
+            f"/api/v1/organizations/{uuid4()}:suspend",
+            None,
+        ),
         "POST /api/v1/audit-events:verify": ("POST", "/api/v1/audit-events:verify", {}),
         "GET /api/v1/members/{membership_id}": ("GET", f"/api/v1/members/{some()}", None),
         "PUT /api/v1/members/{membership_id}/roles": ("PUT", f"/api/v1/members/{some()}/roles", {"roles": ["recruiter"]}),
@@ -201,9 +208,15 @@ def test_platform_administrator_gains_no_organization_permission(client: TestCli
     assert client.post("/api/v1/me/organization", json={"organizationId": globex}).status_code == 200
     held = set(client.get("/api/v1/me").json()["permissions"])
     assert held == ROLE_PERMISSIONS["interviewer"] | {"platform.organizations.manage", "platform.audit.read"}
-    for name in ("POST /api/v1/candidates/{candidate_id}:delete", "POST /api/v1/invitations", "GET /api/v1/audit-events", "POST /api/v1/challenges"):
+    for name in ("POST /api/v1/candidates/{candidate_id}:delete", "POST /api/v1/invitations", "POST /api/v1/challenges"):
         method, path, body = _probes()[name]
         assert client.request(method, path, json=body).status_code == 403, name
+    listed = client.get("/api/v1/audit-events")
+    assert listed.status_code == 422
+    with get_migration_engine().begin() as connection:
+        acme_id = connection.execute(text("SELECT id FROM organizations WHERE slug = 'acme'")).scalar_one()
+    acme = client.get("/api/v1/audit-events", params={"organizationId": str(acme_id)})
+    assert acme.status_code == 200, acme.text
 
 
 def test_a_session_without_an_active_organization_is_asked_to_choose(client: TestClient) -> None:
