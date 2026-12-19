@@ -56,6 +56,7 @@ const draftVersion = {
   tags: ["backend"],
   categoryId: "cat-1",
   categoryName: "Databases",
+  assets: [] as { id: string; kind: string; visibility: string; mediaType: string; byteSize: number }[],
   version: 1,
 };
 
@@ -102,6 +103,7 @@ function mockChallenge(state: "draft" | "published", extra?: (path: string, init
         title: "Primary key",
         instructionsMarkdown: "Choose one.",
         publicConfig: { options: [{ id: "a", markdown: "A column" }, { id: "b", markdown: "A table" }] },
+        assets: [{ id: "a-public", kind: "starter", visibility: "public", mediaType: "text/plain", byteSize: 12 }],
       });
     }
     return json({ detail: "not found" }, 404);
@@ -266,5 +268,35 @@ describe("ChallengeEditorScreen", () => {
       const posted = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenge-categories" && call[1]?.method === "POST");
       expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ name: "Security" });
     });
+  });
+
+  it("uploads a public asset and keeps confidential files out of the preview", async () => {
+    const fetchMock = mockChallenge("draft", (path, init) => {
+      if (path === "/api/v1/challenge-versions/v-1/assets" && init?.method === "POST") {
+        return json({ id: "a-public", kind: "starter", visibility: "public", mediaType: "text/plain", byteSize: 12 });
+      }
+      return null;
+    });
+    renderEditor();
+    const preview = await screen.findByRole("region", { name: "Candidate preview" });
+    expect(within(preview).getByText("starter · text/plain")).toBeTruthy();
+    expect(within(preview).queryByText("solution · confidential · text/plain")).toBeNull();
+    expect(within(preview).queryByText("correctOptionIds")).toBeNull();
+    const user = userEvent.setup();
+    const file = new File(["starter notes"], "notes.txt", { type: "text/plain" });
+    await user.upload(screen.getByLabelText("File"), file);
+    await user.click(screen.getByRole("button", { name: "Upload asset" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/challenge-versions/v-1/assets" && call[1]?.method === "POST")).toBe(
+        true,
+      );
+    });
+  });
+
+  it("hides asset upload after publish", async () => {
+    mockChallenge("published");
+    renderEditor();
+    expect(await screen.findByText("A published or archived version cannot receive new assets.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Upload asset" })).toBeNull();
   });
 });

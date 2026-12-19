@@ -383,6 +383,7 @@ def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -
         "skills": skills,
         "tags": tags,
         "prerequisites": list_prerequisites(session, version_id),
+        "assets": _version_assets(session, version_id, confidential=_confidential(principal)),
         "version": version["version"],
     }
     if _confidential(principal):
@@ -421,6 +422,26 @@ def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -
         body["configuration"] = confidential
         body["criteria"] = described
     return body
+
+
+def _version_assets(session: Session, version_id: UUID, *, confidential: bool) -> list[dict[str, Any]]:
+    from skillforge.challenges.assets import describe
+
+    statement = (
+        """
+        SELECT * FROM challenge_assets
+        WHERE challenge_version_id = :id
+        ORDER BY created_at, id
+        """
+        if confidential
+        else """
+        SELECT * FROM challenge_assets
+        WHERE challenge_version_id = :id AND visibility = 'public'
+        ORDER BY created_at, id
+        """
+    )
+    rows = session.execute(text(statement), {"id": version_id}).mappings()
+    return [describe(dict(row)) for row in rows]
 
 
 def list_prerequisites(session: Session, version_id: UUID) -> list[str]:

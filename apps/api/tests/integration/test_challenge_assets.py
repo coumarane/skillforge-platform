@@ -94,3 +94,25 @@ def test_a_second_organization_cannot_download_the_asset(client: TestClient) -> 
     assert client.post("/api/v1/me/organization", json={"organizationId": globex}).status_code == 200
     hidden = client.get(f"/api/v1/assets/{uploaded['id']}")
     assert hidden.status_code == 404
+
+
+def test_version_lists_confidential_assets_only_for_authors(client: TestClient) -> None:
+    login(client, "author@acme.test")
+    drafted = _draft(client)
+    version_id = drafted["versionId"]
+    public = _upload(client, version_id, "starter", b"public starter")
+    confidential = _upload(client, version_id, "solution", b"hidden solution")
+    author_view = client.get(f"/api/v1/challenge-versions/{version_id}").json()
+    author_ids = {item["id"] for item in author_view["assets"]}
+    assert public["id"] in author_ids
+    assert confidential["id"] in author_ids
+    assert all("objectKey" not in item and "bucket" not in item for item in author_view["assets"])
+    preview = client.get(f"/api/v1/challenge-versions/{version_id}:preview").json()
+    preview_ids = {item["id"] for item in preview["assets"]}
+    assert public["id"] in preview_ids
+    assert confidential["id"] not in preview_ids
+    login(client, "recruiter@acme.test")
+    recruiter_view = client.get(f"/api/v1/challenge-versions/{version_id}").json()
+    recruiter_ids = {item["id"] for item in recruiter_view["assets"]}
+    assert public["id"] in recruiter_ids
+    assert confidential["id"] not in recruiter_ids

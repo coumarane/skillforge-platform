@@ -172,6 +172,22 @@ export const challengeMessages = {
   categoryCreated: "Category created",
   metadata: "Metadata",
   metadataFrozen: "A published or archived version cannot change difficulty, duration, skills or tags.",
+  assets: "Assets",
+  assetsHint: "Public files appear in the candidate preview. Confidential files stay with authors.",
+  assetsEmpty: "No assets yet.",
+  assetsFrozen: "A published or archived version cannot receive new assets.",
+  assetKind: "Asset kind",
+  assetStarter: "Starter",
+  assetResource: "Resource",
+  assetSetup: "Setup",
+  assetTest: "Test",
+  assetPolicy: "Policy",
+  assetSolution: "Solution",
+  assetFile: "File",
+  assetFileHint: "Plain text, Markdown, JSON, PDF, ZIP, PNG or JPEG. At most 20 MiB.",
+  assetUpload: "Upload asset",
+  assetUploaded: "Asset uploaded",
+  assetFileRequired: "Choose a file to upload.",
 } as const;
 
 export const assessmentMessages = {
