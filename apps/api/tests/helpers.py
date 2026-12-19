@@ -4,6 +4,12 @@ from sqlalchemy import text
 from skillforge.db import get_migration_engine
 
 
+def drain_evaluations() -> int:
+    from skillforge.evaluation.dispatch import dispatch_evaluations
+
+    return dispatch_evaluations()
+
+
 def login(client: TestClient, email: str) -> TestClient:
     client.cookies.clear()
     client.headers.pop("x-csrf-token", None)

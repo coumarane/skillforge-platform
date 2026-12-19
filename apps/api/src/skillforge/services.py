@@ -1621,14 +1621,21 @@ def submit_attempt(
         text("UPDATE assignments SET status = 'submitted', updated_at = now() WHERE id = :id"),
         {"id": attempt["assignment_id"]},
     )
-    evaluate_attempt(session, attempt["organization_id"], attempt_id)
+    # outbox_messages is staff-visible. Candidate scope cannot insert the evaluation row.
+    apply_context(
+        session,
+        organization_id=str(attempt["organization_id"]),
+        user_id=None,
+        candidate_id=None,
+        platform_admin=False,
+    )
     outbox_id = uuid7()
     session.execute(
         text(
             """
-            INSERT INTO outbox_messages (id, organization_id, event_type, payload, published_at)
+            INSERT INTO outbox_messages (id, organization_id, event_type, payload)
             VALUES (
-              :id, :organization_id, 'evaluation.requested', CAST(:payload AS jsonb), now()
+              :id, :organization_id, 'evaluation.requested', CAST(:payload AS jsonb)
             )
             """
         ),
@@ -1647,9 +1654,9 @@ def submit_attempt(
         resource_id=str(attempt_id),
         correlation_id=correlation_id,
     )
-    refreshed = _one(session, "SELECT state, score_total FROM attempts WHERE id = :id", {"id": attempt_id})
+    refreshed = _one(session, "SELECT state FROM attempts WHERE id = :id", {"id": attempt_id})
     assert refreshed is not None
-    return {"attemptId": str(attempt_id), "state": refreshed["state"], "scoreTotal": refreshed["score_total"]}
+    return {"attemptId": str(attempt_id), "state": refreshed["state"]}
 
 
 def evaluate_attempt(session: Session, organization_id: UUID, attempt_id: UUID) -> None:

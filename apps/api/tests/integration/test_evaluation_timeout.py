@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from tests.helpers import login
+from tests.helpers import drain_evaluations, login
 
 from skillforge.challenges.types import register as register_type
 from skillforge.challenges.types import unregister as unregister_type
@@ -88,7 +88,8 @@ def test_strategy_timeout_is_recorded_and_attempt_leaves_evaluating(client: Test
         started = client.post("/api/v1/attempts", json={"assignmentId": invited.json()["assignmentId"]})
         submitted = client.post(f"/api/v1/attempts/{started.json()['attemptId']}:submit")
         assert submitted.status_code == 200, submitted.text
-        assert submitted.json()["state"] != "evaluating"
+        assert submitted.json()["state"] == "submitted"
+        drain_evaluations()
         with get_migration_engine().begin() as connection:
             row = (
                 connection.execute(
@@ -151,6 +152,7 @@ def test_retry_keeps_the_timed_out_row(client: TestClient) -> None:
         started = client.post("/api/v1/attempts", json={"assignmentId": invited.json()["assignmentId"]})
         attempt_id = started.json()["attemptId"]
         assert client.post(f"/api/v1/attempts/{attempt_id}:submit").status_code == 200
+        drain_evaluations()
         with get_migration_engine().begin() as connection:
             item = (
                 connection.execute(
