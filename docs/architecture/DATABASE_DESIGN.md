@@ -147,7 +147,7 @@ One row per sign-in started with `GET /auth/login`. The callback deletes the row
 | `email`, `display_name` | |
 | `job_position_id` | Nullable |
 | `status` | `invited \| active \| withdrawn \| archived \| deletion_pending \| deleted` |
-| `legal_hold` | `boolean not null default false` |
+| `legal_hold` | `boolean not null default false`. Set by `POST /candidates/{id}:hold` and cleared by `:release-hold`. Deletion skips a held candidate. |
 | `retention_delete_at` | Nullable until the event closes |
 | timestamps | |
 

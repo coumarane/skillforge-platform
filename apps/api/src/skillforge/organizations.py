@@ -1,5 +1,8 @@
-"""Staff memberships and the session's active organization (US-002)."""
+"""Staff memberships, the session's active organization, and organization settings."""
 
+from __future__ import annotations
+
+import json
 from typing import Any
 from uuid import UUID
 
@@ -7,7 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from skillforge.db import apply_context
-from skillforge.errors import NotFound
+from skillforge.errors import Conflict, NotFound, ValidationFailed
+from skillforge.schemas import PatchOrganizationRequest
 
 
 def staff_memberships(session: Session, user_id: UUID) -> list[dict[str, Any]]:
@@ -60,3 +64,165 @@ def select_organization(session: Session, principal: dict[str, Any], organizatio
             metadata={"via": "organization_selection"},
         )
     return describe_membership(chosen)
+
+
+def describe_organization(row: dict[str, Any]) -> dict[str, Any]:
+    branding = row["branding"] if isinstance(row["branding"], dict) else {}
+    quotas = row["quotas"] if isinstance(row["quotas"], dict) else {}
+    return {
+        "id": str(row["id"]),
+        "slug": row["slug"],
+        "name": row["name"],
+        "status": row["status"],
+        "region": row["region"],
+        "retentionDays": row["retention_days"],
+        "invitationTtlHours": row["invitation_ttl_hours"],
+        "branding": branding,
+        "quotas": quotas,
+        "version": row["version"],
+    }
+
+
+def _organization_row(session: Session, organization_id: UUID) -> dict[str, Any] | None:
+    row = (
+        session.execute(
+            text(
+                """
+            SELECT id, slug, name, status, region, retention_days, invitation_ttl_hours,
+                   branding, quotas, version
+            FROM organizations
+            WHERE id = :id
+            """
+            ),
+            {"id": organization_id},
+        )
+        .mappings()
+        .first()
+    )
+    return dict(row) if row is not None else None
+
+
+def get_organization(session: Session, principal: dict[str, Any], organization_id: UUID) -> dict[str, Any]:
+    """A staff member reads the active organization. A platform administrator may read any organization."""
+    if principal["candidate_id"] is not None:
+        raise NotFound("not found")
+    platform_manage = bool(principal.get("platform_admin")) and "platform.organizations.manage" in principal["permissions"]
+    if not platform_manage:
+        if principal["organization_id"] is None or principal["organization_id"] != organization_id:
+            raise NotFound("not found")
+    row = _organization_row(session, organization_id)
+    if row is None:
+        raise NotFound("not found")
+    return describe_organization(row)
+
+
+def update_organization(
+    session: Session,
+    principal: dict[str, Any],
+    organization_id: UUID,
+    body: PatchOrganizationRequest,
+    correlation_id: str,
+) -> dict[str, Any]:
+    from skillforge.services import audit, require
+
+    require(principal, "org.settings.manage")
+    changed = body.model_fields_set - {"version"}
+    if "retention_days" in changed:
+        require(principal, "org.retention.manage")
+        if body.retention_days is None:
+            raise ValidationFailed("retentionDays cannot be cleared")
+    if principal["organization_id"] != organization_id:
+        raise NotFound("not found")
+    current = _organization_row(session, organization_id)
+    if current is None:
+        raise NotFound("not found")
+    if current["version"] != body.version:
+        raise Conflict("organization version is stale")
+
+    region = current["region"] if "region" not in changed else body.region
+    retention_days = current["retention_days"] if "retention_days" not in changed else body.retention_days
+    invitation_ttl_hours = current["invitation_ttl_hours"] if "invitation_ttl_hours" not in changed else body.invitation_ttl_hours
+    quotas = current["quotas"] if "quotas" not in changed else (body.quotas.model_dump(mode="json", by_alias=True, exclude_none=True) if body.quotas else {})
+    branding = current["branding"] if "branding" not in changed else (body.branding.model_dump(mode="json", by_alias=True) if body.branding else {})
+    updated = (
+        session.execute(
+            text(
+                """
+            UPDATE organizations
+            SET region = :region,
+                retention_days = :retention_days,
+                invitation_ttl_hours = :invitation_ttl_hours,
+                quotas = CAST(:quotas AS jsonb),
+                branding = CAST(:branding AS jsonb),
+                version = version + 1,
+                updated_at = now()
+            WHERE id = :id AND version = :version
+            RETURNING id, slug, name, status, region, retention_days, invitation_ttl_hours,
+                      branding, quotas, version
+            """
+            ),
+            {
+                "id": organization_id,
+                "version": body.version,
+                "region": region,
+                "retention_days": retention_days,
+                "invitation_ttl_hours": invitation_ttl_hours,
+                "quotas": json.dumps(quotas),
+                "branding": json.dumps(branding),
+            },
+        )
+        .mappings()
+        .first()
+    )
+    if updated is None:
+        raise Conflict("organization version is stale")
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=principal["user_id"],
+        action="organization.settings_updated",
+        resource_type="organization",
+        resource_id=str(organization_id),
+        correlation_id=correlation_id,
+        metadata={"fields": sorted(changed)},
+    )
+    return describe_organization(dict(updated))
+
+
+def set_legal_hold(
+    session: Session,
+    principal: dict[str, Any],
+    candidate_id: UUID,
+    held: bool,
+    correlation_id: str,
+) -> dict[str, Any]:
+    from skillforge.services import audit, require
+
+    require(principal, "candidates.delete")
+    if principal["candidate_id"] is not None:
+        raise NotFound("not found")
+    candidate = (
+        session.execute(
+            text("SELECT id, organization_id, legal_hold FROM candidates WHERE id = :id"),
+            {"id": candidate_id},
+        )
+        .mappings()
+        .first()
+    )
+    if candidate is None:
+        raise NotFound("not found")
+    session.execute(
+        text("UPDATE candidates SET legal_hold = :held, updated_at = now() WHERE id = :id"),
+        {"held": held, "id": candidate_id},
+    )
+    audit(
+        session,
+        organization_id=candidate["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="candidate.legal_hold_set" if held else "candidate.legal_hold_released",
+        resource_type="candidate",
+        resource_id=str(candidate_id),
+        correlation_id=correlation_id,
+        metadata={"legalHold": held},
+    )
+    return {"candidateId": str(candidate_id), "legalHold": held}

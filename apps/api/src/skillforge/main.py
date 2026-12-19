@@ -18,9 +18,17 @@ from skillforge.errors import SkillForgeError
 from skillforge.idempotency import replay_or_store, request_hash
 from skillforge.identity import LoginFailed, begin_login, complete_login, describe_user, logout_url
 from skillforge.ids import hash_secret, uuid7
-from skillforge.organizations import describe_membership, select_organization, staff_memberships
+from skillforge.organizations import (
+    describe_membership,
+    get_organization,
+    select_organization,
+    set_legal_hold,
+    staff_memberships,
+    update_organization,
+)
 from skillforge.rate_limit import client_ip, hit
 from skillforge.schemas import (
+    CandidateHoldResponse,
     ChooseOrganizationRequest,
     CreateChallengeRequest,
     CreateEventRequest,
@@ -28,6 +36,8 @@ from skillforge.schemas import (
     DevLoginRequest,
     ManualReviewRequest,
     ObservationRequest,
+    OrganizationResponse,
+    PatchOrganizationRequest,
     RedeemInvitationRequest,
     SaveDraftRequest,
     StartAttemptRequest,
@@ -245,6 +255,32 @@ def me(actor: dict = signed_in(), session: Session = Depends(get_session)) -> di
 @app.post("/api/v1/me/organization")
 def choose_organization(body: ChooseOrganizationRequest, request: Request, actor: dict = signed_in(), session: Session = Depends(get_session)) -> dict:
     return {"activeOrganization": select_organization(session, actor, body.organization_id, cid(request))}
+
+
+@app.get("/api/v1/organizations/{organization_id}", response_model=OrganizationResponse)
+def get_organization_route(organization_id: UUID, actor: dict = signed_in(), session: Session = Depends(get_session)) -> dict:
+    return get_organization(session, actor, organization_id)
+
+
+@app.patch("/api/v1/organizations/{organization_id}", response_model=OrganizationResponse)
+def patch_organization_route(
+    organization_id: UUID,
+    body: PatchOrganizationRequest,
+    request: Request,
+    actor: dict = requires("org.settings.manage"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return update_organization(session, actor, organization_id, body, cid(request))
+
+
+@app.post("/api/v1/candidates/{candidate_id}:hold", response_model=CandidateHoldResponse)
+def hold_candidate(candidate_id: UUID, request: Request, actor: dict = requires("candidates.delete"), session: Session = Depends(get_session)) -> dict:
+    return set_legal_hold(session, actor, candidate_id, True, cid(request))
+
+
+@app.post("/api/v1/candidates/{candidate_id}:release-hold", response_model=CandidateHoldResponse)
+def release_candidate_hold(candidate_id: UUID, request: Request, actor: dict = requires("candidates.delete"), session: Session = Depends(get_session)) -> dict:
+    return set_legal_hold(session, actor, candidate_id, False, cid(request))
 
 
 @app.post("/api/v1/invitations:redeem", dependencies=[public("protected by the single-use invitation token")])
