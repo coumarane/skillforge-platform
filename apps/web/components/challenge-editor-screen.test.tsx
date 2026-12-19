@@ -104,6 +104,7 @@ describe("ChallengeEditorScreen", () => {
     expect(screen.getByText("Answer key")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New version" })).toBeNull();
   });
 
   it("submits a draft for review", async () => {
@@ -154,6 +155,24 @@ describe("ChallengeEditorScreen", () => {
     await waitFor(() => {
       expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/challenges/c-1:duplicate")).toBe(true);
       expect(push).toHaveBeenCalledWith("/orgs/acme/challenges/c-2");
+    });
+  });
+
+  it("drafts a new version of a published challenge", async () => {
+    const fetchMock = mockChallenge("published", (path, init) => {
+      if (path === "/api/v1/challenges/c-1/versions" && init?.method === "POST") {
+        return json({ challengeId: "c-1", versionId: "v-2", state: "draft" });
+      }
+      return null;
+    });
+    renderEditor();
+    const preview = await screen.findByRole("region", { name: "Candidate preview" });
+    expect(within(preview).queryByText("correctOptionIds")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New version" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "New version" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/challenges/c-1/versions")).toBe(true);
     });
   });
 });
