@@ -195,3 +195,7 @@ class CreatePositionRequest(ApiModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=4000)
     status: str = Field(default="open", max_length=32)
+
+
+class AuditVerifyRequest(ApiModel):
+    from_seq: int | None = Field(default=None, ge=1)

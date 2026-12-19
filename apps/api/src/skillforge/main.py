@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from skillforge.audit.api import router as audit_router
 from skillforge.authorization import SESSION_COOKIE, public, requires, signed_in
 from skillforge.candidates.api import router as candidates_router
 from skillforge.config import get_settings
@@ -113,6 +114,7 @@ def create_app() -> FastAPI:
 app = create_app()
 app.include_router(organizations_router)
 app.include_router(candidates_router)
+app.include_router(audit_router)
 
 
 @app.middleware("http")
@@ -479,33 +481,3 @@ def post_workspace(
         payload,
         lambda: request_workspace(session, actor, attempt_id, body.spec),
     )
-
-
-@app.get("/api/v1/audit-events")
-def get_audit(actor: dict = requires("org.audit.read"), session: Session = Depends(get_session)) -> dict:
-    rows = (
-        session.execute(
-            text(
-                """
-            SELECT id, action, resource_type, resource_id, occurred_at
-            FROM audit_events
-            ORDER BY occurred_at DESC
-            LIMIT 100
-            """
-            )
-        )
-        .mappings()
-        .all()
-    )
-    return {
-        "data": [
-            {
-                "id": str(row["id"]),
-                "action": row["action"],
-                "resourceType": row["resource_type"],
-                "resourceId": row["resource_id"],
-                "occurredAt": row["occurred_at"].isoformat(),
-            }
-            for row in rows
-        ]
-    }

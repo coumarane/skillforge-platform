@@ -62,6 +62,7 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         "POST /api/v1/attempts/{attempt_id}:observe": ("POST", f"/api/v1/attempts/{some()}:observe", None),
         "POST /api/v1/attempts/{attempt_id}/workspace": ("POST", f"/api/v1/attempts/{some()}/workspace", {}),
         "GET /api/v1/audit-events": ("GET", "/api/v1/audit-events", None),
+        "POST /api/v1/audit-events:verify": ("POST", "/api/v1/audit-events:verify", {}),
         "GET /api/v1/members/{membership_id}": ("GET", f"/api/v1/members/{some()}", None),
         "PUT /api/v1/members/{membership_id}/roles": ("PUT", f"/api/v1/members/{some()}/roles", {"roles": ["recruiter"]}),
         "POST /api/v1/members/{membership_id}:suspend": ("POST", f"/api/v1/members/{some()}:suspend", {}),

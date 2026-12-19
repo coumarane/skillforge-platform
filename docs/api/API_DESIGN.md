@@ -243,6 +243,8 @@ Staff monitor view adds candidate display name, item state, and scores when eval
 | GET | `/audit-events` | `org.audit.read` |
 | POST | `/audit-events:verify` | `org.audit.read`; checks the organization's hash chain ([specs/003-audit-trail-integrity](../../specs/003-audit-trail-integrity/spec.md)) |
 
+`GET /audit-events` returns the active organization's events newest first, with cursor pagination and filters `action`, `resourceType`, `actorUserId`, `from` and `to`. `POST /audit-events:verify` returns `{ verified, checked, legacy, firstFailure }`. Version 1 rows report as `legacy` rather than failing.
+
 Publish returns 409 with `urn:skillforge:problem:manual-score-missing` when a required manual criterion has no review.
 
 ### Workspaces (Phase 2, specified now)

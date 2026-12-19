@@ -66,53 +66,17 @@ def audit(
     correlation_id: str,
     metadata: dict[str, Any] | None = None,
 ) -> None:
-    previous = session.execute(
-        text(
-            """
-            SELECT event_hash FROM audit_events
-            WHERE organization_id IS NOT DISTINCT FROM :organization_id
-            ORDER BY occurred_at DESC
-            LIMIT 1
-            """
-        ),
-        {"organization_id": organization_id},
-    ).scalar()
-    previous_hash = previous or ("0" * 64)
-    body = json.dumps(
-        {
-            "prev": previous_hash,
-            "action": action,
-            "resource_type": resource_type,
-            "resource_id": resource_id,
-            "metadata": metadata or {},
-        },
-        sort_keys=True,
-        default=str,
-    )
-    session.execute(
-        text(
-            """
-            INSERT INTO audit_events (
-              id, organization_id, actor_user_id, action, resource_type, resource_id,
-              correlation_id, metadata, prev_hash, event_hash
-            ) VALUES (
-              :id, :organization_id, :actor_user_id, :action, :resource_type, :resource_id,
-              :correlation_id, CAST(:metadata AS jsonb), :prev_hash, :event_hash
-            )
-            """
-        ),
-        {
-            "id": uuid7(),
-            "organization_id": organization_id,
-            "actor_user_id": actor_user_id,
-            "action": action,
-            "resource_type": resource_type,
-            "resource_id": resource_id,
-            "correlation_id": correlation_id,
-            "metadata": json.dumps(metadata or {}),
-            "prev_hash": previous_hash,
-            "event_hash": canonical_hash(body),
-        },
+    from skillforge.audit.service import audit as write_audit
+
+    write_audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        correlation_id=correlation_id,
+        metadata=metadata,
     )
 
 

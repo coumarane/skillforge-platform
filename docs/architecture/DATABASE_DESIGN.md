@@ -289,9 +289,13 @@ Publishing copies the scores into `reports.snapshot` so a later rescore does not
 | `correlation_id` | |
 | `occurred_at` | |
 | `metadata` | `jsonb`, no tokens, no answer keys |
+| `seq` | Gap-free sequence per organization chain, or the platform chain when `organization_id` is null |
+| `hash_version` | `1` for rows written before the full-field hash; `2` afterwards |
 | `prev_hash`, `event_hash` | SHA-256 chain per organization, platform chain for null org |
 
-The application role's grants on `audit_events` are `INSERT` and `SELECT` only.
+`audit_chain_heads(chain_key, seq, event_hash)` stores the locked head of each chain. `chain_key` is the organization id, or the all-zero UUID for the platform chain.
+
+The application role's grants on `audit_events` are `SELECT` only. Appends go through `skillforge_append_audit`. Triggers refuse `UPDATE` and `DELETE`.
 
 `erasure_events(id, organization_id, subject_id, erased_at)` records that a candidate was erased, without name or email. Restore procedure replays this list so a backup cannot quietly undo a deletion. See the disaster-recovery design. The application role may `INSERT` and `SELECT` it and may not update or delete it.
 
@@ -313,7 +317,8 @@ Additional indexes:
 | `attempts(organization_id, state, server_deadline_at)` | Expiry sweep |
 | `assignments(organization_id, status)` | Monitor board |
 | `challenge_versions(organization_id, state)` | Library |
-| `audit_events(organization_id, occurred_at desc)` | Auditor list |
+| `audit_events(organization_id, occurred_at desc)` | Auditor list by time |
+| `audit_events(organization_id, seq desc)` | Auditor list and chain verification |
 | `outbox_messages(published_at)` where `published_at is null` | Dispatcher |
 | `evaluations(state, lease_expires_at)` where `state = 'running'` | Lease recovery |
 
