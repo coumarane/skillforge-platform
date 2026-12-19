@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -94,6 +94,7 @@ function CandidatePreview({ preview }: { preview: PreviewView }) {
 export function ChallengeEditorScreen() {
   const params = useParams<{ challengeId: string }>();
   const challengeId = params.challengeId;
+  const router = useRouter();
   const { organization, permissions } = useStaffSession();
   const queryClient = useQueryClient();
   const canWrite = permissions.has("challenges.write");
@@ -167,6 +168,31 @@ export function ChallengeEditorScreen() {
     onSuccess: async () => {
       notify.success(challengeMessages.published);
       await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const submitReview = useMutation({
+    mutationFn: () => api(`/api/v1/challenge-versions/${latest?.id}:submit-review`, { method: "POST" }),
+    onSuccess: async () => {
+      notify.success(challengeMessages.submittedReview);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const archive = useMutation({
+    mutationFn: () => api(`/api/v1/challenge-versions/${latest?.id}:archive`, { method: "POST" }),
+    onSuccess: async () => {
+      notify.success(challengeMessages.archived);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const duplicate = useMutation({
+    mutationFn: () => api<{ challengeId: string }>(`/api/v1/challenges/${challengeId}:duplicate`, { method: "POST" }),
+    onSuccess: async (created) => {
+      notify.success(challengeMessages.duplicated);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+      router.push(organizationHref(organization.slug, `/challenges/${created.challengeId}`));
     },
     onError: (error) => notify.error(error),
   });
@@ -261,6 +287,11 @@ export function ChallengeEditorScreen() {
                 <Button type="submit" pending={save.isPending}>
                   {challengeMessages.saveDraft}
                 </Button>
+                {version.state === "draft" ? (
+                  <Button type="button" variant="secondary" pending={submitReview.isPending} onClick={() => submitReview.mutate()}>
+                    {challengeMessages.submitReview}
+                  </Button>
+                ) : null}
                 {canPublish ? (
                   <ConfirmDialog
                     trigger={<Button variant="secondary">{challengeMessages.publish}</Button>}
@@ -282,6 +313,29 @@ export function ChallengeEditorScreen() {
           confirmLabel={challengeMessages.publish}
           onConfirm={() => publish.mutateAsync()}
         />
+      ) : null}
+      {(canPublish && version.state === "published") || (canWrite && (version.state === "published" || version.state === "archived")) ? (
+        <div className="flex flex-wrap gap-3">
+          {canPublish && version.state === "published" ? (
+            <ConfirmDialog
+              trigger={<Button variant="secondary">{challengeMessages.archive}</Button>}
+              title={challengeMessages.archiveTitle}
+              description={challengeMessages.archiveBody}
+              confirmLabel={challengeMessages.archive}
+              tone="danger"
+              onConfirm={() => archive.mutateAsync()}
+            />
+          ) : null}
+          {canWrite && (version.state === "published" || version.state === "archived") ? (
+            <ConfirmDialog
+              trigger={<Button variant="secondary">{challengeMessages.duplicate}</Button>}
+              title={challengeMessages.duplicateTitle}
+              description={challengeMessages.duplicateBody}
+              confirmLabel={challengeMessages.duplicate}
+              onConfirm={() => duplicate.mutateAsync()}
+            />
+          ) : null}
+        </div>
       ) : null}
       {canWrite && version.configuration ? (
         <Callout title={challengeMessages.authorKey}>

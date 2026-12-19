@@ -22,7 +22,7 @@ export const NAVIGATION: readonly NavItem[] = [
   {
     id: "challenges",
     label: "Challenges",
-    description: "Draft, review and publish questions as immutable versions.",
+    description: "Draft, review, publish, archive and duplicate questions as immutable versions.",
     path: "/challenges",
     section: "workspace",
     anyOf: ["challenges.read"],
