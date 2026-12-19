@@ -43,6 +43,8 @@ Custom methods that are not CRUD use a colon suffix, for example `POST /challeng
 
 401 with `urn:skillforge:problem:unauthenticated` is used when the session cookie is missing, expired or revoked. 403 with `urn:skillforge:problem:organization-required` is used when a staff session belongs to two or more organizations and none is active yet; the client shows the organization picker. Sign-in makes the organization active by itself when the user has exactly one staff membership. 404 is used when the principal must not learn that an id exists outside their scope. 403 is used when the resource is in scope and the action is forbidden.
 
+Every route declares the permission it needs (see `docs/security/SECURITY_ARCHITECTURE.md` section 4). The declared permission is checked before the handler reads anything, so a session without it gets 403 `urn:skillforge:problem:forbidden` whatever the id. That answer depends only on the session, not on the resource, so it does not reveal whether an id exists. A session with the permission then gets 404 for an id outside its scope. A route may accept any one of several permissions: `GET /attempts/{id}` accepts `attempts.take`, `assessments.monitor` or `assessments.score`.
+
 ### Pagination, filter, sort
 
 List endpoints use cursor pagination.

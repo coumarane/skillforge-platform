@@ -126,6 +126,8 @@ Handlers check these permissions. Possession of a role is not itself the check.
 | `attempts.take` | | | | | yes | | |
 | `workspaces.observe` | | | | yes, Phase 4 | | | |
 
+Reading the table: "yes" grants the permission. "break-glass" grants nothing until the audited break-glass action exists (E2-06). A scoped cell such as "self" or "assigned" means the permission, if granted, is narrowed by the service to the principal's own data. Phase 1 does not grant the Candidate `challenges.read`, `assessments.read` or `candidates.read`: a candidate reads the assigned item and assessment through the attempt view under `attempts.take`, and granting the staff permission would open staff routes. `apps/api/src/skillforge/permissions.py` records each scoped decision and a unit test holds the code to this table.
+
 An Interviewer's solution access is limited to challenge versions included in events they can monitor. A Recruiter does not receive solution access. That split is deliberate: recruiting coordination should not require the answer key.
 
 ## 5. Organization management

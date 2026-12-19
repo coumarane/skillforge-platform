@@ -1,0 +1,173 @@
+"""Every permission-declared route, called by every role, under forced RLS.
+
+A role without the declared permission gets 403 with a problem body before the handler runs. A role
+with it gets past the declaration: the ids are random, so the handler answers 404 (or 200 for a create
+or a list), never 401 or 403.
+"""
+
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from tests.helpers import join_organization, login
+
+from skillforge.authorization import declared_access
+from skillforge.permissions import ROLE_PERMISSIONS
+
+FORBIDDEN = "urn:skillforge:problem:forbidden"
+
+
+def _probes() -> dict[str, tuple[str, str, dict | None]]:
+    """One request per permission-declared route: method, concrete path, JSON body."""
+    some = lambda: str(uuid4())  # noqa: E731
+    now = datetime.now(UTC)
+    return {
+        "POST /api/v1/challenges": (
+            "POST",
+            "/api/v1/challenges",
+            {
+                "slug": f"probe-{uuid4().hex[:12]}",
+                "type": "single_choice",
+                "title": "Probe",
+                "options": [{"id": "a", "markdown": "a"}, {"id": "b", "markdown": "b"}],
+                "correctOptionIds": ["a"],
+            },
+        ),
+        "POST /api/v1/challenge-versions/{version_id}:publish": ("POST", f"/api/v1/challenge-versions/{some()}:publish", None),
+        "POST /api/v1/events": (
+            "POST",
+            "/api/v1/events",
+            {"challengeVersionId": some(), "title": "Probe", "windowStart": now.isoformat(), "windowEnd": (now + timedelta(hours=1)).isoformat()},
+        ),
+        "POST /api/v1/invitations": ("POST", "/api/v1/invitations", {"eventId": some(), "email": "probe@example.test"}),
+        "POST /api/v1/attempts": ("POST", "/api/v1/attempts", {"assignmentId": some()}),
+        "GET /api/v1/attempts/{attempt_id}": ("GET", f"/api/v1/attempts/{some()}", None),
+        "PUT /api/v1/attempts/{attempt_id}/items/{item_id}/draft": (
+            "PUT",
+            f"/api/v1/attempts/{some()}/items/{some()}/draft",
+            {"draft": {"selected": ["a"]}, "draftVersion": 0},
+        ),
+        "POST /api/v1/attempts/{attempt_id}:submit": ("POST", f"/api/v1/attempts/{some()}:submit", None),
+        "POST /api/v1/manual-reviews": ("POST", "/api/v1/manual-reviews", {"attemptId": some(), "itemId": some(), "score": 1}),
+        "POST /api/v1/attempts/{attempt_id}/report:publish": ("POST", f"/api/v1/attempts/{some()}/report:publish", None),
+        "GET /api/v1/attempts/{attempt_id}/report": ("GET", f"/api/v1/attempts/{some()}/report", None),
+        "POST /api/v1/candidates/{candidate_id}:export": ("POST", f"/api/v1/candidates/{some()}:export", None),
+        "POST /api/v1/candidates/{candidate_id}:delete": ("POST", f"/api/v1/candidates/{some()}:delete", None),
+        "POST /api/v1/attempts/{attempt_id}:observation": ("POST", f"/api/v1/attempts/{some()}:observation", {"enabled": True}),
+        "POST /api/v1/attempts/{attempt_id}:observe": ("POST", f"/api/v1/attempts/{some()}:observe", None),
+        "POST /api/v1/attempts/{attempt_id}/workspace": ("POST", f"/api/v1/attempts/{some()}/workspace", {}),
+        "GET /api/v1/audit-events": ("GET", "/api/v1/audit-events", None),
+    }
+
+
+def _declared() -> dict[str, tuple[str, ...]]:
+    from skillforge.main import app
+
+    routes = {}
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            access = declared_access(route.dependant)[0]
+            if access.kind == "permission":
+                for method in route.methods:
+                    routes[f"{method} {route.path}"] = access.permissions
+    return routes
+
+
+def _candidate_session(client: TestClient) -> None:
+    login(client, "admin@acme.test")
+    created = client.post(
+        "/api/v1/challenges",
+        json={
+            "slug": "matrix",
+            "type": "single_choice",
+            "title": "Matrix",
+            "options": [{"id": "a", "markdown": "a"}, {"id": "b", "markdown": "b"}],
+            "correctOptionIds": ["a"],
+        },
+    )
+    version_id = created.json()["versionId"]
+    assert client.post(f"/api/v1/challenge-versions/{version_id}:publish").status_code == 200
+    now = datetime.now(UTC)
+    event = client.post(
+        "/api/v1/events",
+        json={
+            "challengeVersionId": version_id,
+            "title": "Matrix",
+            "windowStart": (now - timedelta(minutes=5)).isoformat(),
+            "windowEnd": (now + timedelta(hours=1)).isoformat(),
+        },
+    )
+    invited = client.post("/api/v1/invitations", json={"eventId": event.json()["eventId"], "email": "matrix@example.test"})
+    token = invited.json()["token"]
+    client.cookies.clear()
+    client.headers.pop("x-csrf-token", None)
+    redeemed = client.post("/api/v1/invitations:redeem", json={"token": token})
+    assert redeemed.status_code == 200, redeemed.text
+    client.headers["x-csrf-token"] = redeemed.cookies["sf_csrf"]
+
+
+def test_every_permission_route_has_a_probe() -> None:
+    assert set(_declared()) == set(_probes())
+
+
+ROLES = {
+    "organization_administrator": "admin@acme.test",
+    "challenge_author": "author@acme.test",
+    "recruiter": "recruiter@acme.test",
+    "interviewer": "interviewer@acme.test",
+    "auditor": "auditor@acme.test",
+    "candidate": None,
+}
+
+
+@pytest.mark.parametrize("role", list(ROLES))
+def test_each_role_reaches_exactly_the_routes_its_permissions_allow(client: TestClient, role: str) -> None:
+    if ROLES[role] is None:
+        _candidate_session(client)
+    else:
+        login(client, ROLES[role])
+    held = set(client.get("/api/v1/me").json()["permissions"])
+    # The seeded roles, the session and the code agree. admin@acme.test is also a platform administrator.
+    assert held - {"platform.organizations.manage", "platform.audit.read"} == ROLE_PERMISSIONS[role]
+
+    allowed, refused = [], []
+    for name, (method, path, body) in _probes().items():
+        response = client.request(method, path, json=body)
+        if held & set(_declared()[name]):
+            assert response.status_code not in (401, 403), f"{role} {name}: {response.status_code} {response.text}"
+            allowed.append(name)
+        else:
+            assert response.status_code == 403, f"{role} {name}: {response.status_code} {response.text}"
+            problem = response.json()
+            assert problem["type"] == FORBIDDEN and problem["status"] == 403 and "missing permission" in problem["detail"]
+            refused.append(name)
+    # Every role is refused something, and every role but none is allowed something.
+    assert refused, role
+    assert allowed, role
+
+
+def test_platform_administrator_gains_no_organization_permission(client: TestClient) -> None:
+    """admin@acme.test is a platform administrator and an Interviewer in Globex: in Globex it can do only what an Interviewer can."""
+    globex = join_organization("admin@acme.test", "globex", "interviewer")
+    login(client, "admin@acme.test")
+    assert client.post("/api/v1/me/organization", json={"organizationId": globex}).status_code == 200
+    held = set(client.get("/api/v1/me").json()["permissions"])
+    assert held == ROLE_PERMISSIONS["interviewer"] | {"platform.organizations.manage", "platform.audit.read"}
+    for name in ("POST /api/v1/candidates/{candidate_id}:delete", "POST /api/v1/invitations", "GET /api/v1/audit-events", "POST /api/v1/challenges"):
+        method, path, body = _probes()[name]
+        assert client.request(method, path, json=body).status_code == 403, name
+
+
+def test_a_session_without_an_active_organization_is_asked_to_choose(client: TestClient) -> None:
+    join_organization("recruiter@acme.test", "initech", "auditor")
+    login(client, "recruiter@acme.test")
+    response = client.get("/api/v1/audit-events")
+    assert response.status_code == 403
+    assert response.json()["type"] == "urn:skillforge:problem:organization-required"
+
+
+def test_no_session_is_401_on_a_permission_route(client: TestClient) -> None:
+    client.cookies.clear()
+    assert client.get("/api/v1/audit-events").status_code == 401

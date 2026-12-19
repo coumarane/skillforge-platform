@@ -1,3 +1,8 @@
+"""The permission catalog and the system roles, as specified in SRS section 4.3.
+
+`tests/test_authorization.py` parses that table and fails when this file disagrees with it.
+"""
+
 PERMISSIONS: dict[str, str] = {
     "platform.organizations.manage": "Create and suspend organizations",
     "platform.audit.read": "Read platform audit events",
@@ -85,4 +90,33 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
     },
     "candidate": {"attempts.take", "reports.read", "candidates.export"},
     "auditor": {"org.audit.read"},
+}
+
+# The seventh system role. It is not an organization membership role: it comes from
+# platform_administrators and is added only to staff sessions. It grants no organization
+# permission and no database policy reads app.platform_admin, so it carries no implicit access
+# to organization or candidate content. Break-glass access is E2-06.
+PLATFORM_ADMINISTRATOR_PERMISSIONS: frozenset[str] = frozenset({"platform.organizations.manage", "platform.audit.read"})
+
+# SRS cells that grant a permission only inside a scope. The role holds the permission, and the
+# named service narrows it; the declaration on the route is not enough by itself.
+SCOPED_GRANTS: dict[str, dict[str, str]] = {
+    "candidate": {
+        "reports.read": "own published report only (services.read_report)",
+        "candidates.export": "own data only (services.export_candidate)",
+    },
+    "interviewer": {
+        "challenges.solutions.read": "versions in events the interviewer can monitor; no route reads solutions yet",
+    },
+}
+
+# SRS cells with a scope that this release does not grant as a permission, because no candidate route
+# needs it: a candidate reads the assigned item, assessment and own profile through the attempt view
+# (attempts.take, services.candidate_view). Granting the staff permission would open staff routes.
+SCOPED_NOT_GRANTED: dict[str, dict[str, str]] = {
+    "candidate": {
+        "challenges.read": "the assigned item is part of the attempt view",
+        "assessments.read": "the assigned assessment is part of the attempt view",
+        "candidates.read": "no candidate profile route yet",
+    },
 }

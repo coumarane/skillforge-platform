@@ -91,7 +91,10 @@ Service-to-service calls inside the cluster use the network policy plus, where t
 
 ## 4. Authorization controls
 
-- Every route declares a permission. A test fails if a route does not.
+- Every route declares its access with exactly one dependency from `apps/api/src/skillforge/authorization.py`: `requires(permission, ...)` (the session holds at least one of them), `signed_in()` (any session; only for routes about the session itself) or `public(reason)` (no session; the reason names what protects the route, such as a single-use token). `tests/test_authorization.py` fails when a route has no declaration or two, and compares every route's access with a reviewed table, so a loosened check shows up in review. Handlers never check a role name.
+- The declaration is the first check, not the only one. Services keep their `require` calls and narrow rows to the principal (own attempt, own report, active organization under RLS).
+- Roles map to permissions in `apps/api/src/skillforge/permissions.py`. The same unit test parses the SRS section 4.3 table and fails when a role's grants differ. Scoped cells ("self", "assigned") are either granted with the scope recorded in `SCOPED_GRANTS` or left out with the reason in `SCOPED_NOT_GRANTED`. `tests/integration/test_authorization_matrix.py` calls every permission route as every role under forced RLS.
+- The Platform Administrator role adds only `platform.*` permissions. No RLS policy reads `app.platform_admin`. Break-glass access to organization content is E2-06 and does not exist yet.
 - Row-level security is on and forced for the application role.
 - Candidate scope is a session flag set by the server, tested by integration tests.
 - 404 hides cross-tenant existence.

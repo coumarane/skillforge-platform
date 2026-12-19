@@ -10,9 +10,10 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from skillforge.authorization import SESSION_COOKIE, public, requires, signed_in
 from skillforge.config import get_settings
 from skillforge.db import get_engine, get_session
-from skillforge.errors import SkillForgeError, Unauthenticated
+from skillforge.errors import SkillForgeError
 from skillforge.identity import LoginFailed, begin_login, complete_login, describe_user, logout_url
 from skillforge.ids import hash_secret, uuid7
 from skillforge.organizations import describe_membership, select_organization, staff_memberships
@@ -25,21 +26,18 @@ from skillforge.services import (
     erase_candidate,
     export_candidate,
     invite_candidate,
-    load_principal,
     open_observation,
     publish_report,
     publish_version,
     read_report,
     redeem_invitation,
     request_workspace,
-    require,
     save_draft,
     set_observation,
     start_attempt,
     submit_attempt,
 )
 
-SESSION_COOKIE = "sf_session"
 CSRF_COOKIE = "sf_csrf"
 CSRF_EXEMPT = {
     "/api/v1/auth/dev-login",
@@ -111,37 +109,28 @@ def _cookies(response, issued: dict[str, str]):
     return response
 
 
-def principal(request: Request, session: Session = Depends(get_session)) -> dict:
-    token = request.cookies.get(SESSION_COOKIE)
-    if not token:
-        raise Unauthenticated("authentication required")
-    loaded = load_principal(session, token)
-    request.state.principal = loaded
-    return loaded
-
-
 def cid(request: Request) -> str:
     return request.state.correlation_id
 
 
-@app.get("/health")
+@app.get("/health", dependencies=[public("liveness probe, fixed answer")])
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/ready")
+@app.get("/ready", dependencies=[public("readiness probe, no data")])
 def ready() -> dict[str, str]:
     with get_engine().connect() as connection:
         connection.execute(text("SELECT 1"))
     return {"status": "ready"}
 
 
-@app.get("/api/v1/auth/login")
+@app.get("/api/v1/auth/login", dependencies=[public("starts sign-in")])
 def oidc_login(returnTo: str | None = None, session: Session = Depends(get_session)) -> RedirectResponse:
     return RedirectResponse(begin_login(session, returnTo), status_code=302)
 
 
-@app.get("/api/v1/auth/callback")
+@app.get("/api/v1/auth/callback", dependencies=[public("protected by the single-use OIDC state")])
 def oidc_callback(
     request: Request,
     code: str | None = None,
@@ -162,7 +151,7 @@ def oidc_callback(
     return _cookies(RedirectResponse(return_to, status_code=302), issued)
 
 
-@app.post("/api/v1/auth/dev-login")
+@app.post("/api/v1/auth/dev-login", dependencies=[public("local only, off unless SKILLFORGE_DEV_LOGIN")])
 def login(body: dict, request: Request, session: Session = Depends(get_session)) -> JSONResponse:
     issued = dev_login(session, body["email"], cid(request))
     response = JSONResponse({"status": "ok"})
@@ -170,7 +159,7 @@ def login(body: dict, request: Request, session: Session = Depends(get_session))
 
 
 @app.post("/api/v1/auth/logout")
-def logout(request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> JSONResponse:
+def logout(request: Request, actor: dict = signed_in(), session: Session = Depends(get_session)) -> JSONResponse:
     token = request.cookies.get(SESSION_COOKIE, "")
     session.execute(
         text("UPDATE sessions SET revoked_at = now() WHERE token_hash = :token_hash"),
@@ -183,7 +172,7 @@ def logout(request: Request, actor: dict = Depends(principal), session: Session 
 
 
 @app.get("/api/v1/me")
-def me(actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def me(actor: dict = signed_in(), session: Session = Depends(get_session)) -> dict:
     user = describe_user(session, actor["user_id"])
     memberships = [] if actor["candidate_id"] else [describe_membership(row) for row in staff_memberships(session, actor["user_id"])]
     active = str(actor["organization_id"]) if actor["organization_id"] else None
@@ -200,11 +189,11 @@ def me(actor: dict = Depends(principal), session: Session = Depends(get_session)
 
 
 @app.post("/api/v1/me/organization")
-def choose_organization(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def choose_organization(body: dict, request: Request, actor: dict = signed_in(), session: Session = Depends(get_session)) -> dict:
     return {"activeOrganization": select_organization(session, actor, str(body.get("organizationId", "")), cid(request))}
 
 
-@app.post("/api/v1/invitations:redeem")
+@app.post("/api/v1/invitations:redeem", dependencies=[public("protected by the single-use invitation token")])
 def redeem(body: dict, request: Request, session: Session = Depends(get_session)) -> JSONResponse:
     issued = redeem_invitation(session, body["token"], cid(request))
     response = JSONResponse({"assignmentId": issued["assignmentId"]})
@@ -212,7 +201,7 @@ def redeem(body: dict, request: Request, session: Session = Depends(get_session)
 
 
 @app.post("/api/v1/challenges")
-def post_challenge(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_challenge(body: dict, request: Request, actor: dict = requires("challenges.write"), session: Session = Depends(get_session)) -> dict:
     return create_challenge(
         session,
         actor,
@@ -230,12 +219,12 @@ def post_challenge(body: dict, request: Request, actor: dict = Depends(principal
 
 
 @app.post("/api/v1/challenge-versions/{version_id}:publish")
-def post_publish(version_id: UUID, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_publish(version_id: UUID, request: Request, actor: dict = requires("challenges.publish"), session: Session = Depends(get_session)) -> dict:
     return publish_version(session, actor, version_id, cid(request))
 
 
 @app.post("/api/v1/events")
-def post_event(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_event(body: dict, request: Request, actor: dict = requires("assessments.schedule"), session: Session = Depends(get_session)) -> dict:
     from datetime import datetime
 
     return create_event_with_item(
@@ -251,7 +240,7 @@ def post_event(body: dict, request: Request, actor: dict = Depends(principal), s
 
 
 @app.post("/api/v1/invitations")
-def post_invitation(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_invitation(body: dict, request: Request, actor: dict = requires("assessments.invite"), session: Session = Depends(get_session)) -> dict:
     return invite_candidate(
         session,
         actor,
@@ -264,16 +253,16 @@ def post_invitation(body: dict, request: Request, actor: dict = Depends(principa
 
 
 @app.post("/api/v1/attempts")
-def post_attempt(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_attempt(body: dict, request: Request, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> dict:
     return start_attempt(session, actor, UUID(body["assignmentId"]), correlation_id=cid(request))
 
 
 @app.get("/api/v1/attempts/{attempt_id}")
-def get_attempt(attempt_id: UUID, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
-    if not {"attempts.take", "assessments.monitor", "assessments.score"} & actor["permissions"]:
-        from skillforge.errors import PermissionDenied
-
-        raise PermissionDenied("missing permission")
+def get_attempt(
+    attempt_id: UUID,
+    actor: dict = requires("attempts.take", "assessments.monitor", "assessments.score"),
+    session: Session = Depends(get_session),
+) -> dict:
     return candidate_view(session, actor, attempt_id)
 
 
@@ -282,14 +271,14 @@ def put_draft(
     attempt_id: UUID,
     item_id: UUID,
     body: dict,
-    actor: dict = Depends(principal),
+    actor: dict = requires("attempts.take"),
     session: Session = Depends(get_session),
 ) -> dict:
     return save_draft(session, actor, attempt_id, item_id, body["draft"], int(body["draftVersion"]))
 
 
 @app.post("/api/v1/attempts/{attempt_id}:submit")
-def post_submit(attempt_id: UUID, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> JSONResponse:
+def post_submit(attempt_id: UUID, request: Request, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> JSONResponse:
     result = submit_attempt(session, actor, attempt_id, correlation_id=cid(request))
     if isinstance(result.get("scoreTotal"), Decimal):
         result["scoreTotal"] = float(result["scoreTotal"])
@@ -297,7 +286,7 @@ def post_submit(attempt_id: UUID, request: Request, actor: dict = Depends(princi
 
 
 @app.post("/api/v1/manual-reviews")
-def post_review(body: dict, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_review(body: dict, request: Request, actor: dict = requires("assessments.score"), session: Session = Depends(get_session)) -> dict:
     return add_manual_review(
         session,
         actor,
@@ -310,43 +299,42 @@ def post_review(body: dict, request: Request, actor: dict = Depends(principal), 
 
 
 @app.post("/api/v1/attempts/{attempt_id}/report:publish")
-def post_report(attempt_id: UUID, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_report(attempt_id: UUID, request: Request, actor: dict = requires("reports.publish"), session: Session = Depends(get_session)) -> dict:
     return publish_report(session, actor, attempt_id, cid(request))
 
 
 @app.get("/api/v1/attempts/{attempt_id}/report")
-def get_report(attempt_id: UUID, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def get_report(attempt_id: UUID, actor: dict = requires("reports.read"), session: Session = Depends(get_session)) -> dict:
     return read_report(session, actor, attempt_id)
 
 
 @app.post("/api/v1/candidates/{candidate_id}:export")
-def post_export(candidate_id: UUID, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_export(candidate_id: UUID, actor: dict = requires("candidates.export"), session: Session = Depends(get_session)) -> dict:
     return export_candidate(session, actor, candidate_id)
 
 
 @app.post("/api/v1/candidates/{candidate_id}:delete")
-def post_delete(candidate_id: UUID, request: Request, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_delete(candidate_id: UUID, request: Request, actor: dict = requires("candidates.delete"), session: Session = Depends(get_session)) -> dict:
     return erase_candidate(session, actor, candidate_id, cid(request))
 
 
 @app.post("/api/v1/attempts/{attempt_id}:observation")
-def post_observation(attempt_id: UUID, body: dict, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_observation(attempt_id: UUID, body: dict, actor: dict = requires("workspaces.observe"), session: Session = Depends(get_session)) -> dict:
     return set_observation(session, actor, attempt_id, bool(body["enabled"]))
 
 
 @app.post("/api/v1/attempts/{attempt_id}:observe")
-def post_observe(attempt_id: UUID, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_observe(attempt_id: UUID, actor: dict = requires("workspaces.observe"), session: Session = Depends(get_session)) -> dict:
     return open_observation(session, actor, attempt_id)
 
 
 @app.post("/api/v1/attempts/{attempt_id}/workspace")
-def post_workspace(attempt_id: UUID, body: dict, actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
+def post_workspace(attempt_id: UUID, body: dict, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> dict:
     return request_workspace(session, actor, attempt_id, body.get("spec") or {})
 
 
 @app.get("/api/v1/audit-events")
-def get_audit(actor: dict = Depends(principal), session: Session = Depends(get_session)) -> dict:
-    require(actor, "org.audit.read")
+def get_audit(actor: dict = requires("org.audit.read"), session: Session = Depends(get_session)) -> dict:
     rows = (
         session.execute(
             text(

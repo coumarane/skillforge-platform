@@ -7,7 +7,8 @@ import { itemForPath, organizationHref, parseOrganizationPath, safeReturnPath, s
 /** Role permissions read from the API's source, so this test fails when a role changes and the navigation was not reviewed. */
 function rolePermissions(): Record<string, string[]> {
   const source = readFileSync(fileURLToPath(new URL("../../api/src/skillforge/permissions.py", import.meta.url)), "utf8");
-  const block = source.slice(source.indexOf("ROLE_PERMISSIONS"));
+  const start = source.indexOf("ROLE_PERMISSIONS: dict");
+  const block = source.slice(start, source.indexOf("\n}\n", start));
   const roles: Record<string, string[]> = {};
   for (const match of block.matchAll(/"([a-z_]+)": \{([^}]*)\}/g)) {
     roles[match[1]] = [...match[2].matchAll(/"([a-z_.]+)"/g)].map((permission) => permission[1]);
