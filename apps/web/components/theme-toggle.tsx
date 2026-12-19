@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
 import { readPreference, setPreference, subscribe, type ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,8 @@ const OPTIONS: { value: ThemePreference; label: string }[] = [
 /** Native radio group: arrow keys move between options, and the choice is announced. */
 export function ThemeToggle({ className }: { className?: string }) {
   const preference = useSyncExternalStore(subscribe, readPreference, () => "system" as const);
+  // A unique group name, so two toggles on one page (sidebar and menu) do not share radio state.
+  const name = useId();
   return (
     <fieldset className={cn("inline-flex rounded-md border border-border bg-surface-muted p-0.5", className)}>
       <legend className="sr-only">Theme</legend>
@@ -23,7 +25,7 @@ export function ThemeToggle({ className }: { className?: string }) {
         >
           <input
             type="radio"
-            name="sf-theme"
+            name={name}
             value={option.value}
             checked={preference === option.value}
             onChange={() => setPreference(option.value)}

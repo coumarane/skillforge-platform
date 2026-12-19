@@ -2,8 +2,8 @@
 
 | | |
 | --- | --- |
-| Status | Phase 1 in progress. Sign-in (E2-03) and the design system (E10-01) are implemented. |
-| Version | 0.2.0 |
+| Status | Phase 1 in progress. Sign-in (E2-03), the design system (E10-01) and the staff shell (E10-02) are implemented. |
+| Version | 0.3.0 |
 | Date | 2026-12-18 |
 
 The web application is Next.js App Router, React 19, TypeScript strict, Tailwind CSS, and shadcn/ui. It is a client of the API, not a place where authorization decisions are made.
@@ -40,6 +40,43 @@ Five layouts, five route groups. They do not share a navigation component that r
 The exam layout has no organization switcher, no member list, and no link to the challenge library. It shows the assessment name, the deadline, progress, and the item.
 
 Staff routes call `GET /api/v1/me` and redirect to sign-in when the session is missing. The exam route accepts either a staff preview session with `challenges.write` or a candidate session scoped to that attempt. Preview is visually badged "Preview — not scored".
+
+### Staff shell (implemented)
+
+| Path | Renders |
+| --- | --- |
+| `/sign-in` | The sign-in page. `returnTo` (same-origin path only, `lib/navigation.ts` `safeReturnPath`, mirroring the API) and `login_error` come from the query. The OIDC callback sends failures here. |
+| `/` | No workspace of its own. A staff session with an active organization goes to `/orgs/<slug>`. Two or more memberships and none active: the organization picker. A candidate session: the candidate notice. No membership: "No organization". |
+| `/orgs/[slug]/…` | `app/orgs/[slug]/layout.tsx` wraps every page in `StaffShell` (`components/staff-shell.tsx`). |
+
+`proxy.ts` (Next 16's renamed middleware) runs on `/` and `/orgs/*`. With no `sf_session` cookie it redirects to `/sign-in?returnTo=<path>` before anything renders. It does not validate the cookie. The shell still calls `GET /api/v1/me`, and a 401 there also redirects to sign-in.
+
+`StaffShell` decides with `shellAccess()` in `lib/session.ts`, in this order:
+
+1. A candidate session gets the candidate notice: no navigation, no organization name, no page content.
+2. No staff membership: "No organization".
+3. A slug the user is not a member of: "Page not found", with no navigation. A foreign organization and a missing one look the same.
+4. A slug of another of the user's organizations: "Open <name>?", which switches through `POST /me/organization` and reloads the same path.
+5. The active organization: the shell.
+
+The shell is a sidebar (an organization switcher, navigation, then the user's name, theme toggle and sign out). Below `lg`, it collapses to a top bar with a **Menu** dialog. The switcher is a dialog listing the memberships, and is shown only with two or more. Switching reloads the page so no state from the previous organization survives.
+
+Navigation comes from `NAVIGATION` in `lib/navigation.ts`. An item is shown when the user holds any of its permissions in the active organization, as returned by `/me`:
+
+| Item | Path | Shown with any of |
+| --- | --- | --- |
+| Overview | `/orgs/[slug]` | every staff member |
+| Challenges | `/challenges` | `challenges.read` |
+| Assessments | `/events` | `assessments.read` |
+| Candidates | `/candidates` | `candidates.read` |
+| Reports | `/reports` | `reports.read`, `assessments.score` |
+| Members | `/settings/members` | `org.members.manage` |
+| Settings | `/settings` | `org.settings.manage`, `org.branding.manage`, `org.retention.manage` |
+| Audit log | `/audit` | `org.audit.read` |
+
+Opening an item's path without its permission renders "Page not found" inside the shell. `lib/navigation.test.ts` reads the role table from `apps/api/src/skillforge/permissions.py`, so changing a role's permissions without reviewing this table fails a test.
+
+Only the overview has content today. It links to the user's areas and, for a role holding every permission the steps need, shows the quick assessment (question, event, invitation, report). The other items are placeholders until their screens land (E10-03 to E10-08). The platform group (`/platform`) is not built.
 
 ## 3. Design system
 

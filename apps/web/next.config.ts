@@ -5,6 +5,8 @@ import type { NextConfig } from "next";
 const workspaceRoot = process.env.SKILLFORGE_WORKSPACE_ROOT;
 
 const nextConfig: NextConfig = {
+  // Development only: the default bottom-left badge covers the sidebar's Sign out button.
+  devIndicators: { position: "bottom-right" },
   ...(workspaceRoot ? { turbopack: { root: workspaceRoot } } : {}),
   async rewrites() {
     return [
