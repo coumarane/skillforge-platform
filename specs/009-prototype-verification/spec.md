@@ -14,7 +14,7 @@ Issues that already have prototype behavior are verified against their acceptanc
 
 - #23: published instruction bodies cannot be updated; a new version can be drafted; add the review step.
 - #35: snapshot stores version ids, weights, criteria, duration and content hashes; stale draft version returns 409.
-- #36: deadline equals start plus duration plus accommodation; client deadline is ignored.
+- #36: deadline equals start plus duration plus accommodation; client deadline is ignored. A later accommodation on an open attempt extends `serverDeadlineAt` immediately.
 - #47: publish returns 409 while a mandatory manual criterion is unscored; candidate sees only their published report; report text states a person decides employment outcomes; add draft state if missing.
 - #61: CI fails if a new route omits an authorization test. Cover routes added after #10 and the exam shell.
 

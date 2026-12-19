@@ -1242,6 +1242,60 @@ def start_attempt(
     return {"attemptId": str(attempt_id), "state": "in_progress", "serverDeadlineAt": deadline.isoformat()}
 
 
+def update_assignment_accommodation(
+    session: Session,
+    principal: dict[str, Any],
+    assignment_id: UUID,
+    accommodation_seconds: int,
+    *,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.invite")
+    assignment = _one(session, "SELECT * FROM assignments WHERE id = :id", {"id": assignment_id})
+    if assignment is None:
+        raise NotFound("assignment not found")
+    attempt = _one(
+        session,
+        "SELECT id, state, snapshot, server_started_at, server_deadline_at FROM attempts WHERE assignment_id = :id",
+        {"id": assignment_id},
+    )
+    deadline = None if attempt is None else attempt["server_deadline_at"]
+    if attempt is not None:
+        if attempt["state"] != "in_progress":
+            raise Conflict("accommodation can extend only an open attempt")
+        duration_seconds = int(attempt["snapshot"]["durationSeconds"])
+        proposed = attempt["server_started_at"] + timedelta(seconds=duration_seconds + accommodation_seconds)
+        if proposed > attempt["server_deadline_at"]:
+            session.execute(
+                text("UPDATE attempts SET server_deadline_at = :deadline, updated_at = now() WHERE id = :id"),
+                {"deadline": proposed, "id": attempt["id"]},
+            )
+            deadline = proposed
+        elif accommodation_seconds < int(assignment["accommodation_seconds"]):
+            raise Conflict("accommodation cannot shorten an open attempt")
+    session.execute(
+        text("UPDATE assignments SET accommodation_seconds = :seconds, updated_at = now() WHERE id = :id"),
+        {"seconds": accommodation_seconds, "id": assignment_id},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assignment.accommodation",
+        resource_type="assignment",
+        resource_id=str(assignment_id),
+        correlation_id=correlation_id,
+        metadata={"accommodationSeconds": accommodation_seconds},
+    )
+    payload: dict[str, Any] = {
+        "assignmentId": str(assignment_id),
+        "accommodationSeconds": accommodation_seconds,
+    }
+    if deadline is not None:
+        payload["serverDeadlineAt"] = deadline.isoformat()
+    return payload
+
+
 def _attempt_for_principal(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
     attempt = _one(session, "SELECT * FROM attempts WHERE id = :id", {"id": attempt_id})
     if attempt is None:

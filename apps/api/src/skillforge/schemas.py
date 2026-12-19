@@ -126,6 +126,10 @@ class StartAttemptRequest(ApiModel):
     assignment_id: UUID
 
 
+class PatchAssignmentRequest(ApiModel):
+    accommodation_seconds: int = Field(ge=0, le=86400)
+
+
 class SaveDraftRequest(ApiModel):
     draft: dict[str, Any]
     draft_version: int = Field(ge=0, le=1_000_000)

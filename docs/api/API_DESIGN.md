@@ -200,6 +200,7 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 | GET | `/events/{id}/assignments` | `assessments.monitor` |
 | POST | `/invitations` | `assessments.invite` |
 | POST | `/invitations:batch` | `assessments.invite` |
+| PATCH | `/assignments/{id}` | `assessments.invite` |
 
 `POST /assessments` creates a draft template with title, duration, optional pass threshold, and `randomizeOrder`. An unset threshold stores scores later without a pass flag. `POST /assessments/{id}/items` accepts only a published challenge version and a weight greater than 0. Cross-tenant ids return 404.
 
@@ -230,6 +231,8 @@ Response 201 includes the assignment id and the invitation expiry. It does **not
 
 Each invitation creates one assignment for one candidate. A candidate session that posts another candidate's `assignmentId`, or reads another candidate's attempt, receives 404. The two assignment ids on the same event stay distinct.
 
+`PATCH /assignments/{id}` accepts `accommodationSeconds` from a caller with `assessments.invite`. The value is applied when the attempt starts. If the attempt is already in progress and the new deadline is later, `serverDeadlineAt` moves immediately to start plus duration plus the new accommodation. A shorter value on an open attempt returns 409. A client-supplied deadline on `POST /attempts` is rejected. Cross-tenant assignment ids return 404.
+
 Attempt response, candidate view:
 
 ```json
@@ -254,7 +257,7 @@ Attempt response, candidate view:
 }
 ```
 
-The attempt snapshot stores challenge version ids, weights, criteria, duration, and content hashes. Reload returns the last acknowledged draft. `serverNow` and `serverDeadlineAt` come from the server. Staff monitor view adds candidate display name, item state, and scores when evaluations exist. It still omits answer keys unless the caller has `challenges.solutions.read`.
+The attempt snapshot stores challenge version ids, weights, criteria, duration, and content hashes. Reload returns the last acknowledged draft. `serverNow` and `serverDeadlineAt` come from the server. The deadline equals start plus duration plus accommodation. The exam page recomputes remaining time from those two server timestamps and resyncs on poll. Staff monitor view adds candidate display name, item state, and scores when evaluations exist. It still omits answer keys unless the caller has `challenges.solutions.read`.
 
 Submit scores through the strategy registry. Each evaluation row records strategy key, strategy version, attempt number, state, score, maximum, timestamps and evidence. A strategy that exceeds `timeout_seconds` is stored as `timed_out`. The attempt then leaves `evaluating`. Evidence never contains `correctOptionIds`.
 
