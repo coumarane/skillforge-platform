@@ -4,7 +4,7 @@ Trunk-based development uses short-lived `feat/ISSUE-description`, `fix/ISSUE-de
 
 ## Assignment before a worktree
 
-The human assigns exactly one operator and writes exactly one assignment block in the issue body. The human must authorize only one agent session across all machines. Agents never write or renew their own approval. For example (replace every example value):
+The human assigns exactly one operator and writes exactly one assignment block in the issue body. The human must authorize only one agent session across all machines. Agents never write or renew their own approval, except during the temporary autonomous mode in `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`, when Cursor may run `scripts/worktrees/assign.py` under that authorization. For example (replace every example value):
 
 ````text
 ```skillforge-assignment
@@ -28,7 +28,7 @@ Creation uses local `main`, never silently fetches or resets it. Verify its appr
 
 ### Recording an assignment (owner only)
 
-`scripts/worktrees/assign.py` writes the block where `check-ownership.sh` reads it. Agents never run it for their own issues.
+`scripts/worktrees/assign.py` writes the block where `check-ownership.sh` reads it. Agents never run it for their own issues, except during the temporary autonomous mode recorded in `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`.
 
 ```sh
 scripts/worktrees/assign.py 42 --agent cursor --dry-run              # show the change, write nothing

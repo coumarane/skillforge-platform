@@ -9,6 +9,7 @@ alwaysApply: true
 
 - GitHub Issues are the task status. One implementation owner per issue.
 - Cursor is the implementation agent this cycle; Claude Code writes specifications and reviews. Start only an issue whose assignment block names `cursor` and your session, after its specification task in `docs/project/PHASE1_IMPLEMENTATION_PLAN.md` is done. Raise contract or ADR changes on the issue instead of making them.
+- Temporary exception on 2026-12-19: while `docs/agents/AUTONOMOUS_MODE_2026-12-19.md` is in force, Cursor may specify, assign through `scripts/worktrees/assign.py`, implement and squash-merge. Independent review stays deferred. Security, ADRs, ownership checks and the `main` ruleset stay mandatory.
 - `docs/prompts/MASTER_PROMPT.md` is historical. Do not restart Phase 0 from it.
 - Skills live in `.agents/skills/`. Read the skill that matches the task.
 - Do not commit secrets, push unless the owner asks, or bypass CI.

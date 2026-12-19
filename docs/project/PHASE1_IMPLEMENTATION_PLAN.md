@@ -16,6 +16,8 @@ This plan orders the open Phase 1 issues and says who implements and who reviews
 4. **Review (Claude Code).** Claude Code reviews with the `review-code` skill against the issue's criteria, adds `security-audit` where marked, and records the result on the pull request. Cursor resolves findings on the same branch.
 5. **Merge (owner).**
 
+Temporary exception, 2026-12-19: while [autonomous mode](../agents/AUTONOMOUS_MODE_2026-12-19.md) is active, Cursor may specify, assign through `scripts/worktrees/assign.py`, implement and squash-merge. Independent Claude Code review stays deferred. The five steps above resume when the owner ends that mode.
+
 ## Specification tasks for Claude Code
 
 | Task | What it settles | Issues it unblocks | Owner approval |

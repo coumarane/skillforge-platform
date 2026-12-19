@@ -10,7 +10,7 @@ The owner approved this configuration for `coumarane/skillforge-platform` on 202
 | Merged branches | Deleted automatically on GitHub. Local branches and worktrees are removed with `scripts/worktrees/remove-worktree.sh`. Squash merges fail the ancestry check, so a human deletes the local branch. |
 | Dependabot | Vulnerability alerts and security updates enabled. |
 | Visibility | Public today. Private is approved, once the plan check below passes. |
-| `main` | The ruleset below, applied once the renamed checks pass on `main`. |
+| `main` | Protected by the active ruleset below. |
 
 ## Ruleset for `main`
 
@@ -18,10 +18,10 @@ The owner approved this configuration for `coumarane/skillforge-platform` on 202
 - The `api`, `web` and `quality` checks pass, reported by GitHub Actions, on a branch that is up to date with `main`.
 - Every review conversation is resolved.
 - No force pushes. `main` cannot be deleted.
-- Zero required approvals. Both agents act through the owner's account, and GitHub does not count an author's own approval. This is temporary. A Claude Code review on the pull request is still mandatory before the owner merges (`docs/agents/COLLABORATION.md`).
+- Zero required approvals. Both agents act through the owner's account, and GitHub does not count an author's own approval. Under the normal operating model a Claude Code review on the pull request is still required before merge (`docs/agents/COLLABORATION.md`). During the temporary autonomous mode, that independent review is deferred and recorded as pending.
 - No bypass actors.
 
-The checks are required only after they have run under these names and passed on `main`. The ruleset, as sent to `POST /repos/coumarane/skillforge-platform/rulesets`:
+The ruleset is active on `main`. The live configuration, as returned for ruleset `main`:
 
 ```json
 {

@@ -8,9 +8,11 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Operator | coumarane |
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
+| `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
-| Independent review | Not done. Every overnight merge needs retrospective Claude Code review. |
+| Independent review | Not done. Every overnight and autonomous-mode merge needs retrospective Claude Code review. Cursor self-review is not independent review. |
+| Operating mode | Temporary autonomous Cursor mode, `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. |
 
 ## Completed issues
 
@@ -25,6 +27,7 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #68 | Merged | https://github.com/coumarane/skillforge-platform/pull/83 | `faa14d5dd8cca9bf4d44e7bf60b000fb4ec5952f` | `27e1a926-960f-4f16-bed8-cd2c8c1b374f` |
 | #67 | Merged | https://github.com/coumarane/skillforge-platform/pull/84 | `b0cc8feef9e5d9c1984cb5a1d750ac1b2ecb741d` | `885c404d-504e-4ac3-90a1-3146ef732589` |
 | #85 | Merged | https://github.com/coumarane/skillforge-platform/pull/86 | `82ab39d5f52bff4fe6759340909ff2df924fdfce` | `4877c236-8a8c-4f4e-a498-cf1d4c065e01` |
+| #87 | Merged | https://github.com/coumarane/skillforge-platform/pull/88 | `935f56b7a65be45c7e2694befd6c400de5996694` | `da677891-9b34-4543-8014-5d181381c080` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request and on `main` after each merge. One `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. After #85, `main` checks `api`, `web` and `quality` succeeded.
 
