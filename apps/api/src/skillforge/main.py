@@ -467,6 +467,7 @@ def post_review(body: ManualReviewRequest, request: Request, actor: dict = requi
         actor,
         attempt_id=body.attempt_id,
         item_id=body.item_id,
+        criterion_id=body.criterion_id,
         score=body.score,
         comments=body.comments,
         correlation_id=cid(request),

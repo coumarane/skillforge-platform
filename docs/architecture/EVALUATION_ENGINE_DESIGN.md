@@ -99,6 +99,7 @@ attempt_total = sum(item_score)
 If every criterion weight equals its max score, this is equivalent to a weighted sum. The template item weight then scales the whole item. Authors who want a simple sum set every item weight equal to the item's max score.
 
 - A required manual criterion with no manual review leaves the attempt `evaluated` only for the automatic portion, and the report aggregate state stays `incomplete`. The attempt state can be `evaluated` while the report is blocked. Those are different gates. The publish service checks mandatory criteria, not only `attempt.state`.
+- An interviewer scores each manual criterion separately. The insert stores the reviewer id and time. A second reviewer adds a row. Phase 1 uses the latest submitted manual score as official and keeps the previous row.
 - Partial automated failure: succeeded criteria keep their scores. The item is not zeroed because one strategy timed out.
 - Retry inserts a new `evaluations` row. The previous row remains. The official score for an automated criterion is the latest `succeeded` official row. A later `failed` retry does not erase the last success.
 
