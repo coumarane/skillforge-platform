@@ -285,7 +285,7 @@ Approved defaults (S4), enforced at the API:
 | Route | Limit |
 | --- | --- |
 | `/auth/login` and callback | 20 per minute per IP hash |
-| `/invitations:redeem` | 10 per minute per IP hash |
+| `/invitations:redeem` | 10 per minute per IP hash and 10 per minute per invitation hash |
 | draft PUT | 120 per minute per attempt |
 | submit | 10 per minute per attempt |
 | workspace execute / public tests | 30 per minute per workspace |

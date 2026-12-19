@@ -19,6 +19,7 @@ from skillforge.idempotency import replay_or_store, request_hash
 from skillforge.identity import LoginFailed, begin_login, complete_login, describe_user, logout_url
 from skillforge.ids import hash_secret, uuid7
 from skillforge.organizations import describe_membership, select_organization, staff_memberships
+from skillforge.rate_limit import client_ip, hit
 from skillforge.schemas import (
     ChooseOrganizationRequest,
     CreateChallengeRequest,
@@ -139,7 +140,11 @@ def _problem(status: int, problem_type: str, title: str, detail: str, request: R
 async def handle_domain(request: Request, exc: SkillForgeError) -> JSONResponse:
     body = _problem(exc.status, exc.type, exc.title, exc.detail, request)
     body["errors"] = exc.errors
-    return JSONResponse(status_code=exc.status, content=body)
+    headers = {}
+    retry_after = getattr(exc, "retry_after", None)
+    if retry_after is not None:
+        headers["Retry-After"] = str(retry_after)
+    return JSONResponse(status_code=exc.status, content=body, headers=headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -173,7 +178,8 @@ def ready() -> dict[str, str]:
 
 
 @app.get("/api/v1/auth/login", dependencies=[public("starts sign-in")])
-def oidc_login(returnTo: str | None = None, session: Session = Depends(get_session)) -> RedirectResponse:
+def oidc_login(request: Request, returnTo: str | None = None, session: Session = Depends(get_session)) -> RedirectResponse:
+    hit("login", client_ip(request.client.host if request.client else None), get_settings().rate_limit_login_per_minute)
     return RedirectResponse(begin_login(session, returnTo), status_code=302)
 
 
@@ -185,6 +191,7 @@ def oidc_callback(
     error: str | None = None,
     session: Session = Depends(get_session),
 ) -> RedirectResponse:
+    hit("callback", client_ip(request.client.host if request.client else None), get_settings().rate_limit_login_per_minute)
     try:
         if error or not code or not state:
             raise LoginFailed("cancelled" if error == "access_denied" else "provider_error")
@@ -242,6 +249,9 @@ def choose_organization(body: ChooseOrganizationRequest, request: Request, actor
 
 @app.post("/api/v1/invitations:redeem", dependencies=[public("protected by the single-use invitation token")])
 def redeem(body: RedeemInvitationRequest, request: Request, session: Session = Depends(get_session)) -> JSONResponse:
+    limit = get_settings().rate_limit_redeem_per_minute
+    hit("redeem-ip", client_ip(request.client.host if request.client else None), limit)
+    hit("redeem-token", body.token, limit)
     issued = redeem_invitation(session, body.token, cid(request))
     response = JSONResponse({"assignmentId": issued["assignmentId"]})
     return _cookies(response, issued)

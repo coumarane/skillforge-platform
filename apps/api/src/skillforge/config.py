@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     invitation_ttl_hours: int = Field(default=72, alias="INVITATION_TTL_HOURS")
     session_ttl_hours: int = Field(default=12, alias="SESSION_TTL_HOURS")
     cors_origins: str = Field(default="http://localhost:3000", alias="SKILLFORGE_CORS_ORIGINS")
+    rate_limit_login_per_minute: int = Field(default=20, alias="RATE_LIMIT_LOGIN_PER_MINUTE")
+    rate_limit_redeem_per_minute: int = Field(default=10, alias="RATE_LIMIT_REDEEM_PER_MINUTE")
 
     def model_post_init(self, _context: object) -> None:
         if self.env == "production" and (not self.session_secret or self.dev_login_enabled):

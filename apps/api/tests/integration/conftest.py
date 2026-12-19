@@ -14,6 +14,7 @@ from tests.database_safety import Target, require_container_mode, verify_connect
 @pytest.fixture(scope="session", autouse=True)
 def disposable_database() -> Iterator[Target]:
     require_container_mode(os.environ.get("SKILLFORGE_TEST_DATABASE"))
+    from testcontainers.core.container import DockerContainer
     from testcontainers.postgres import PostgresContainer
 
     from skillforge import db
@@ -24,9 +25,14 @@ def disposable_database() -> Iterator[Target]:
     container = PostgresContainer("postgres:17.6", username="sf_test", password=password, dbname="sf_" + session_id, driver="psycopg")
     container.with_kwargs(labels={"skillforge.test-session": session_id})
     container.with_bind_ports(5432, ("127.0.0.1", None))
-    previous = {key: os.environ.get(key) for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "SKILLFORGE_EXECUTION_ENABLED", "SKILLFORGE_DEV_LOGIN")}
+    valkey = DockerContainer("valkey/valkey:8.1.4")
+    valkey.with_kwargs(labels={"skillforge.test-session": session_id})
+    valkey.with_bind_ports(6379, ("127.0.0.1", None))
+    previous = {
+        key: os.environ.get(key) for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "SKILLFORGE_EXECUTION_ENABLED", "SKILLFORGE_DEV_LOGIN", "REDIS_URL")
+    }
     try:
-        with container:
+        with container, valkey:
             wrapped = container.get_wrapped_container()
             wrapped.reload()
             if wrapped.labels.get("skillforge.test-session") != session_id:
@@ -48,7 +54,18 @@ def disposable_database() -> Iterator[Target]:
             os.environ["SKILLFORGE_EXECUTION_ENABLED"] = "false"
             # Dev login is off by default; the API flow tests opt in explicitly.
             os.environ["SKILLFORGE_DEV_LOGIN"] = "true"
+            valkey_wrapped = valkey.get_wrapped_container()
+            valkey_wrapped.reload()
+            if valkey_wrapped.labels.get("skillforge.test-session") != session_id:
+                raise RuntimeError("valkey container ownership mismatch")
+            valkey_bindings = valkey_wrapped.attrs["NetworkSettings"]["Ports"]["6379/tcp"]
+            if len(valkey_bindings) != 1 or valkey_bindings[0]["HostIp"] != "127.0.0.1":
+                raise RuntimeError("valkey test container must have one loopback-only port")
+            os.environ["REDIS_URL"] = f"redis://127.0.0.1:{valkey_bindings[0]['HostPort']}/0"
             get_settings.cache_clear()
+            from skillforge.rate_limit import reset_client
+
+            reset_client()
             db._engine = None
             db._session_factory = None
             command.upgrade(Config("alembic.ini"), "head")
@@ -74,6 +91,9 @@ def disposable_database() -> Iterator[Target]:
             else:
                 os.environ[key] = value
         get_settings.cache_clear()
+        from skillforge.rate_limit import reset_client
+
+        reset_client()
 
 
 @pytest.fixture(autouse=True)
@@ -91,6 +111,9 @@ def reset_database(disposable_database: Target) -> None:
     with session_factory()() as session:
         seed(session)
         session.commit()
+    from skillforge.rate_limit import _client
+
+    _client().flushdb()
 
 
 @pytest.fixture
