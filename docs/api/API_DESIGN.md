@@ -225,7 +225,7 @@ Response 201 includes the assignment id and the invitation expiry. It does **not
 | POST | `/attempts` | `attempts.take`, body `{ "assignmentId" }` |
 | GET | `/attempts/{id}` | owner candidate or `assessments.monitor` |
 | PUT | `/attempts/{id}/items/{itemId}/draft` | owner, body includes `draftVersion`. A stale `draftVersion` returns 409. |
-| POST | `/attempts/{id}:submit` | owner |
+| POST | `/attempts/{id}:submit` | owner. The exam UI asks for confirmation before this call. A replay with the same `Idempotency-Key` returns the first body. Submit after `serverDeadlineAt` returns 409 `urn:skillforge:problem:deadline-passed` and moves an open attempt to `expired`. |
 | GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor` |
 | POST | `/manual-reviews` | `assessments.score` |
 
@@ -259,7 +259,7 @@ Attempt response, candidate view:
 
 The attempt snapshot stores challenge version ids, weights, criteria, duration, and content hashes. Reload returns the last acknowledged draft. `serverNow` and `serverDeadlineAt` come from the server. The deadline equals start plus duration plus accommodation. The exam page recomputes remaining time from those two server timestamps and resyncs on poll. Staff monitor view adds candidate display name, item state, and scores when evaluations exist. It still omits answer keys unless the caller has `challenges.solutions.read`.
 
-Submit scores through the strategy registry. Each evaluation row records strategy key, strategy version, attempt number, state, score, maximum, timestamps and evidence. A strategy that exceeds `timeout_seconds` is stored as `timed_out`. The attempt then leaves `evaluating`. Evidence never contains `correctOptionIds`.
+Submit requires the candidate confirmation in the exam UI. A second submit is idempotent and does not create another attempt or submission. Submit scores through the strategy registry. Each evaluation row records strategy key, strategy version, attempt number, state, score, maximum, timestamps and evidence. A strategy that exceeds `timeout_seconds` is stored as `timed_out`. The attempt then leaves `evaluating`. Evidence never contains `correctOptionIds`.
 
 ### Reports and audit
 

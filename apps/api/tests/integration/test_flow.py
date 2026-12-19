@@ -236,6 +236,9 @@ def test_server_deadline_rejects_a_late_submit(client: TestClient) -> None:
     late = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert late.status_code == 409
     assert late.json()["type"] == "urn:skillforge:problem:deadline-passed"
+    with get_migration_engine().begin() as connection:
+        state = connection.execute(text("SELECT state FROM attempts WHERE id = :id"), {"id": UUID(attempt_id)}).scalar_one()
+    assert state == "expired"
 
 
 def test_published_challenge_content_is_immutable(client: TestClient) -> None:
