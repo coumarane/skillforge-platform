@@ -29,7 +29,7 @@ Custom methods that are not CRUD use a colon suffix, for example `POST /challeng
 
 ### Request validation and code layout
 
-Approved by the owner on 2026-12-19 (S1). It applies to every route that is added or rebuilt; #67 brings the existing routes in line.
+Approved by the owner on 2026-12-19 (S1). It applies to every route that is added or rebuilt. Existing body-taking routes now declare Pydantic request models and return this 422 problem body. Response models stay with the later rebuild of each route so current response shapes do not change.
 
 | Topic | Rule |
 | --- | --- |
