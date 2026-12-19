@@ -24,9 +24,25 @@ type Item = {
 type Attempt = {
   id: string;
   state: string;
+  serverNow: string;
   serverDeadlineAt: string;
   items: Item[];
 };
+
+function remainingSeconds(attempt: Attempt, receivedAt: number): number {
+  const serverNow = Date.parse(attempt.serverNow);
+  const deadline = Date.parse(attempt.serverDeadlineAt);
+  if (Number.isNaN(serverNow) || Number.isNaN(deadline)) return 0;
+  const elapsed = Math.max(0, Date.now() - receivedAt) / 1000;
+  return Math.max(0, Math.round((deadline - serverNow) / 1000 - elapsed));
+}
+
+function formatRemaining(seconds: number): string {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = seconds % 60;
+  return `${hours}:${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+}
 
 function formatDeadline(iso: string): string {
   const date = new Date(iso);
@@ -44,16 +60,24 @@ function formatDeadline(iso: string): string {
 
 export default function ExamPage() {
   const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [receivedAt, setReceivedAt] = useState(0);
+  const [remaining, setRemaining] = useState(0);
   const [choice, setChoice] = useState("");
   const [result, setResult] = useState<{ state: string; scoreTotal: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [submitError, setSubmitError] = useState<unknown>(null);
 
+  function acceptAttempt(next: Attempt) {
+    setAttempt(next);
+    setReceivedAt(Date.now());
+    setRemaining(remainingSeconds(next, Date.now()));
+  }
+
   useEffect(() => {
     const token = new URLSearchParams(window.location.search).get("token");
     const stored = sessionStorage.getItem("sf_attempt_id");
     if (!token && stored) {
-      api<Attempt>(`/api/v1/attempts/${stored}`).then(setAttempt).catch(setError);
+      api<Attempt>(`/api/v1/attempts/${stored}`).then(acceptAttempt).catch(setError);
       return;
     }
     if (!token) {
@@ -78,9 +102,23 @@ export default function ExamPage() {
         window.history.replaceState({}, "", "/exam/invite");
         return api<Attempt>(`/api/v1/attempts/${id}`);
       })
-      .then(setAttempt)
+      .then(acceptAttempt)
       .catch(setError);
   }, []);
+
+  useEffect(() => {
+    if (!attempt || result) return;
+    const tick = window.setInterval(() => {
+      setRemaining(remainingSeconds(attempt, receivedAt));
+    }, 1000);
+    const poll = window.setInterval(() => {
+      api<Attempt>(`/api/v1/attempts/${attempt.id}`).then(acceptAttempt).catch(() => undefined);
+    }, 5000);
+    return () => {
+      window.clearInterval(tick);
+      window.clearInterval(poll);
+    };
+  }, [attempt, receivedAt, result]);
 
   async function submit() {
     if (!attempt) return;
@@ -111,7 +149,9 @@ export default function ExamPage() {
           <div className="flex items-center gap-4">
             {attempt ? (
               <p className="text-sm">
-                <span className="text-muted">Ends </span>
+                <span className="text-muted">Remaining </span>
+                <span className="font-mono">{formatRemaining(remaining)}</span>
+                <span className="text-muted"> · Ends </span>
                 <time dateTime={attempt.serverDeadlineAt} className="font-mono">
                   {formatDeadline(attempt.serverDeadlineAt)}
                 </time>

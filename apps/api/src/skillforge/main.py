@@ -43,6 +43,7 @@ from skillforge.schemas import (
     ManualReviewRequest,
     ObservationRequest,
     OrganizationResponse,
+    PatchAssignmentRequest,
     PatchOrganizationRequest,
     RedeemInvitationRequest,
     SaveDraftRequest,
@@ -68,6 +69,7 @@ from skillforge.services import (
     set_observation,
     start_attempt,
     submit_attempt,
+    update_assignment_accommodation,
 )
 from skillforge.validation import validation_errors
 
@@ -384,6 +386,23 @@ def post_invitation(
             accommodation_seconds=body.accommodation_seconds,
             correlation_id=cid(request),
         ),
+    )
+
+
+@app.patch("/api/v1/assignments/{assignment_id}")
+def patch_assignment(
+    assignment_id: UUID,
+    body: PatchAssignmentRequest,
+    request: Request,
+    actor: dict = requires("assessments.invite"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return update_assignment_accommodation(
+        session,
+        actor,
+        assignment_id,
+        body.accommodation_seconds,
+        correlation_id=cid(request),
     )
 
 
