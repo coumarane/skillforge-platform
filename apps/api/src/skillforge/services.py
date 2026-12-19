@@ -37,7 +37,7 @@ from skillforge.logic import (
     transition_workspace,
     validate_workspace_spec,
 )
-from skillforge.permissions import PERMISSIONS, ROLE_PERMISSIONS
+from skillforge.permissions import PERMISSIONS, PLATFORM_ADMINISTRATOR_PERMISSIONS, ROLE_PERMISSIONS
 
 INVITATION_ISSUER = "urn:skillforge:invitation"
 
@@ -329,9 +329,9 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
     ).first()
     permissions = _permissions(session, row["user_id"], row["organization_id"])
     if row["candidate_id"] is not None:
-        permissions |= {"attempts.take", "reports.read", "candidates.export"}
+        permissions |= ROLE_PERMISSIONS["candidate"]
     if platform and row["candidate_id"] is None:
-        permissions |= {"platform.organizations.manage", "platform.audit.read"}
+        permissions |= PLATFORM_ADMINISTRATOR_PERMISSIONS
         apply_context(
             session,
             organization_id=str(row["organization_id"]) if row["organization_id"] else None,
@@ -393,10 +393,16 @@ def dev_login(session: Session, email: str, correlation_id: str) -> dict[str, st
 
 
 def require(principal: dict[str, Any], permission: str) -> None:
-    if principal["organization_id"] is None and principal["candidate_id"] is None and not permission.startswith("platform."):
+    require_any(principal, (permission,))
+
+
+def require_any(principal: dict[str, Any], permissions: tuple[str, ...]) -> None:
+    """Passes when the principal holds at least one of `permissions`. Organization permissions need an active organization."""
+    platform_only = all(permission.startswith("platform.") for permission in permissions)
+    if principal["organization_id"] is None and principal["candidate_id"] is None and not platform_only:
         raise OrganizationRequired("choose an organization first")
-    if permission not in principal["permissions"]:
-        raise PermissionDenied(f"missing permission {permission}")
+    if not set(permissions) & principal["permissions"]:
+        raise PermissionDenied(f"missing permission {' or '.join(permissions)}")
 
 
 def create_challenge(
@@ -562,7 +568,7 @@ def create_event_with_item(
     window_end: datetime,
     correlation_id: str,
 ) -> dict[str, Any]:
-    require(principal, "assessments.write")
+    require(principal, "assessments.schedule")
     version = _one(
         session,
         "SELECT id, state FROM challenge_versions WHERE id = :id",
