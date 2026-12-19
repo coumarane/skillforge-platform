@@ -209,6 +209,23 @@ def endpoints(state):
     return {f"{name}:{port}": command(state, "port", name, str(port)).strip() for name, ports in PORTS.items() for port in ports}
 
 
+def remove_temporary(state):
+    """Remove only this project's temporary directory. Missing directories are success."""
+    project = state["project"]
+    if not re.fullmatch(r"skillforge-[0-9a-f]{32}", project):
+        raise ValueError("temporary directory does not belong to this environment")
+    temporary = Path(state["temporary"])
+    if not temporary.exists():
+        return
+    resolved = temporary.resolve()
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if resolved == temp_root or temp_root not in resolved.parents:
+        raise ValueError("refusing to remove a path outside this environment's temporary directory")
+    if not resolved.name.startswith(project + "-"):
+        raise ValueError("temporary directory does not belong to this environment")
+    shutil.rmtree(resolved)
+
+
 def stop(state, cleanup=False):
     # Exact random project plus its generated config: never global prune.
     command(state, "down", *(["--volumes"] if cleanup else []))
@@ -252,7 +269,7 @@ def main():
     elif args.action in ("stop", "cleanup"):
         stop(state, args.action == "cleanup")
         if args.action == "cleanup":
-            os.rmdir(state["temporary"])  # refuses to destroy unexpected temporary content
+            remove_temporary(state)
             Path(state["compose"]).unlink()
             STATE.unlink()
     elif args.action == "serve":

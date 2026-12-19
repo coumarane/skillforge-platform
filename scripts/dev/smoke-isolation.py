@@ -87,7 +87,4 @@ with tempfile.TemporaryDirectory(prefix="skillforge-runtime-check-", dir=env.ROO
             if path.exists():
                 state = env.read_state(path)
                 env.stop(state, True)
-                try:
-                    Path(state["temporary"]).rmdir()
-                except OSError:
-                    print("Nonempty owned temporary directory preserved:", state["temporary"])
+                env.remove_temporary(state)

@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import shutil
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from unittest.mock import patch
@@ -81,6 +83,32 @@ def test_runtime_ports_and_projects(tmp_path):
     finally:
         for state in states:
             Path(state["temporary"]).rmdir()
+
+
+def test_cleanup_removes_node_files_only_for_its_project(tmp_path):
+    project = "skillforge-" + "a" * 32
+    owned = Path(tempfile.mkdtemp(prefix=project + "-"))
+    other = Path(tempfile.mkdtemp(prefix="skillforge-" + "b" * 32 + "-"))
+    try:
+        cache = owned / "node-compile-cache"
+        cache.mkdir()
+        (cache / "entry").write_text("node")
+        (other / "keep").write_text("other")
+        env.remove_temporary({"project": project, "temporary": str(owned)})
+        assert not owned.exists()
+        assert (other / "keep").read_text() == "other"
+        env.remove_temporary({"project": project, "temporary": str(owned)})
+        foreign = tmp_path / "not-this-project"
+        foreign.mkdir()
+        with pytest.raises(ValueError):
+            env.remove_temporary({"project": project, "temporary": str(foreign)})
+        assert foreign.is_dir()
+        with pytest.raises(ValueError):
+            env.remove_temporary({"project": project, "temporary": tempfile.gettempdir()})
+        assert Path(tempfile.gettempdir()).is_dir()
+    finally:
+        if other.exists():
+            shutil.rmtree(other)
 
 
 def test_cleanup_is_project_scoped():
