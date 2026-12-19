@@ -353,12 +353,55 @@ def describe_event(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def list_events(session: Session, principal: dict[str, Any]) -> dict[str, Any]:
+    require(principal, "assessments.read")
+    if principal["candidate_id"] is not None or principal["organization_id"] is None:
+        raise NotFound("not found")
+    rows = session.execute(
+        text(
+            """
+            SELECT * FROM assessment_events
+            WHERE organization_id = :organization_id
+            ORDER BY window_start DESC, id DESC
+            LIMIT 50
+            """
+        ),
+        {"organization_id": principal["organization_id"]},
+    ).mappings()
+    return {"data": [describe_event(dict(row)) for row in rows], "page": {"nextCursor": None, "limit": 50}}
+
+
 def get_event(session: Session, principal: dict[str, Any], event_id: UUID) -> dict[str, Any]:
     require(principal, "assessments.read")
     row = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
     if row is None:
         raise NotFound("not found")
     return describe_event(row)
+
+
+def open_event(session: Session, principal: dict[str, Any], event_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "assessments.schedule")
+    row = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
+    if row is None:
+        raise NotFound("not found")
+    if row["status"] == "open":
+        return describe_event(row)
+    if row["status"] not in {"draft", "scheduled"}:
+        raise Conflict("only a draft or scheduled event can be opened")
+    session.execute(
+        text("UPDATE assessment_events SET status = 'open' WHERE id = :id AND status IN ('draft', 'scheduled')"),
+        {"id": event_id},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.open",
+        resource_type="assessment_event",
+        resource_id=str(event_id),
+        correlation_id=correlation_id,
+    )
+    return get_event(session, principal, event_id)
 
 
 def create_event(

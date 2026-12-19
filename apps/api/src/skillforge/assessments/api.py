@@ -110,6 +110,11 @@ def post_assessment_item(
     )
 
 
+@router.get("/api/v1/events")
+def get_events(actor: dict = requires("assessments.read"), session: Session = Depends(get_session)) -> dict:
+    return service.list_events(session, actor)
+
+
 @router.post("/api/v1/events")
 def post_event(
     body: CreateEventRequest,
@@ -138,6 +143,16 @@ def get_event_route(
     session: Session = Depends(get_session),
 ) -> dict:
     return service.get_event(session, actor, event_id)
+
+
+@router.post("/api/v1/events/{event_id}:open")
+def post_open_event(
+    event_id: UUID,
+    request: Request,
+    actor: dict = requires("assessments.schedule"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.open_event(session, actor, event_id, cid(request))
 
 
 @router.post("/api/v1/events/{event_id}:cancel")
