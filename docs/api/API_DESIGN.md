@@ -108,7 +108,7 @@ When `Idempotency-Key` is present, the server stores `(organization, principal, 
 | POST | `/organizations` | `platform.organizations.manage` |
 | GET | `/organizations` | `platform.organizations.manage` |
 | GET | `/organizations/{id}` | member of that org, or platform manage |
-| PATCH | `/organizations/{id}` | `org.settings.manage` |
+| PATCH | `/organizations/{id}` | `org.settings.manage`; also `org.retention.manage` when `retentionDays` is present |
 | POST | `/organizations/{id}:suspend` | `platform.organizations.manage` |
 | GET | `/members` | `org.members.manage`; other staff get the reduced DTO (name and roles, no email) |
 | GET | `/members/{id}` | `org.members.manage` |
@@ -119,6 +119,10 @@ When `Idempotency-Key` is present, the server stores `(organization, principal, 
 | GET, POST | `/member-invitations` | `org.members.manage` |
 | POST | `/member-invitations/{id}:revoke` | `org.members.manage` |
 | POST | `/auth/login:invitation` | public; body `{ "token" }`; starts sign-in that accepts a staff invitation |
+
+`GET /organizations/{id}` returns `{ id, slug, name, status, region, retentionDays, invitationTtlHours, branding, quotas, version }`. A new organization has `retentionDays = 180` and `region = local`. A staff session reads only its active organization; any other id is 404. A platform administrator with `platform.organizations.manage` may read any organization. A candidate session gets 404.
+
+`PATCH /organizations/{id}` requires the current `version`. The body may set `retentionDays` (1–3650), `region` (a recorded label), `invitationTtlHours` (null or 1–720), `quotas` (`members`, `activeAttempts`, `workspaceSlots`) and `branding` (`logoAssetId`, `accentColor` as `#RRGGBB` or empty, `candidateFacingName`). Branding cannot store HTML and is size-bounded. A stale `version` returns 409. Cross-tenant ids return 404. Changing retention does not rewrite existing `retention_delete_at` values.
 
 Staff members join by invitation only. The contract, including how the invitation is bound to an OIDC identity, is [specs/001-staff-members-and-invitations](../../specs/001-staff-members-and-invitations/spec.md).
 | GET, POST | `/teams` | `org.teams.manage` |
@@ -134,9 +138,13 @@ Staff list DTOs do not include candidate emails. Candidate endpoints are separat
 | GET, PATCH | `/candidates/{id}` | `candidates.read`, `candidates.write` |
 | POST | `/candidates/{id}:export` | `candidates.export` and the row is self or the actor has org-level export |
 | POST | `/candidates/{id}:delete` | `candidates.delete` |
+| POST | `/candidates/{id}:hold` | `candidates.delete` |
+| POST | `/candidates/{id}:release-hold` | `candidates.delete` |
 | GET, POST | `/positions` | `candidates.read`, `candidates.write` |
 
 Delete is asynchronous. The response is 202 with a job id once the job model exists; Phase 1 may run deletion synchronously if the object count is small and still return the resulting status. The backlog allows either as long as the acceptance criteria hold.
+
+`POST /candidates/{id}:hold` and `POST /candidates/{id}:release-hold` set or clear `legalHold` and return `{ candidateId, legalHold }`. A held candidate cannot be deleted. Cross-tenant ids return 404. The retention job is a later issue.
 
 ### Challenges
 

@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
+
+_ACCENT = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_REGION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_HTML = re.compile(r"[<>]")
+BRANDING_MAX_BYTES = 2048
 
 
 class ApiModel(BaseModel):
@@ -81,3 +88,75 @@ class ObservationRequest(ApiModel):
 
 class WorkspaceRequest(ApiModel):
     spec: dict[str, Any] = Field(default_factory=dict)
+
+
+class OrganizationBranding(ApiModel):
+    logo_asset_id: UUID | None = None
+    accent_color: str = Field(default="", max_length=7)
+    candidate_facing_name: str = Field(default="", max_length=200)
+
+    @field_validator("accent_color")
+    @classmethod
+    def accent_is_hex_or_empty(cls, value: str) -> str:
+        if value == "" or _ACCENT.fullmatch(value):
+            return value
+        raise ValueError("accent color must be #RRGGBB or empty")
+
+    @field_validator("candidate_facing_name")
+    @classmethod
+    def name_has_no_html(cls, value: str) -> str:
+        if _HTML.search(value):
+            raise ValueError("branding cannot store HTML")
+        return value
+
+
+class OrganizationQuotas(ApiModel):
+    members: int | None = Field(default=None, ge=0, le=1_000_000)
+    active_attempts: int | None = Field(default=None, ge=0, le=1_000_000)
+    workspace_slots: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class PatchOrganizationRequest(ApiModel):
+    version: int = Field(ge=1, le=1_000_000)
+    retention_days: int | None = Field(default=None, ge=1, le=3650)
+    region: str | None = Field(default=None, min_length=1, max_length=64)
+    invitation_ttl_hours: int | None = Field(default=None, ge=1, le=720)
+    quotas: OrganizationQuotas | None = None
+    branding: OrganizationBranding | None = None
+
+    @field_validator("region")
+    @classmethod
+    def region_is_a_label(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if not _REGION.fullmatch(value):
+            raise ValueError("region must be a recorded label")
+        return value
+
+    @field_validator("branding")
+    @classmethod
+    def branding_is_bounded(cls, value: OrganizationBranding | None) -> OrganizationBranding | None:
+        if value is None:
+            return value
+        encoded = json.dumps(value.model_dump(mode="json", by_alias=True), separators=(",", ":"))
+        if len(encoded.encode()) > BRANDING_MAX_BYTES:
+            raise ValueError("branding exceeds the size limit")
+        return value
+
+
+class OrganizationResponse(ApiModel):
+    id: UUID
+    slug: str
+    name: str
+    status: str
+    region: str
+    retention_days: int
+    invitation_ttl_hours: int | None
+    branding: dict[str, Any]
+    quotas: dict[str, Any]
+    version: int
+
+
+class CandidateHoldResponse(ApiModel):
+    candidate_id: UUID
+    legal_hold: bool
