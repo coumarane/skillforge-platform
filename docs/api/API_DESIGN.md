@@ -228,6 +228,8 @@ Response 201 includes the assignment id and the invitation expiry. It does **not
 | GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor` |
 | POST | `/manual-reviews` | `assessments.score` |
 
+Each invitation creates one assignment for one candidate. A candidate session that posts another candidate's `assignmentId`, or reads another candidate's attempt, receives 404. The two assignment ids on the same event stay distinct.
+
 Attempt response, candidate view:
 
 ```json
