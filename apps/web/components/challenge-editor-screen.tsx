@@ -44,7 +44,16 @@ type VersionView = {
   tags?: string[];
   categoryId?: string | null;
   categoryName?: string | null;
+  assets?: AssetRow[];
   version: number;
+};
+
+type AssetRow = {
+  id: string;
+  kind: string;
+  visibility: string;
+  mediaType: string;
+  byteSize: number;
 };
 
 type CategoryRow = { id: string; name: string };
@@ -55,6 +64,7 @@ type PreviewView = {
   title: string;
   instructionsMarkdown: string;
   publicConfig: { options?: { id: string; markdown: string }[] };
+  assets?: AssetRow[];
 };
 
 type ChallengeRow = { id: string };
@@ -110,8 +120,44 @@ function CandidatePreview({ preview }: { preview: PreviewView }) {
           ))}
         </ol>
       ) : null}
+      {(preview.assets ?? []).length > 0 ? (
+        <ul className="grid gap-2">
+          {(preview.assets ?? []).map((asset) => (
+            <li key={asset.id} className="text-sm">
+              {asset.kind} · {asset.mediaType}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
+}
+
+async function uploadAsset(versionId: string, kind: string, file: File) {
+  const csrf = document.cookie
+    .split("; ")
+    .find((part) => part.startsWith("sf_csrf="))
+    ?.slice("sf_csrf=".length);
+  const body = new FormData();
+  body.set("kind", kind);
+  body.set("file", file);
+  const response = await fetch(`/api/v1/challenge-versions/${versionId}/assets`, {
+    method: "POST",
+    credentials: "include",
+    headers: csrf ? { "x-csrf-token": decodeURIComponent(csrf) } : undefined,
+    body,
+  });
+  const text = await response.text();
+  let payload: { detail?: string; title?: string; correlationId?: string } | null = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    throw new ApiError(payload?.detail || payload?.title || `Request failed (${response.status})`, response.status, payload?.correlationId ?? null);
+  }
+  return payload as AssetRow;
 }
 
 export function ChallengeEditorScreen() {
@@ -162,6 +208,8 @@ export function ChallengeEditorScreen() {
     },
   });
   const [selectedPrerequisites, setSelectedPrerequisites] = useState<string[]>([]);
+  const [assetKind, setAssetKind] = useState("starter");
+  const [assetFile, setAssetFile] = useState<File | null>(null);
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -296,6 +344,20 @@ export function ChallengeEditorScreen() {
       notify.success(challengeMessages.categoryCreated);
       form.setValue("categoryName", "");
       await queryClient.invalidateQueries({ queryKey: categoriesKey });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const upload = useMutation({
+    mutationFn: () => {
+      const version = versionQuery.data;
+      if (!version) throw new Error("missing version");
+      if (!assetFile) throw new Error(challengeMessages.assetFileRequired);
+      return uploadAsset(version.id, assetKind, assetFile);
+    },
+    onSuccess: async () => {
+      notify.success(challengeMessages.assetUploaded);
+      setAssetFile(null);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
     },
     onError: (error) => notify.error(error),
   });
@@ -596,6 +658,58 @@ export function ChallengeEditorScreen() {
                   </li>
                 ))}
               </ul>
+            )}
+          </CardBody>
+        </Card>
+      ) : null}
+      {canWrite ? (
+        <Card>
+          <CardHeader title={challengeMessages.assets} description={challengeMessages.assetsHint} />
+          <CardBody>
+            {(version.assets ?? []).length === 0 ? (
+              <p className="mb-4 text-sm text-muted">{challengeMessages.assetsEmpty}</p>
+            ) : (
+              <ul className="mb-4 grid gap-2 text-sm">
+                {(version.assets ?? []).map((asset) => (
+                  <li key={asset.id}>
+                    {asset.kind} · {asset.visibility} · {asset.mediaType}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {editable ? (
+              <form
+                className="grid max-w-xl gap-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  upload.mutate();
+                }}
+              >
+                <Field label={challengeMessages.assetKind}>
+                  <Select value={assetKind} onChange={(event) => setAssetKind(event.target.value)}>
+                    <option value="starter">{challengeMessages.assetStarter}</option>
+                    <option value="resource">{challengeMessages.assetResource}</option>
+                    <option value="setup">{challengeMessages.assetSetup}</option>
+                    <option value="test">{challengeMessages.assetTest}</option>
+                    <option value="policy">{challengeMessages.assetPolicy}</option>
+                    <option value="solution">{challengeMessages.assetSolution}</option>
+                  </Select>
+                </Field>
+                <Field label={challengeMessages.assetFile} hint={challengeMessages.assetFileHint}>
+                  <Input
+                    type="file"
+                    accept=".txt,.md,.json,.pdf,.zip,.png,.jpg,.jpeg,text/plain,text/markdown,application/json,application/pdf,application/zip,image/png,image/jpeg"
+                    onChange={(event) => setAssetFile(event.target.files?.[0] ?? null)}
+                  />
+                </Field>
+                <div>
+                  <Button type="submit" pending={upload.isPending}>
+                    {challengeMessages.assetUpload}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <p className="text-sm text-muted">{challengeMessages.assetsFrozen}</p>
             )}
           </CardBody>
         </Card>
