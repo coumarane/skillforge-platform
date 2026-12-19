@@ -8,15 +8,15 @@ The human assigns exactly one operator and writes exactly one assignment block i
 
 ````text
 ```skillforge-assignment
-{"repository":"coumarane/skillforge-platform","issue":42,"operator":"coumarane","agent":"codex","session":"1c05312a-846a-4084-ad2e-0e30758310c8","state":"active"}
+{"repository":"coumarane/skillforge-platform","issue":42,"operator":"coumarane","agent":"cursor","session":"1c05312a-846a-4084-ad2e-0e30758310c8","state":"active"}
 ```
 ````
 
 Use a new UUID for every implementation session (`python3 -c 'import uuid; print(uuid.uuid4())'`). The operator is the exact GitHub login; the agent is a stable tool identifier. The human reviews and enters these values. The block is an authorization record, not an atomic distributed lock or cryptographic proof of its editor. Protect issue-edit access accordingly.
 
 ```sh
-scripts/worktrees/check-ownership.sh 42 --operator coumarane --agent codex --session SESSION_UUID
-scripts/worktrees/new-worktree.sh 42 --operator coumarane --agent codex --session SESSION_UUID --kind feat --description invitation-redeem
+scripts/worktrees/check-ownership.sh 42 --operator coumarane --agent cursor --session SESSION_UUID
+scripts/worktrees/new-worktree.sh 42 --operator coumarane --agent cursor --session SESSION_UUID --kind feat --description invitation-redeem
 scripts/worktrees/list-worktrees.sh
 ```
 
@@ -31,7 +31,7 @@ Creation uses local `main`, never silently fetches or resets it. Verify its appr
 The human first changes the matching assignment block state to `released`, after the previous session has stopped. Closed issues are allowed for released cleanup. Then:
 
 ```sh
-scripts/worktrees/remove-worktree.sh 42 --operator coumarane --agent codex --session SESSION_UUID --path ../skillforge-worktrees/feat-42-invitation-redeem
+scripts/worktrees/remove-worktree.sh 42 --operator coumarane --agent cursor --session SESSION_UUID --path ../skillforge-worktrees/feat-42-invitation-redeem
 ```
 
 Removal requires the exact reserved secondary worktree, branch and session, correct repository, and no tracked, untracked or ignored changes. Clean up that environment first; ignored `.venv`, `.local`, build output and secrets are deliberately protected. Removal without a branch-deletion flag preserves the branch.

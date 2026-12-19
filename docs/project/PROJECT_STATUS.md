@@ -14,7 +14,7 @@ The Phase 0 product and architecture baseline is in `docs/`. The collaboration f
 
 A local control plane and a staff/exam UI exist under `apps/`. The original implementation reported 13 API tests and a manual browser flow. Independent remediation evidence, including disposable PostgreSQL tests, lives in [the remediation report](../reviews/001-remediation-report.md). Historical browser results are not treated as an independent rerun. That is not a completed Phase 1. Staff sign in through OIDC with Keycloak in the local stack (issue #2). The web app has a design system with light and dark themes (issue #3). Staff with several organizations choose and switch the active one (issue #7). Staff work inside an application shell whose navigation follows the role in the active organization (issue #4); most of its screens are placeholders. Every API route declares its permission, checked against the SRS permission catalog by tests (issue #10). Untrusted code execution is off.
 
-The product roadmap and backlog remain `docs/product/IMPLEMENTATION_ROADMAP.md` and `docs/product/PRODUCT_BACKLOG.md`.
+Work proceeds under the operating model approved on 2026-12-19 (Claude Code specifies and reviews, Cursor implements, the owner approves and merges); the order of work is `docs/project/PHASE1_IMPLEMENTATION_PLAN.md`, and the latest full assessment is `docs/project/STATUS_HANDOVER_2026-12-19.md`. The product roadmap and backlog remain `docs/product/IMPLEMENTATION_ROADMAP.md` and `docs/product/PRODUCT_BACKLOG.md`.
 
 ## Not in force yet
 
