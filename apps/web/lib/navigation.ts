@@ -60,6 +60,14 @@ export const NAVIGATION: readonly NavItem[] = [
     anyOf: ["org.members.manage"],
   },
   {
+    id: "teams",
+    label: "Teams",
+    description: "Group staff so scheduling can refer to a team.",
+    path: "/settings/teams",
+    section: "organization",
+    anyOf: ["org.teams.manage"],
+  },
+  {
     id: "settings",
     label: "Settings",
     description: "Organization profile, branding and retention.",
