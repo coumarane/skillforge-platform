@@ -25,6 +25,21 @@
 
 Custom methods that are not CRUD use a colon suffix, for example `POST /challenge-versions/{id}:publish`. This keeps verbs out of the resource namespace and makes the action auditable.
 
+### Request validation and code layout
+
+Approved by the owner on 2026-12-19 (S1). It applies to every route that is added or rebuilt; #67 brings the existing routes in line.
+
+| Topic | Rule |
+| --- | --- |
+| Request bodies | Each body-taking route declares a Pydantic v2 model. Models use `ConfigDict(extra="forbid", str_strip_whitespace=True)`, camelCase JSON aliases (`alias_generator=to_camel`, `populate_by_name=True`) and explicit bounds (`max_length`, `ge`/`le`, enums as `Literal` or `Enum`). No handler takes `dict` or reads `request.json()` itself. |
+| Query and path | Typed parameters: `UUID` for ids, `Literal` for enumerated filters, bounded `int` for `limit`. |
+| Responses | Each route declares `response_model`. The response model is the allowlist of fields: a field not in the model is never serialized. Candidate and staff projections are separate models, never one model with optional confidential fields. |
+| Validation errors | 422 `urn:skillforge:problem:validation`. `errors[]` holds `{ "field": "/options/0/markdown", "code": "string_too_long", "message": "…" }`, with `field` as a JSON Pointer into the request. The input value is never echoed, so a token or answer key cannot reach a log or a response. A malformed path id is also 422. |
+| Domain errors | Raised as `SkillForgeError` subclasses from `errors.py`; handlers do not build problem bodies. New problem types are added to `errors.py` and to this document in the same change. |
+| Access | Every route uses exactly one of `requires`, `signed_in`, `public` from `authorization.py` (`SECURITY_ARCHITECTURE.md` §4); the route inventory test applies to routers. |
+| Code layout | New domain code lives in a package per module named in `AGENTS.md`: `skillforge/<module>/api.py` (an `APIRouter`, declarations, request/response models in `schemas.py`), `service.py` (domain logic, no FastAPI or HTTP types), and SQL in the service or a `repository.py`. `main.py` only includes routers. No new code goes into `services.py`; code moves out of it when an issue rebuilds that area, not in a separate big-bang refactor. |
+| Transactions | One database transaction per request, opened by `get_session`. Services do not commit. Side effects that must survive a crash (mail, scoring) go through the outbox (ADR 0006). |
+
 ### Problem document
 
 ```json
@@ -91,10 +106,17 @@ Filters are explicit query parameters: `status`, `type`, `difficulty`, `q` for a
 | GET | `/organizations/{id}` | member of that org, or platform manage |
 | PATCH | `/organizations/{id}` | `org.settings.manage` |
 | POST | `/organizations/{id}:suspend` | `platform.organizations.manage` |
-| GET | `/members` | `org.members.manage` or any staff session for a reduced DTO |
-| POST | `/members` | `org.members.manage` |
-| POST | `/members/{id}:suspend` | `org.members.manage` |
+| GET | `/members` | `org.members.manage`; other staff get the reduced DTO (name and roles, no email) |
+| GET | `/members/{id}` | `org.members.manage` |
 | PUT | `/members/{id}/roles` | `org.members.manage` |
+| POST | `/members/{id}:suspend` | `org.members.manage` |
+| POST | `/members/{id}:reactivate` | `org.members.manage` |
+| DELETE | `/members/{id}` | `org.members.manage` (status `removed`; the row stays for audit) |
+| GET, POST | `/member-invitations` | `org.members.manage` |
+| POST | `/member-invitations/{id}:revoke` | `org.members.manage` |
+| POST | `/auth/login:invitation` | public; body `{ "token" }`; starts sign-in that accepts a staff invitation |
+
+Staff members join by invitation only. The contract, including how the invitation is bound to an OIDC identity, is [specs/001-staff-members-and-invitations](../../specs/001-staff-members-and-invitations/spec.md).
 | GET, POST | `/teams` | `org.teams.manage` |
 | POST | `/teams/{id}/members` | `org.teams.manage` |
 
