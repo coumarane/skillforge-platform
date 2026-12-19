@@ -230,7 +230,7 @@ A `BEFORE INSERT OR UPDATE OR DELETE` trigger rejects criteria changes when the 
 
 `assessment_items(id, assessment_id, challenge_version_id, organization_id, position, weight, mandatory)`.
 
-The item's `challenge_version_id` must reference a `published` version. Enforced in the service and with a trigger, because a foreign key cannot express "target row's state".
+The item's `challenge_version_id` must reference a `published` version. Enforced in the service and with a trigger, because a foreign key cannot express "target row's state". The same trigger rejects item inserts, updates, and deletes when the parent assessment is not `draft`. Prototype event creation inserts the assessment as `draft`, adds the item, then publishes the assessment.
 
 `assessment_events(id, organization_id, assessment_id, mode asynchronous|live, window_start, window_end, status draft|scheduled|open|closed|cancelled, timestamps)`.
 

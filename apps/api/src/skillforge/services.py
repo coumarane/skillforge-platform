@@ -711,7 +711,7 @@ def create_event_with_item(
             INSERT INTO assessments (
               id, organization_id, title, status, duration_seconds, tools_policy, documentation_policy
             ) VALUES (
-              :id, :organization_id, :title, 'published', :duration_seconds,
+              :id, :organization_id, :title, 'draft', :duration_seconds,
               'No external collaboration.', 'Language documentation is allowed.'
             )
             """
@@ -739,6 +739,10 @@ def create_event_with_item(
             "version_id": version_id,
             "organization_id": organization_id,
         },
+    )
+    session.execute(
+        text("UPDATE assessments SET status = 'published', updated_at = now() WHERE id = :id"),
+        {"id": assessment_id},
     )
     session.execute(
         text(

@@ -70,6 +70,31 @@ class CreateChallengeRequest(ApiModel):
     author_notes: str = Field(default="", max_length=8000)
 
 
+class CreateAssessmentRequest(ApiModel):
+    title: str = Field(min_length=1, max_length=200)
+    duration_seconds: int = Field(default=3600, ge=60, le=86400)
+    passing_threshold_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    randomize_order: bool = False
+    tools_policy: str = Field(default="", max_length=4000)
+    documentation_policy: str = Field(default="", max_length=4000)
+
+
+class PatchAssessmentRequest(ApiModel):
+    version: int = Field(ge=1)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    duration_seconds: int | None = Field(default=None, ge=60, le=86400)
+    passing_threshold_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    randomize_order: bool | None = None
+    tools_policy: str | None = Field(default=None, max_length=4000)
+    documentation_policy: str | None = Field(default=None, max_length=4000)
+
+
+class AddAssessmentItemRequest(ApiModel):
+    challenge_version_id: UUID
+    weight: Decimal = Field(gt=0, le=Decimal("1000"))
+    mandatory: bool = True
+
+
 class CreateEventRequest(ApiModel):
     challenge_version_id: UUID
     title: str = Field(min_length=1, max_length=200)

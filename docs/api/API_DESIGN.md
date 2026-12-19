@@ -193,6 +193,8 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 | GET, POST | `/assessments` | `assessments.read`, `assessments.write` |
 | GET, PATCH | `/assessments/{id}` | same, PATCH requires `version` |
 | POST | `/assessments/{id}/items` | `assessments.write` |
+
+`POST /assessments` creates a draft template with title, duration, optional pass threshold, and `randomizeOrder`. An unset threshold stores scores later without a pass flag. `POST /assessments/{id}/items` accepts only a published challenge version and a weight greater than 0. Cross-tenant ids return 404.
 | POST | `/events` | `assessments.schedule` |
 | GET | `/events/{id}` | `assessments.read` |
 | POST | `/events/{id}:cancel` | `assessments.schedule` |

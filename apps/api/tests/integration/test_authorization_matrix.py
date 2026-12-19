@@ -46,6 +46,15 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         "GET /api/v1/assets/{asset_id}": ("GET", f"/api/v1/assets/{some()}", None),
         "GET /api/v1/challenge-categories": ("GET", "/api/v1/challenge-categories", None),
         "POST /api/v1/challenge-categories": ("POST", "/api/v1/challenge-categories", {"name": f"Probe {uuid4().hex[:8]}"}),
+        "GET /api/v1/assessments": ("GET", "/api/v1/assessments", None),
+        "POST /api/v1/assessments": ("POST", "/api/v1/assessments", {"title": "Probe template"}),
+        "GET /api/v1/assessments/{assessment_id}": ("GET", f"/api/v1/assessments/{some()}", None),
+        "PATCH /api/v1/assessments/{assessment_id}": ("PATCH", f"/api/v1/assessments/{some()}", {"version": 1, "title": "Probe"}),
+        "POST /api/v1/assessments/{assessment_id}/items": (
+            "POST",
+            f"/api/v1/assessments/{some()}/items",
+            {"challengeVersionId": some(), "weight": 1},
+        ),
         "POST /api/v1/events": (
             "POST",
             "/api/v1/events",
