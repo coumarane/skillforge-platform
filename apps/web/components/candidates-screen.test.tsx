@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/components/query-provider";
 import { StaffSessionContext, type Me } from "@/lib/session";
@@ -55,5 +56,34 @@ describe("CandidatesScreen", () => {
     );
     expect(await screen.findByRole("cell", { name: "Writer Candidate" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Withdraw Writer Candidate" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+  });
+
+  it("withdraws a candidate when the session holds candidates.write", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/candidates") return json(listed);
+      if (path === "/api/v1/candidates/c-1:withdraw" && init?.method === "POST") {
+        return json({ id: "c-1", displayName: "Writer Candidate", email: "writer@example.test", status: "withdrawn" });
+      }
+      return json({ detail: "not found" });
+    });
+    const recruiter = me(["candidates.read", "candidates.write"], ["recruiter"]);
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me: recruiter, organization: acme, permissions: new Set(recruiter.permissions) }}>
+          <CandidatesScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Withdraw Writer Candidate" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Withdraw Writer Candidate" }));
+    await user.click(await screen.findByRole("button", { name: "Withdraw" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/candidates/c-1:withdraw")).toBe(true);
+    });
   });
 });

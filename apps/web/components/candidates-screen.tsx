@@ -1,9 +1,10 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/state";
 import { StatusBadge } from "@/components/ui/status";
 import { notify } from "@/components/ui/toast";
@@ -43,16 +44,47 @@ async function downloadExport(candidateId: string) {
   URL.revokeObjectURL(url);
 }
 
+function canWithdraw(status: string) {
+  return status === "invited" || status === "active";
+}
+
+function canArchive(status: string) {
+  return status === "active" || status === "withdrawn";
+}
+
+function candidateName(row: CandidateRow) {
+  return row.displayName || candidateMessages.unnamed;
+}
+
 export function CandidatesScreen() {
   const { organization, permissions } = useStaffSession();
+  const queryClient = useQueryClient();
   const canExport = permissions.has("candidates.export");
+  const canWrite = permissions.has("candidates.write");
+  const candidatesKey = ["org", organization.slug, "candidates"] as const;
   const candidates = useQuery({
-    queryKey: ["org", organization.slug, "candidates"],
+    queryKey: candidatesKey,
     queryFn: () => api<{ data: CandidateRow[] }>("/api/v1/candidates"),
   });
   const exportOne = useMutation({
     mutationFn: downloadExport,
     onSuccess: () => notify.success(candidateMessages.exported),
+  });
+  const withdraw = useMutation({
+    mutationFn: (id: string) => api(`/api/v1/candidates/${id}:withdraw`, { method: "POST" }),
+    onSuccess: async () => {
+      notify.success(candidateMessages.withdrawn);
+      await queryClient.invalidateQueries({ queryKey: candidatesKey });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const archive = useMutation({
+    mutationFn: (id: string) => api(`/api/v1/candidates/${id}:archive`, { method: "POST" }),
+    onSuccess: async () => {
+      notify.success(candidateMessages.archived);
+      await queryClient.invalidateQueries({ queryKey: candidatesKey });
+    },
+    onError: (error) => notify.error(error),
   });
 
   return (
@@ -73,18 +105,50 @@ export function CandidatesScreen() {
         <DataTable
           caption={candidateMessages.title}
           columns={[
-            { id: "name", header: candidateMessages.columnName, cell: (row) => row.displayName || candidateMessages.unnamed },
+            { id: "name", header: candidateMessages.columnName, cell: (row) => candidateName(row) },
             { id: "email", header: candidateMessages.columnEmail, cell: (row) => row.email || "—" },
             { id: "status", header: candidateMessages.columnStatus, cell: (row) => <StatusBadge>{row.status}</StatusBadge> },
-            ...(canExport
+            ...(canWrite || canExport
               ? [
                   {
-                    id: "export",
-                    header: candidateMessages.export,
+                    id: "actions",
+                    header: candidateMessages.columnActions,
                     cell: (row: CandidateRow) => (
-                      <Button type="button" size="sm" variant="secondary" pending={exportOne.isPending} onClick={() => exportOne.mutate(row.id)}>
-                        {candidateMessages.export}
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        {canWrite && canWithdraw(row.status) ? (
+                          <ConfirmDialog
+                            trigger={
+                              <Button type="button" size="sm" variant="secondary">
+                                {candidateMessages.withdraw} {candidateName(row)}
+                              </Button>
+                            }
+                            title={candidateMessages.withdrawTitle}
+                            description={candidateMessages.withdrawBody}
+                            confirmLabel={candidateMessages.withdraw}
+                            tone="danger"
+                            onConfirm={() => withdraw.mutateAsync(row.id)}
+                          />
+                        ) : null}
+                        {canWrite && canArchive(row.status) ? (
+                          <ConfirmDialog
+                            trigger={
+                              <Button type="button" size="sm" variant="secondary">
+                                {candidateMessages.archive} {candidateName(row)}
+                              </Button>
+                            }
+                            title={candidateMessages.archiveTitle}
+                            description={candidateMessages.archiveBody}
+                            confirmLabel={candidateMessages.archive}
+                            tone="danger"
+                            onConfirm={() => archive.mutateAsync(row.id)}
+                          />
+                        ) : null}
+                        {canExport ? (
+                          <Button type="button" size="sm" variant="secondary" pending={exportOne.isPending} onClick={() => exportOne.mutate(row.id)}>
+                            {candidateMessages.export}
+                          </Button>
+                        ) : null}
+                      </div>
                     ),
                   },
                 ]
