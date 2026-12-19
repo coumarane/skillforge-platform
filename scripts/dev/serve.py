@@ -37,7 +37,9 @@ def prepare_web_copy(project):
 
 def serve(state, endpoints):
     env = os.environ.copy()
-    config = json.loads(Path(state["compose"]).read_text())["services"]["postgres"]["environment"]
+    compose = json.loads(Path(state["compose"]).read_text())["services"]
+    config = compose["postgres"]["environment"]
+    minio = compose["minio"]["environment"]
     address = endpoints["postgres:5432"]
     app_password = secrets.token_hex(24)
     env.update(
@@ -45,6 +47,9 @@ def serve(state, endpoints):
         DATABASE_URL=f"postgresql+psycopg://skillforge_app:{app_password}@{address}/{config['POSTGRES_DB']}",
         SKILLFORGE_APP_DB_PASSWORD=app_password,
         REDIS_URL="redis://" + endpoints["valkey:6379"] + "/0",
+        SKILLFORGE_S3_ENDPOINT="http://" + endpoints["minio:9000"],
+        SKILLFORGE_S3_ACCESS_KEY=minio["MINIO_ROOT_USER"],
+        SKILLFORGE_S3_SECRET_KEY=minio["MINIO_ROOT_PASSWORD"],
         SKILLFORGE_EXECUTION_ENABLED="false",
         TMPDIR=state["temporary"],
     )

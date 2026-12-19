@@ -202,10 +202,11 @@ A `BEFORE UPDATE` trigger rejects changes to content columns when `OLD.state` is
 | `id`, `challenge_version_id`, `organization_id` | |
 | `visibility` | `public \| confidential` |
 | `kind` | `starter \| resource \| setup \| test \| policy \| solution` |
-| `object_key`, `checksum_sha256`, `media_type`, `byte_size` | |
+| `bucket` | `skillforge-assets` or `skillforge-confidential`. Chosen by the API from `kind`. |
+| `object_key`, `checksum_sha256`, `media_type`, `byte_size` | The application generates the key. Clients never submit a raw key. |
 | timestamps | |
 
-Confidential kinds `test`, `policy`, and `solution` cannot be inserted with `visibility = public`. A check constraint enforces that.
+Confidential kinds `test`, `policy`, and `solution` cannot be inserted with `visibility = public`. A check constraint enforces that. Forced row-level security lets staff see every asset in the organization and lets a candidate session select only `public` rows. A freeze trigger rejects asset changes when the parent version is `published` or `archived`.
 
 `evaluation_criteria`:
 

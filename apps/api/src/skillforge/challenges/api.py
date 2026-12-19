@@ -1,14 +1,17 @@
-"""HTTP routes for challenge categories and version lifecycle."""
+"""HTTP routes for challenge categories, assets, and version lifecycle."""
 
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from skillforge.authorization import requires
-from skillforge.challenges import categories
+from skillforge.challenges import assets, categories
 from skillforge.challenges import service as challenge_service
 from skillforge.db import get_session
+from skillforge.errors import ValidationFailed
 from skillforge.schemas import CreateCategoryRequest
 
 router = APIRouter()
@@ -67,3 +70,37 @@ def post_challenge_version(
     session: Session = Depends(get_session),
 ) -> dict:
     return challenge_service.draft_new_version(session, actor, challenge_id, cid(request))
+
+
+@router.post("/api/v1/challenge-versions/{version_id}/assets")
+async def post_asset(
+    version_id: UUID,
+    request: Request,
+    kind: Literal["starter", "resource", "setup", "test", "policy", "solution"] = Form(),
+    file: UploadFile = File(),
+    actor: dict = requires("challenges.write"),
+    session: Session = Depends(get_session),
+) -> dict:
+    body = await file.read()
+    media_type = (file.content_type or "").split(";")[0].strip().lower()
+    if not media_type:
+        raise ValidationFailed("media type is required")
+    return assets.upload_asset(
+        session,
+        actor,
+        version_id=version_id,
+        kind=kind,
+        media_type=media_type,
+        body=body,
+        correlation_id=cid(request),
+    )
+
+
+@router.get("/api/v1/assets/{asset_id}")
+def get_asset(
+    asset_id: UUID,
+    actor: dict = requires("challenges.read", "attempts.take"),
+    session: Session = Depends(get_session),
+) -> Response:
+    metadata, body = assets.download_asset(session, actor, asset_id)
+    return Response(content=body, media_type=metadata["mediaType"])

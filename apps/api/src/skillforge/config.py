@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     cors_origins: str = Field(default="http://localhost:3000", alias="SKILLFORGE_CORS_ORIGINS")
     rate_limit_login_per_minute: int = Field(default=20, alias="RATE_LIMIT_LOGIN_PER_MINUTE")
     rate_limit_redeem_per_minute: int = Field(default=10, alias="RATE_LIMIT_REDEEM_PER_MINUTE")
+    s3_endpoint: str = Field(default="", alias="SKILLFORGE_S3_ENDPOINT")
+    s3_access_key: str = Field(default="", alias="SKILLFORGE_S3_ACCESS_KEY")
+    s3_secret_key: str = Field(default="", alias="SKILLFORGE_S3_SECRET_KEY")
+    s3_assets_bucket: str = Field(default="skillforge-assets", alias="SKILLFORGE_S3_ASSETS_BUCKET")
+    s3_confidential_bucket: str = Field(default="skillforge-confidential", alias="SKILLFORGE_S3_CONFIDENTIAL_BUCKET")
 
     def model_post_init(self, _context: object) -> None:
         if self.env == "production" and (not self.session_secret or self.dev_login_enabled):

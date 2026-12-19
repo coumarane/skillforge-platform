@@ -173,10 +173,12 @@ Status transitions: `invited → active | withdrawn`, `active → withdrawn | ar
 | POST | `/challenge-versions/{id}:archive` | `challenges.publish` |
 | POST | `/challenges/{id}:duplicate` | `challenges.write` |
 | GET | `/challenge-versions/{id}:preview` | `challenges.write` |
-| POST | `/challenge-versions/{id}/assets` | `challenges.write` |
-| GET | `/assets/{id}` | Authorized public asset, or `challenges.solutions.read` for confidential |
+| POST | `/challenge-versions/{id}/assets` | `challenges.write`. Multipart `kind` and `file`. The API chooses the bucket and object key. |
+| GET | `/assets/{id}` | `challenges.read` or `attempts.take`. Public assets stream to authorized callers. Confidential assets require `challenges.solutions.read`. Candidate sessions receive 404 for confidential ids. Responses never include `objectKey` or `bucket`. |
 
 The candidate attempt DTO does not use these challenge routes. It uses the attempt projection, which cannot be switched into confidential mode by a query parameter.
+
+`POST /challenge-versions/{id}/assets` stores a public object in `skillforge-assets` and a confidential object in `skillforge-confidential`. Size above 20 MiB is 413 `urn:skillforge:problem:payload-too-large`. An unknown kind or media type is 422. `GET /assets/{id}` streams the bytes after authorization.
 
 `POST /challenge-versions/{id}:submit-review` moves a draft to `in_review`. `POST /challenge-versions/{id}:publish` accepts a draft or in-review version. `POST /challenge-versions/{id}:archive` archives a published version without changing instructions, options or criteria. `POST /challenges/{id}/versions` copies the latest published or archived version into a new draft. A published instruction body cannot be updated.
 
