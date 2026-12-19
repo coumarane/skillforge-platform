@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from skillforge.audit.api import router as audit_router
 from skillforge.authorization import SESSION_COOKIE, public, requires, signed_in
 from skillforge.candidates.api import router as candidates_router
+from skillforge.challenges.api import router as challenges_router
 from skillforge.config import get_settings
 from skillforge.db import get_engine, get_session
 from skillforge.errors import SkillForgeError
@@ -116,6 +117,7 @@ app = create_app()
 app.include_router(organizations_router)
 app.include_router(teams_router)
 app.include_router(candidates_router)
+app.include_router(challenges_router)
 app.include_router(audit_router)
 
 
@@ -326,6 +328,7 @@ def post_challenge(body: CreateChallengeRequest, request: Request, actor: dict =
         rubric_max=body.rubric_max,
         skills=body.skills,
         tags=body.tags,
+        category_id=body.category_id,
         criteria=[item.model_dump(mode="json", by_alias=False) for item in body.criteria],
         author_notes=body.author_notes,
         correlation_id=cid(request),

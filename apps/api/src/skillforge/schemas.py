@@ -47,6 +47,11 @@ class RubricCriterion(ApiModel):
     notes: str = Field(default="", max_length=4000)
 
 
+class CreateCategoryRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=80)
+    parent_id: UUID | None = None
+
+
 class CreateChallengeRequest(ApiModel):
     slug: str = Field(min_length=1, max_length=80)
     type: str = Field(min_length=1, max_length=64)
@@ -60,6 +65,7 @@ class CreateChallengeRequest(ApiModel):
     rubric_max: Decimal = Field(default=Decimal("1"), gt=0, le=Decimal("1000"))
     skills: list[str] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    category_id: UUID | None = None
     criteria: list[RubricCriterion] = Field(default_factory=list, max_length=20)
     author_notes: str = Field(default="", max_length=8000)
 

@@ -163,6 +163,7 @@ Status transitions: `invited → active | withdrawn`, `active → withdrawn | ar
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET, POST | `/challenges` | `challenges.read`, `challenges.write` |
+| GET, POST | `/challenge-categories` | `challenges.read`, `challenges.write` |
 | GET | `/challenges/{id}` | `challenges.read` |
 | POST | `/challenges/{id}/versions` | `challenges.write` |
 | GET | `/challenge-versions/{id}` | `challenges.read` for public projection; authors receive confidential fields |
@@ -177,7 +178,7 @@ Status transitions: `invited → active | withdrawn`, `active → withdrawn | ar
 
 The candidate attempt DTO does not use these challenge routes. It uses the attempt projection, which cannot be switched into confidential mode by a query parameter.
 
-`POST /challenges` looks up `type` in the challenge type registry. An unknown key, including a workspace type that is not registered in Phase 1, returns 422 `urn:skillforge:problem:validation` with `errors[]` naming `/type`. The public projection is an allowlist built by the type, never a denylist of known secret keys. A draft stores options, the confidential correct option, difficulty, duration, skills and tags. Instructions and option Markdown reject raw HTML. `GET /challenge-versions/{id}` returns the public projection to `challenges.read`. Authors and callers with `challenges.solutions.read` also receive `configuration` with the answer key. The candidate attempt DTO never includes `correctOptionIds`.
+`POST /challenges` looks up `type` in the challenge type registry. An unknown key, including a workspace type that is not registered in Phase 1, returns 422 `urn:skillforge:problem:validation` with `errors[]` naming `/type`. The public projection is an allowlist built by the type, never a denylist of known secret keys. A draft stores options, the confidential correct option, difficulty, duration, skills, tags, category and maximum score. Difficulty is one of `beginner`, `intermediate`, `advanced`, `expert`. Instructions and option Markdown reject raw HTML. `GET /challenge-versions/{id}` returns the public projection to `challenges.read`. Authors and callers with `challenges.solutions.read` also receive `configuration` with the answer key. The candidate attempt DTO never includes `correctOptionIds`.
 
 `POST /challenges` for `free_text` and `scenario` may include named `criteria` with `key`, `name`, `weight`, `maxScore` and confidential `notes`, plus `authorNotes`. Weights persist on `evaluation_criteria`. Candidate attempt JSON omits criteria notes and author notes.
 
