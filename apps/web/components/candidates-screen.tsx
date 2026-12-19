@@ -7,7 +7,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/state";
 import { StatusBadge } from "@/components/ui/status";
 import { notify } from "@/components/ui/toast";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, idempotencyKeyFor, releaseIdempotencyKey } from "@/lib/api";
 import { candidateMessages } from "@/lib/messages";
 import { useStaffSession } from "@/lib/session";
 
@@ -18,19 +18,22 @@ async function downloadExport(candidateId: string) {
     .split("; ")
     .find((part) => part.startsWith("sf_csrf="))
     ?.slice("sf_csrf=".length);
-  const response = await fetch(`/api/v1/candidates/${candidateId}:export`, {
+  const path = `/api/v1/candidates/${candidateId}:export`;
+  const body = "{}";
+  const response = await fetch(path, {
     method: "POST",
     credentials: "include",
     headers: {
       "content-type": "application/json",
       "x-csrf-token": decodeURIComponent(csrf || ""),
-      "idempotency-key": crypto.randomUUID(),
+      "idempotency-key": idempotencyKeyFor("POST", path, body),
     },
-    body: "{}",
+    body,
   });
   if (!response.ok) {
     throw new ApiError(`Request failed (${response.status})`, response.status, response.headers.get("x-correlation-id"));
   }
+  releaseIdempotencyKey("POST", path, body);
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

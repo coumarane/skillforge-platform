@@ -126,7 +126,7 @@ Typography and spacing use Tailwind's scale only. No one-off pixel margins unles
 
 TanStack Query is the server-state cache. Query keys start with the organization slug or the attempt id so a switch of organization drops the cache.
 
-Mutations that must not double-fire (start attempt, submit, publish, redeem invitation) send an `Idempotency-Key`. The client generates a UUID v7 per user action and reuses it on retry of that action.
+Mutations that must not double-fire (start attempt, submit, publish, redeem invitation) send an `Idempotency-Key`. The client generates a UUID v7 per user action and reuses it on retry of that action. `lib/api.ts` holds the key for a method, path and body until that request succeeds, then drops it so the next action gets a new key.
 
 Forms use React Hook Form and Zod. The Zod schema for a challenge config is the client-side mirror of the API schema. The server remains the authority. A 422 renders field errors from the problem `errors` extension.
 
