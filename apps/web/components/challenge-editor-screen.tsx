@@ -1,0 +1,309 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { ErrorState, Skeleton } from "@/components/ui/state";
+import { Callout, StatusBadge } from "@/components/ui/status";
+import { notify } from "@/components/ui/toast";
+import { ApiError, api } from "@/lib/api";
+import { challengeMessages } from "@/lib/messages";
+import { organizationHref } from "@/lib/navigation";
+import { useStaffSession } from "@/lib/session";
+
+type ChallengeDetail = {
+  id: string;
+  slug: string;
+  versions: { id: string; versionNumber: number; state: string; type: string; title: string }[];
+};
+
+type VersionView = {
+  id: string;
+  challengeId: string;
+  state: string;
+  type: string;
+  title: string;
+  instructionsMarkdown: string;
+  publicConfig: { options?: { id: string; markdown: string }[] };
+  configuration?: { correctOptionIds?: string[]; correctBoolean?: boolean; scoring?: string };
+  version: number;
+};
+
+type PreviewView = {
+  id: string;
+  type: string;
+  title: string;
+  instructionsMarkdown: string;
+  publicConfig: { options?: { id: string; markdown: string }[] };
+};
+
+const schema = z.object({
+  title: z.string().trim().min(1, challengeMessages.required).max(200),
+  instructionsMarkdown: z.string().trim().min(1, challengeMessages.required).max(20000),
+  optionA: z.string().trim().max(4000),
+  optionB: z.string().trim().max(4000),
+  optionC: z.string().trim().max(4000),
+  correct: z.string().min(1, challengeMessages.required),
+});
+
+type Values = z.infer<typeof schema>;
+
+function stateBadge(state: string) {
+  if (state === "published") return { tone: "success" as const, label: challengeMessages.statePublished };
+  if (state === "in_review") return { tone: "info" as const, label: challengeMessages.stateReview };
+  if (state === "archived") return { tone: "warning" as const, label: challengeMessages.stateArchived };
+  return { tone: "neutral" as const, label: challengeMessages.stateDraft };
+}
+
+function CandidatePreview({ preview }: { preview: PreviewView }) {
+  const options = preview.publicConfig.options ?? [];
+  return (
+    <section aria-labelledby="candidate-preview" className="grid gap-3 rounded-lg border border-border bg-surface p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="candidate-preview" className="text-base font-semibold">
+          {challengeMessages.preview}
+        </h2>
+        <StatusBadge tone="info">{challengeMessages.previewBadge}</StatusBadge>
+      </div>
+      <p className="text-sm text-muted">{challengeMessages.previewHint}</p>
+      <h3 className="text-lg font-semibold">{preview.title}</h3>
+      <p className="whitespace-pre-wrap text-sm">{preview.instructionsMarkdown}</p>
+      {options.length > 0 ? (
+        <ol className="grid gap-2">
+          {options.map((option) => (
+            <li key={option.id} className="rounded-md border border-border px-3 py-2 text-sm">
+              <span className="font-medium uppercase">{option.id}.</span> {option.markdown}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </section>
+  );
+}
+
+export function ChallengeEditorScreen() {
+  const params = useParams<{ challengeId: string }>();
+  const challengeId = params.challengeId;
+  const { organization, permissions } = useStaffSession();
+  const queryClient = useQueryClient();
+  const canWrite = permissions.has("challenges.write");
+  const canPublish = permissions.has("challenges.publish");
+
+  const challengeQuery = useQuery({
+    queryKey: ["org", organization.slug, "challenges", challengeId],
+    queryFn: () => api<ChallengeDetail>(`/api/v1/challenges/${challengeId}`),
+  });
+  const latest = challengeQuery.data?.versions[0];
+  const versionQuery = useQuery({
+    queryKey: ["org", organization.slug, "challenge-versions", latest?.id],
+    queryFn: () => api<VersionView>(`/api/v1/challenge-versions/${latest?.id}`),
+    enabled: Boolean(latest?.id),
+  });
+  const previewQuery = useQuery({
+    queryKey: ["org", organization.slug, "challenge-preview", latest?.id],
+    queryFn: () => api<PreviewView>(`/api/v1/challenge-versions/${latest?.id}:preview`),
+    enabled: Boolean(latest?.id) && canWrite,
+  });
+
+  const form = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { title: "", instructionsMarkdown: "", optionA: "", optionB: "", optionC: "", correct: "a" },
+  });
+
+  useEffect(() => {
+    const version = versionQuery.data;
+    if (!version) return;
+    const options = version.publicConfig.options ?? [];
+    form.reset({
+      title: version.title,
+      instructionsMarkdown: version.instructionsMarkdown,
+      optionA: options[0]?.markdown ?? "",
+      optionB: options[1]?.markdown ?? "",
+      optionC: options[2]?.markdown ?? "",
+      correct: version.configuration?.correctOptionIds?.[0] ?? (version.configuration?.correctBoolean === false ? "false" : "a"),
+    });
+  }, [form, versionQuery.data]);
+
+  const save = useMutation({
+    mutationFn: (values: Values) => {
+      const version = versionQuery.data;
+      if (!version) throw new Error("missing version");
+      const body: Record<string, unknown> = {
+        version: version.version,
+        title: values.title,
+        instructionsMarkdown: values.instructionsMarkdown,
+      };
+      if (version.type === "single_choice" || version.type === "multiple_choice") {
+        const options = [
+          { id: "a", markdown: values.optionA },
+          { id: "b", markdown: values.optionB },
+        ];
+        if (values.optionC) options.push({ id: "c", markdown: values.optionC });
+        body.options = options;
+        body.correctOptionIds = version.type === "multiple_choice" ? values.correct.split(",").map((item) => item.trim()) : [values.correct];
+      }
+      if (version.type === "true_false") body.correctOptionIds = [values.correct];
+      return api<VersionView>(`/api/v1/challenge-versions/${version.id}`, { method: "PATCH", body: JSON.stringify(body) });
+    },
+    onSuccess: async () => {
+      notify.success(challengeMessages.saved);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+    },
+    onError: (error) => notify.error(error),
+  });
+
+  const publish = useMutation({
+    mutationFn: () => api(`/api/v1/challenge-versions/${latest?.id}:publish`, { method: "POST" }),
+    onSuccess: async () => {
+      notify.success(challengeMessages.published);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+    },
+    onError: (error) => notify.error(error),
+  });
+
+  if (challengeQuery.isPending || (latest && versionQuery.isPending)) {
+    return (
+      <div aria-busy="true" className="grid gap-3">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-40" />
+      </div>
+    );
+  }
+  if (challengeQuery.isError || versionQuery.isError) {
+    const error = (challengeQuery.error ?? versionQuery.error) as unknown;
+    return (
+      <ErrorState
+        title={challengeMessages.notFound}
+        message={error instanceof ApiError ? error.message : undefined}
+        correlationId={error instanceof ApiError ? error.correlationId : null}
+        onRetry={() => {
+          void challengeQuery.refetch();
+          void versionQuery.refetch();
+        }}
+      />
+    );
+  }
+
+  const version = versionQuery.data;
+  if (!version) {
+    return <ErrorState title={challengeMessages.notFound} />;
+  }
+  const editable = canWrite && (version.state === "draft" || version.state === "in_review");
+  const state = stateBadge(version.state);
+  const preview = previewQuery.data;
+  const previewSafe = preview && !JSON.stringify(preview).includes("correctOptionIds") ? preview : null;
+
+  return (
+    <div className="grid gap-6">
+      <PageHeader
+        title={version.title}
+        description={challengeQuery.data?.slug}
+        actions={<StatusBadge tone={state.tone}>{state.label}</StatusBadge>}
+      />
+      <Link href={organizationHref(organization.slug, "/challenges")} className="text-sm text-accent underline">
+        {challengeMessages.back}
+      </Link>
+      {!canWrite ? <Callout title={challengeMessages.readOnly} /> : null}
+      {editable ? (
+        <Card>
+          <CardHeader title={challengeMessages.createTitle} description={challengeMessages.createDescription} />
+          <CardBody>
+            <form className="grid max-w-2xl gap-4" onSubmit={form.handleSubmit((values) => save.mutate(values))} noValidate>
+              <Field label={challengeMessages.itemTitle} error={form.formState.errors.title?.message}>
+                <Input {...form.register("title")} />
+              </Field>
+              <Field label={challengeMessages.instructions} error={form.formState.errors.instructionsMarkdown?.message}>
+                <Textarea {...form.register("instructionsMarkdown")} />
+              </Field>
+              {version.type === "single_choice" || version.type === "multiple_choice" ? (
+                <>
+                  <Field label={challengeMessages.optionA} error={form.formState.errors.optionA?.message}>
+                    <Input {...form.register("optionA")} />
+                  </Field>
+                  <Field label={challengeMessages.optionB} error={form.formState.errors.optionB?.message}>
+                    <Input {...form.register("optionB")} />
+                  </Field>
+                  <Field label={challengeMessages.optionC} error={form.formState.errors.optionC?.message}>
+                    <Input {...form.register("optionC")} />
+                  </Field>
+                  <Field label={challengeMessages.correct} error={form.formState.errors.correct?.message}>
+                    {version.type === "single_choice" ? (
+                      <Select {...form.register("correct")}>
+                        <option value="a">A</option>
+                        <option value="b">B</option>
+                        <option value="c">C</option>
+                      </Select>
+                    ) : (
+                      <Input {...form.register("correct")} />
+                    )}
+                  </Field>
+                </>
+              ) : null}
+              {version.type === "true_false" ? (
+                <Field label={challengeMessages.correct} error={form.formState.errors.correct?.message}>
+                  <Select {...form.register("correct")}>
+                    <option value="true">{challengeMessages.correctTrue}</option>
+                    <option value="false">{challengeMessages.correctFalse}</option>
+                  </Select>
+                </Field>
+              ) : null}
+              <div className="flex flex-wrap gap-3">
+                <Button type="submit" pending={save.isPending}>
+                  {challengeMessages.saveDraft}
+                </Button>
+                {canPublish ? (
+                  <ConfirmDialog
+                    trigger={<Button variant="secondary">{challengeMessages.publish}</Button>}
+                    title={challengeMessages.publishTitle}
+                    description={challengeMessages.publishBody}
+                    confirmLabel={challengeMessages.publish}
+                    onConfirm={() => publish.mutateAsync()}
+                  />
+                ) : null}
+              </div>
+            </form>
+          </CardBody>
+        </Card>
+      ) : canPublish && (version.state === "draft" || version.state === "in_review") ? (
+        <ConfirmDialog
+          trigger={<Button>{challengeMessages.publish}</Button>}
+          title={challengeMessages.publishTitle}
+          description={challengeMessages.publishBody}
+          confirmLabel={challengeMessages.publish}
+          onConfirm={() => publish.mutateAsync()}
+        />
+      ) : null}
+      {canWrite && version.configuration ? (
+        <Callout title={challengeMessages.authorKey}>
+          <p>{challengeMessages.authorKeyHint}</p>
+          <p className="mt-2 font-mono text-xs">
+            {(version.configuration.correctOptionIds ?? []).join(", ") ||
+              (version.configuration.correctBoolean === true
+                ? challengeMessages.correctTrue
+                : version.configuration.correctBoolean === false
+                  ? challengeMessages.correctFalse
+                  : "—")}
+          </p>
+        </Callout>
+      ) : null}
+      {previewSafe ? <CandidatePreview preview={previewSafe} /> : null}
+      {canWrite && previewQuery.isError ? (
+        <ErrorState
+          message={previewQuery.error instanceof ApiError ? previewQuery.error.message : undefined}
+          correlationId={previewQuery.error instanceof ApiError ? previewQuery.error.correlationId : null}
+          onRetry={() => void previewQuery.refetch()}
+        />
+      ) : null}
+    </div>
+  );
+}

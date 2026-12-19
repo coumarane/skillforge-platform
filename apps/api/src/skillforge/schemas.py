@@ -74,6 +74,22 @@ class CreateChallengeRequest(ApiModel):
     author_notes: str = Field(default="", max_length=8000)
 
 
+class PatchChallengeVersionRequest(ApiModel):
+    version: int = Field(ge=1)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    instructions_markdown: str | None = Field(default=None, max_length=20000)
+    difficulty: Literal["beginner", "intermediate", "advanced", "expert"] | None = None
+    estimated_duration_seconds: int | None = Field(default=None, ge=60, le=86400)
+    options: list[ChallengeOption] | None = Field(default=None, max_length=50)
+    correct_option_ids: list[str] | None = Field(default=None, max_length=50)
+    scoring: str | None = Field(default=None, max_length=64)
+    rubric_max: Decimal | None = Field(default=None, gt=0, le=Decimal("1000"))
+    skills: list[str] | None = Field(default=None, max_length=20)
+    tags: list[str] | None = Field(default=None, max_length=20)
+    criteria: list[RubricCriterion] | None = Field(default=None, max_length=20)
+    author_notes: str | None = Field(default=None, max_length=8000)
+
+
 class CreateAssessmentRequest(ApiModel):
     title: str = Field(min_length=1, max_length=200)
     duration_seconds: int = Field(default=3600, ge=60, le=86400)

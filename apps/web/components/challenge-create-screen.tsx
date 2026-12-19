@@ -1,0 +1,194 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody } from "@/components/ui/card";
+import { Field } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { notify } from "@/components/ui/toast";
+import { api } from "@/lib/api";
+import { challengeMessages } from "@/lib/messages";
+import { organizationHref } from "@/lib/navigation";
+import { useStaffSession } from "@/lib/session";
+
+const TYPES = ["single_choice", "multiple_choice", "true_false", "free_text", "scenario"] as const;
+
+const schema = z
+  .object({
+    slug: z
+      .string()
+      .trim()
+      .min(1, challengeMessages.required)
+      .max(80)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, challengeMessages.slugInvalid),
+    title: z.string().trim().min(1, challengeMessages.required).max(200),
+    type: z.enum(TYPES),
+    instructionsMarkdown: z.string().trim().min(1, challengeMessages.required).max(20000),
+    optionA: z.string().trim().max(4000),
+    optionB: z.string().trim().max(4000),
+    optionC: z.string().trim().max(4000),
+    correct: z.string(),
+    rubricMax: z.string(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.type === "single_choice" || value.type === "multiple_choice") {
+      if (!value.optionA) ctx.addIssue({ code: "custom", path: ["optionA"], message: challengeMessages.required });
+      if (!value.optionB) ctx.addIssue({ code: "custom", path: ["optionB"], message: challengeMessages.required });
+      if (!value.correct) ctx.addIssue({ code: "custom", path: ["correct"], message: challengeMessages.required });
+    }
+    if (value.type === "true_false" && value.correct !== "true" && value.correct !== "false") {
+      ctx.addIssue({ code: "custom", path: ["correct"], message: challengeMessages.required });
+    }
+    if ((value.type === "free_text" || value.type === "scenario") && !(Number(value.rubricMax) > 0)) {
+      ctx.addIssue({ code: "custom", path: ["rubricMax"], message: challengeMessages.required });
+    }
+  });
+
+type Values = z.infer<typeof schema>;
+
+function payload(values: Values) {
+  const body: Record<string, unknown> = {
+    slug: values.slug,
+    type: values.type,
+    title: values.title,
+    instructionsMarkdown: values.instructionsMarkdown,
+    difficulty: "intermediate",
+  };
+  if (values.type === "single_choice" || values.type === "multiple_choice") {
+    const options = [
+      { id: "a", markdown: values.optionA },
+      { id: "b", markdown: values.optionB },
+    ];
+    if (values.optionC) options.push({ id: "c", markdown: values.optionC });
+    body.options = options;
+    body.correctOptionIds = values.type === "multiple_choice" ? values.correct.split(",").map((item) => item.trim()) : [values.correct];
+  }
+  if (values.type === "true_false") body.correctOptionIds = [values.correct];
+  if (values.type === "free_text" || values.type === "scenario") body.rubricMax = Number(values.rubricMax);
+  return body;
+}
+
+export function ChallengeCreateScreen() {
+  const { organization, permissions } = useStaffSession();
+  const router = useRouter();
+  const form = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      slug: "",
+      title: "",
+      type: "single_choice",
+      instructionsMarkdown: "",
+      optionA: "",
+      optionB: "",
+      optionC: "",
+      correct: "a",
+      rubricMax: "1",
+    },
+  });
+  const type = form.watch("type");
+  const create = useMutation({
+    mutationFn: (values: Values) =>
+      api<{ challengeId: string; versionId: string }>("/api/v1/challenges", { method: "POST", body: JSON.stringify(payload(values)) }),
+    onSuccess: (created) => {
+      notify.success(challengeMessages.created);
+      router.push(organizationHref(organization.slug, `/challenges/${created.challengeId}`));
+    },
+    onError: (error) => notify.error(error),
+  });
+
+  if (!permissions.has("challenges.write")) {
+    return (
+      <div className="grid gap-4">
+        <PageHeader title={challengeMessages.createTitle} description={challengeMessages.readOnly} />
+        <Link href={organizationHref(organization.slug, "/challenges")} className="text-sm text-accent underline">
+          {challengeMessages.back}
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-6">
+      <PageHeader title={challengeMessages.createTitle} description={challengeMessages.createDescription} />
+      <Card>
+        <CardBody>
+          <form className="grid max-w-2xl gap-4" onSubmit={form.handleSubmit((values) => create.mutate(values))} noValidate>
+            <Field label={challengeMessages.slug} hint={challengeMessages.slugHint} error={form.formState.errors.slug?.message}>
+              <Input autoComplete="off" {...form.register("slug")} />
+            </Field>
+            <Field label={challengeMessages.itemTitle} error={form.formState.errors.title?.message}>
+              <Input {...form.register("title")} />
+            </Field>
+            <Field label={challengeMessages.type} error={form.formState.errors.type?.message}>
+              <Select {...form.register("type")}>
+                <option value="single_choice">{challengeMessages.typeSingle}</option>
+                <option value="multiple_choice">{challengeMessages.typeMultiple}</option>
+                <option value="true_false">{challengeMessages.typeTrueFalse}</option>
+                <option value="free_text">{challengeMessages.typeFreeText}</option>
+                <option value="scenario">{challengeMessages.typeScenario}</option>
+              </Select>
+            </Field>
+            <Field label={challengeMessages.instructions} error={form.formState.errors.instructionsMarkdown?.message}>
+              <Textarea {...form.register("instructionsMarkdown")} />
+            </Field>
+            {type === "single_choice" || type === "multiple_choice" ? (
+              <>
+                <Field label={challengeMessages.optionA} error={form.formState.errors.optionA?.message}>
+                  <Input {...form.register("optionA")} />
+                </Field>
+                <Field label={challengeMessages.optionB} error={form.formState.errors.optionB?.message}>
+                  <Input {...form.register("optionB")} />
+                </Field>
+                <Field label={challengeMessages.optionC} error={form.formState.errors.optionC?.message}>
+                  <Input {...form.register("optionC")} />
+                </Field>
+                <Field
+                  label={challengeMessages.correct}
+                  hint={type === "multiple_choice" ? "Comma-separated option ids, for example a,b." : undefined}
+                  error={form.formState.errors.correct?.message}
+                >
+                  {type === "single_choice" ? (
+                    <Select {...form.register("correct")}>
+                      <option value="a">A</option>
+                      <option value="b">B</option>
+                      <option value="c">C</option>
+                    </Select>
+                  ) : (
+                    <Input {...form.register("correct")} />
+                  )}
+                </Field>
+              </>
+            ) : null}
+            {type === "true_false" ? (
+              <Field label={challengeMessages.correct} error={form.formState.errors.correct?.message}>
+                <Select {...form.register("correct")}>
+                  <option value="true">{challengeMessages.correctTrue}</option>
+                  <option value="false">{challengeMessages.correctFalse}</option>
+                </Select>
+              </Field>
+            ) : null}
+            {type === "free_text" || type === "scenario" ? (
+              <Field label={challengeMessages.rubricMax} error={form.formState.errors.rubricMax?.message}>
+                <Input inputMode="decimal" {...form.register("rubricMax")} />
+              </Field>
+            ) : null}
+            <div className="flex flex-wrap gap-3">
+              <Button type="submit" pending={create.isPending}>
+                {challengeMessages.saveDraft}
+              </Button>
+              <Link href={organizationHref(organization.slug, "/challenges")} className="inline-flex h-9 items-center text-sm text-accent underline">
+                {challengeMessages.back}
+              </Link>
+            </div>
+          </form>
+        </CardBody>
+      </Card>
+    </div>
+  );
+}

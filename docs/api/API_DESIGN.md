@@ -191,6 +191,10 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 
 `POST /challenges` for `free_text` and `scenario` may include named `criteria` with `key`, `name`, `weight`, `maxScore` and confidential `notes`, plus `authorNotes`. Weights persist on `evaluation_criteria`. Candidate attempt JSON omits criteria notes and author notes.
 
+`GET /challenges` lists the latest version of each challenge in the active organization. `GET /challenges/{id}` returns the challenge slug and its versions. Neither response includes `correctOptionIds`. Cross-tenant ids return 404.
+
+`PATCH /challenge-versions/{id}` requires `challenges.write` and the current `version`. It updates a draft or in-review version, including options and the confidential answer key. A stale `version` is 409. A published or archived version is 409. Cross-tenant ids return 404.
+
 `GET /challenge-versions/{id}:preview` requires `challenges.write`. It returns the candidate projection: title, instructions, public configuration and public assets. It omits answer keys and confidential assets. Preview creates no attempt and writes no report. Cross-tenant ids return 404.
 
 `PUT /challenge-versions/{id}/prerequisites` replaces the prerequisite published version ids on a draft or in-review version. `GET /challenge-versions/{id}` returns those ids to callers with `challenges.read`. A published version rejects the replacement with 409. Cross-tenant ids return 404.

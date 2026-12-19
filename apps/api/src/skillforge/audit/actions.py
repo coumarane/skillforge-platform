@@ -32,6 +32,7 @@ ACTIONS: dict[str, frozenset[str]] = {
     "challenge.prerequisites": frozenset(),
     "challenge.publish": frozenset(),
     "challenge.submit_review": frozenset(),
+    "challenge.update": frozenset(),
     "invitation.issued": frozenset(),
     "invitation.redeemed": frozenset(),
     "member.invitation_revoked": frozenset(),
