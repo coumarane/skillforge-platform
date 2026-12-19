@@ -1,0 +1,160 @@
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from tests.helpers import login
+
+from skillforge.db import get_migration_engine
+
+
+def _publish_and_submit(client: TestClient) -> str:
+    login(client, "author@acme.test")
+    created = client.post(
+        "/api/v1/challenges",
+        json={
+            "slug": f"bg-{uuid4().hex[:8]}",
+            "type": "single_choice",
+            "title": "Primary key",
+            "options": [{"id": "a", "markdown": "A"}, {"id": "b", "markdown": "B"}],
+            "correctOptionIds": ["a"],
+        },
+    )
+    version_id = created.json()["versionId"]
+    client.post(f"/api/v1/challenge-versions/{version_id}:publish")
+    login(client, "recruiter@acme.test")
+    now = datetime.now(UTC)
+    event = client.post(
+        "/api/v1/events",
+        json={
+            "challengeVersionId": version_id,
+            "title": "Screen",
+            "durationSeconds": 1800,
+            "windowStart": (now - timedelta(minutes=5)).isoformat(),
+            "windowEnd": (now + timedelta(hours=2)).isoformat(),
+        },
+    )
+    invited = client.post(
+        "/api/v1/invitations",
+        json={"eventId": event.json()["eventId"], "email": f"bg-{uuid4().hex[:8]}@example.test", "displayName": "Casey"},
+    )
+    client.cookies.clear()
+    client.headers.pop("x-csrf-token", None)
+    redeemed = client.post("/api/v1/invitations:redeem", json={"token": invited.json()["token"]})
+    client.headers["x-csrf-token"] = redeemed.cookies["sf_csrf"]
+    started = client.post("/api/v1/attempts", json={"assignmentId": invited.json()["assignmentId"]})
+    attempt_id = started.json()["attemptId"]
+    view = client.get(f"/api/v1/attempts/{attempt_id}").json()
+    item_id = view["items"][0]["id"]
+    client.put(
+        f"/api/v1/attempts/{attempt_id}/items/{item_id}/draft",
+        json={"draft": {"optionId": "a"}, "draftVersion": view["items"][0]["draftVersion"]},
+    )
+    client.post(f"/api/v1/attempts/{attempt_id}:submit")
+    return attempt_id
+
+
+def test_platform_administrator_without_membership_can_sign_in_and_create_an_organization(client: TestClient) -> None:
+    login(client, "platform@skillforge.test")
+    me = client.get("/api/v1/me").json()
+    assert me["memberships"] == []
+    assert "platform.organizations.manage" in me["permissions"]
+    assert "candidates.read" not in me["permissions"]
+    created = client.post("/api/v1/organizations", json={"slug": f"org-{uuid4().hex[:8]}", "name": "New Org"})
+    assert created.status_code == 201, created.text
+    listed = client.get("/api/v1/organizations")
+    assert listed.status_code == 200
+    assert any(row["id"] == created.json()["id"] for row in listed.json()["data"])
+
+
+def test_organization_administrator_cannot_create_an_organization_or_grant_platform_power(client: TestClient) -> None:
+    login(client, "recruiter@acme.test")
+    refused = client.post("/api/v1/organizations", json={"slug": "nope", "name": "Nope"})
+    assert refused.status_code == 403
+    with get_migration_engine().begin() as connection:
+        count = connection.execute(text("SELECT count(*) FROM platform_administrators")).scalar_one()
+    login(client, "admin@acme.test")
+    assert client.get("/api/v1/members").status_code == 200
+    with get_migration_engine().begin() as connection:
+        assert connection.execute(text("SELECT count(*) FROM platform_administrators")).scalar_one() == count
+
+
+def test_submission_read_without_break_glass_is_denied_and_audited(client: TestClient) -> None:
+    attempt_id = _publish_and_submit(client)
+    login(client, "platform@skillforge.test")
+    denied = client.get(f"/api/v1/attempts/{attempt_id}/submissions")
+    assert denied.status_code == 403, denied.text
+    events = client.get("/api/v1/platform/audit-events")
+    assert events.status_code == 200
+    assert any(row["action"] == "authz.break_glass_required" for row in events.json()["data"])
+    missing_reason = client.post(
+        "/api/v1/break-glass",
+        json={"organizationId": str(uuid4()), "reason": "short", "durationMinutes": 15},
+    )
+    assert missing_reason.status_code == 422
+    with get_migration_engine().begin() as connection:
+        organization_id = connection.execute(text("SELECT id FROM organizations WHERE slug = 'acme'")).scalar_one()
+    opened = client.post(
+        "/api/v1/break-glass",
+        json={"organizationId": str(organization_id), "reason": "Incident review for support", "durationMinutes": 15},
+    )
+    assert opened.status_code == 201, opened.text
+    allowed = client.get(f"/api/v1/attempts/{attempt_id}/submissions")
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["data"]
+    events = client.get("/api/v1/platform/audit-events").json()["data"]
+    by_action = {row["action"]: row["seq"] for row in events}
+    assert by_action["break_glass.opened"] < by_action["break_glass.submission_read"]
+    assert "payload" not in str(events)
+    login(client, "interviewer@acme.test")
+    scored = client.get(f"/api/v1/attempts/{attempt_id}/submissions")
+    assert scored.status_code == 200, scored.text
+
+
+def test_expired_break_glass_grant_cannot_read_submissions(client: TestClient) -> None:
+    attempt_id = _publish_and_submit(client)
+    login(client, "platform@skillforge.test")
+    with get_migration_engine().begin() as connection:
+        organization_id = connection.execute(text("SELECT id FROM organizations WHERE slug = 'acme'")).scalar_one()
+        user_id = connection.execute(text("SELECT id FROM users WHERE email = 'platform@skillforge.test'")).scalar_one()
+        connection.execute(
+            text(
+                """
+                INSERT INTO break_glass_grants (id, user_id, organization_id, reason, expires_at)
+                VALUES (gen_random_uuid(), :user_id, :organization_id, 'Expired review window', now() - interval '1 minute')
+                """
+            ),
+            {"user_id": user_id, "organization_id": organization_id},
+        )
+    denied = client.get(f"/api/v1/attempts/{attempt_id}/submissions")
+    assert denied.status_code == 403
+
+
+def test_platform_administrator_can_suspend_an_organization_and_cannot_read_candidates(client: TestClient) -> None:
+    login(client, "platform@skillforge.test")
+    created = client.post("/api/v1/organizations", json={"slug": f"hold-{uuid4().hex[:8]}", "name": "Hold Org"})
+    assert created.status_code == 201, created.text
+    organization_id = created.json()["id"]
+    suspended = client.post(f"/api/v1/organizations/{organization_id}:suspend")
+    assert suspended.status_code == 200, suspended.text
+    assert suspended.json()["status"] == "suspended"
+    missing = client.post(f"/api/v1/organizations/{uuid4()}:suspend")
+    assert missing.status_code == 404
+    too_long = client.post(
+        "/api/v1/break-glass",
+        json={"organizationId": organization_id, "reason": "Need access for incident review", "durationMinutes": 61},
+    )
+    assert too_long.status_code == 422
+    refused = client.get("/api/v1/candidates")
+    assert refused.status_code == 403
+    unknown = client.get(f"/api/v1/attempts/{uuid4()}/submissions")
+    assert unknown.status_code == 404
+
+
+def test_staff_submission_read_hides_another_tenant(client: TestClient) -> None:
+    attempt_id = _publish_and_submit(client)
+    login(client, "interviewer@acme.test")
+    visible = client.get(f"/api/v1/attempts/{attempt_id}/submissions")
+    assert visible.status_code == 200, visible.text
+    hidden = client.get(f"/api/v1/attempts/{uuid4()}/submissions")
+    assert hidden.status_code == 404

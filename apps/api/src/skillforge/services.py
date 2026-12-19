@@ -88,6 +88,7 @@ STAFF_ACCOUNTS = {
     "interviewer@acme.test": ("Ivy Interviewer", "interviewer", False),
     "auditor@acme.test": ("Aud Auditor", "auditor", False),
 }
+PLATFORM_ACCOUNT = ("platform@skillforge.test", "Pat Platform")
 
 
 def seed(session: Session, identities: dict[str, tuple[str, str]] | None = None) -> dict[str, Any]:
@@ -205,6 +206,28 @@ def seed(session: Session, identities: dict[str, tuple[str, str]] | None = None)
                 "organization_id": organization_id,
             },
         )
+    platform_email, platform_name = PLATFORM_ACCOUNT
+    platform_id = uuid7()
+    issuer, subject = (identities or {}).get(platform_email, (LOCAL_ISSUER, platform_email))
+    session.execute(
+        text(
+            """
+            INSERT INTO users (id, issuer, subject, email, display_name)
+            VALUES (:id, :issuer, :subject, :email, :name)
+            ON CONFLICT (issuer, subject) DO NOTHING
+            """
+        ),
+        {"id": platform_id, "issuer": issuer, "subject": subject, "email": platform_email, "name": platform_name},
+    )
+    stored_platform = session.execute(
+        text("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject"),
+        {"issuer": issuer, "subject": subject},
+    ).scalar_one()
+    session.execute(
+        text("INSERT INTO platform_administrators (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING"),
+        {"user_id": stored_platform},
+    )
+    user_ids[platform_email] = stored_platform
     return {"organizationId": str(organization_id), "users": {key: str(value) for key, value in user_ids.items()}}
 
 
@@ -379,10 +402,12 @@ def require(principal: dict[str, Any], permission: str) -> None:
 
 def require_any(principal: dict[str, Any], permissions: tuple[str, ...]) -> None:
     """Passes when the principal holds at least one of `permissions`. Organization permissions need an active organization."""
-    platform_only = all(permission.startswith("platform.") for permission in permissions)
-    if principal["organization_id"] is None and principal["candidate_id"] is None and not platform_only:
+    held = set(permissions) & set(principal["permissions"])
+    platform_held = {permission for permission in held if permission.startswith("platform.")}
+    organization_permissions = tuple(permission for permission in permissions if not permission.startswith("platform."))
+    if principal["organization_id"] is None and principal["candidate_id"] is None and organization_permissions and not platform_held:
         raise OrganizationRequired("choose an organization first")
-    if not set(permissions) & principal["permissions"]:
+    if not held:
         raise PermissionDenied(f"missing permission {' or '.join(permissions)}")
 
 

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from skillforge.administration.api import router as administration_router
 from skillforge.audit.api import router as audit_router
 from skillforge.authorization import SESSION_COOKIE, public, requires, signed_in
 from skillforge.candidates.api import router as candidates_router
@@ -115,6 +116,7 @@ app = create_app()
 app.include_router(organizations_router)
 app.include_router(candidates_router)
 app.include_router(audit_router)
+app.include_router(administration_router)
 
 
 @app.middleware("http")

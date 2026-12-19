@@ -24,13 +24,14 @@ PORTS = {
 KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak:26.8.3"
 REALM = "skillforge"
 CLIENT_ID = "skillforge-web"
-# Demo staff accounts; emails must match skillforge.services.STAFF_ACCOUNTS.
+# Demo accounts. Staff emails must match skillforge.services.STAFF_ACCOUNTS; the platform account matches PLATFORM_ACCOUNT.
 STAFF = [
     ("admin@acme.test", "Ada", "Admin"),
     ("author@acme.test", "Grace", "Author"),
     ("recruiter@acme.test", "Rick", "Recruiter"),
     ("interviewer@acme.test", "Ivy", "Interviewer"),
     ("auditor@acme.test", "Aud", "Auditor"),
+    ("platform@skillforge.test", "Pat", "Platform"),
 ]
 
 
@@ -47,6 +48,10 @@ def keycloak_realm(client_secret, password):
         "resetPasswordAllowed": True,
         "rememberMe": False,
         "bruteForceProtected": True,
+        "otpPolicyType": "totp",
+        "otpPolicyAlgorithm": "HmacSHA1",
+        "otpPolicyDigits": 6,
+        "otpPolicyPeriod": 30,
         "smtpServer": {"host": "mailpit", "port": "1025", "from": "no-reply@skillforge.test", "fromDisplayName": "SkillForge"},
         "clients": [
             {
@@ -76,6 +81,7 @@ def keycloak_realm(client_secret, password):
                 "firstName": first,
                 "lastName": last,
                 "credentials": [{"type": "password", "value": password, "temporary": False}],
+                "requiredActions": ["CONFIGURE_TOTP"] if email == "platform@skillforge.test" else [],
             }
             for email, first, last in STAFF
         ],
@@ -260,7 +266,12 @@ def main():
         details = identity(state)
         print("Sign-in accounts (local only, password shared by all):")
         for email, _, _ in STAFF:
-            print("  " + email + ("  (also in Globex Research: choose an organization after sign-in)" if email == "admin@acme.test" else ""))
+            extra = ""
+            if email == "admin@acme.test":
+                extra = "  (also in Globex Research: choose an organization after sign-in)"
+            elif email == "platform@skillforge.test":
+                extra = "  (platform administrator, OTP required at Keycloak)"
+            print("  " + email + extra)
         print("Password: " + details["password"])
         print("Keycloak admin console: " + details["issuer"].rsplit("/realms/", 1)[0] + "/admin/ (user admin, password in the Compose file)")
     elif args.action == "health":

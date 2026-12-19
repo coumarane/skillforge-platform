@@ -353,7 +353,9 @@ CREATE POLICY t_tenant ON t
 
 `current_setting(..., true)` returns NULL when missing, the cast fails closed, and the policy matches nothing. That is the desired failure mode.
 
-Platform break-glass uses a second policy that also requires `app.platform_admin = 'on'` **and** `app.break_glass = 'on'`. Ordinary platform administration of the `organizations` table uses a dedicated policy on that table only, not a global bypass.
+Platform break-glass keeps the organization predicate and additionally requires `app.break_glass = 'on'` when `app.platform_admin = 'on'` and the caller has no active membership in that organization. A platform administrator who is also staff in the organization still reads through membership. Ordinary platform administration of the `organizations` table uses a dedicated policy on that table only, not a global bypass.
+
+`break_glass_grants(id, user_id, organization_id, reason, expires_at, revoked_at, created_at)` stores the reason and expiry. It does not store submission bodies.
 
 Candidate sessions set `app.current_candidate_id`. Policies on `assignments`, `attempts`, `attempt_items`, `submissions`, and `reports` add:
 

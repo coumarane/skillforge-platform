@@ -83,6 +83,16 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         ),
         "GET /api/v1/candidates/{candidate_id}": ("GET", f"/api/v1/candidates/{some()}", None),
         "PATCH /api/v1/candidates/{candidate_id}": ("PATCH", f"/api/v1/candidates/{some()}", {"displayName": "Probe"}),
+        "POST /api/v1/organizations": ("POST", "/api/v1/organizations", {"slug": f"probe-{uuid4().hex[:8]}", "name": "Probe"}),
+        "GET /api/v1/organizations": ("GET", "/api/v1/organizations", None),
+        "POST /api/v1/organizations/{organization_id}:suspend": ("POST", f"/api/v1/organizations/{some()}:suspend", None),
+        "POST /api/v1/break-glass": (
+            "POST",
+            "/api/v1/break-glass",
+            {"organizationId": some(), "reason": "Need access for incident review", "durationMinutes": 15},
+        ),
+        "GET /api/v1/platform/audit-events": ("GET", "/api/v1/platform/audit-events", None),
+        "GET /api/v1/attempts/{attempt_id}/submissions": ("GET", f"/api/v1/attempts/{some()}/submissions", None),
         "GET /api/v1/positions": ("GET", "/api/v1/positions", None),
         "POST /api/v1/positions": ("POST", "/api/v1/positions", {"title": "Probe role"}),
     }
