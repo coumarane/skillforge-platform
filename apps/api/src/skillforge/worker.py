@@ -7,6 +7,19 @@ from skillforge.db import session_factory
 from skillforge.services import evaluate_attempt
 
 celery_app = Celery("skillforge", broker=get_settings().redis_url, backend=get_settings().redis_url)
+celery_app.conf.beat_schedule = {
+    "dispatch-invitation-mail": {
+        "task": "skillforge.dispatch_invitation_mail",
+        "schedule": 2.0,
+    },
+}
+
+
+@celery_app.task(name="skillforge.dispatch_invitation_mail")
+def dispatch_invitation_mail_task() -> int:
+    from skillforge.notifications.dispatch import dispatch_invitation_mail
+
+    return dispatch_invitation_mail()
 
 
 @celery_app.task(name="skillforge.evaluate_attempt")

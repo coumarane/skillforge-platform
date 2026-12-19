@@ -42,6 +42,9 @@ def serve(state, endpoints):
     minio = compose["minio"]["environment"]
     address = endpoints["postgres:5432"]
     app_password = secrets.token_hex(24)
+    smtp_host, smtp_port = endpoints["mailpit:1025"].rsplit(":", 1)
+    if smtp_host in {"0.0.0.0", "::", "[::]"}:
+        smtp_host = "127.0.0.1"
     env.update(
         MIGRATION_DATABASE_URL=f"postgresql+psycopg://skillforge:{config['POSTGRES_PASSWORD']}@{address}/{config['POSTGRES_DB']}",
         DATABASE_URL=f"postgresql+psycopg://skillforge_app:{app_password}@{address}/{config['POSTGRES_DB']}",
@@ -50,6 +53,9 @@ def serve(state, endpoints):
         SKILLFORGE_S3_ENDPOINT="http://" + endpoints["minio:9000"],
         SKILLFORGE_S3_ACCESS_KEY=minio["MINIO_ROOT_USER"],
         SKILLFORGE_S3_SECRET_KEY=minio["MINIO_ROOT_PASSWORD"],
+        SKILLFORGE_SMTP_HOST=smtp_host,
+        SKILLFORGE_SMTP_PORT=smtp_port,
+        SKILLFORGE_SESSION_SECRET=env.get("SKILLFORGE_SESSION_SECRET") or secrets.token_hex(24),
         SKILLFORGE_EXECUTION_ENABLED="false",
         TMPDIR=state["temporary"],
     )
@@ -118,6 +124,8 @@ def serve(state, endpoints):
             pass_fds=(listener.fileno(),),
         )
         web = None
+        worker = None
+        beat = None
         try:
             web = subprocess.Popen(
                 ["node", str(ROOT / "scripts/dev/web-server.cjs")],
@@ -125,15 +133,35 @@ def serve(state, endpoints):
                 env=env,
                 pass_fds=(web_listener.fileno(),),
             )
+            worker = subprocess.Popen(
+                [str(python), "-m", "celery", "-A", "skillforge.worker", "worker", "--loglevel=INFO"],
+                cwd=ROOT / "apps/api",
+                env=env,
+            )
+            beat = subprocess.Popen(
+                [
+                    str(python),
+                    "-m",
+                    "celery",
+                    "-A",
+                    "skillforge.worker",
+                    "beat",
+                    "--loglevel=INFO",
+                    "--schedule",
+                    str(Path(state["temporary"]) / "celerybeat-schedule"),
+                ],
+                cwd=ROOT / "apps/api",
+                env=env,
+            )
             print("API: " + api_url, flush=True)
             print("Sign-in accounts: python3 scripts/dev/environment.py accounts", flush=True)
-            while api.poll() is None and web.poll() is None:
+            while api.poll() is None and web.poll() is None and worker.poll() is None and beat.poll() is None:
                 time.sleep(0.5)
             raise RuntimeError("a development server exited")
         except KeyboardInterrupt:
             pass
         finally:
-            for process in [web, api]:
+            for process in [web, api, worker, beat]:
                 if process is not None and process.poll() is None:
                     process.terminate()
                     try:

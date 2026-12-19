@@ -45,6 +45,10 @@ def disposable_database() -> Iterator[Target]:
     minio.with_env("MINIO_ROOT_PASSWORD", minio_password)
     minio.with_command("server /data")
     minio.with_bind_ports(9000, ("127.0.0.1", None))
+    mailpit = DockerContainer("axllent/mailpit:v1.27.7")
+    mailpit.with_kwargs(labels={"skillforge.test-session": session_id})
+    mailpit.with_bind_ports(1025, ("127.0.0.1", None))
+    mailpit.with_bind_ports(8025, ("127.0.0.1", None))
     previous = {
         key: os.environ.get(key)
         for key in (
@@ -56,10 +60,14 @@ def disposable_database() -> Iterator[Target]:
             "SKILLFORGE_S3_ENDPOINT",
             "SKILLFORGE_S3_ACCESS_KEY",
             "SKILLFORGE_S3_SECRET_KEY",
+            "SKILLFORGE_SMTP_HOST",
+            "SKILLFORGE_SMTP_PORT",
+            "SKILLFORGE_SESSION_SECRET",
+            "SKILLFORGE_MAILPIT_API",
         )
     }
     try:
-        with container, valkey, minio:
+        with container, valkey, minio, mailpit:
             wrapped = container.get_wrapped_container()
             wrapped.reload()
             if wrapped.labels.get("skillforge.test-session") != session_id:
@@ -110,6 +118,31 @@ def disposable_database() -> Iterator[Target]:
                     time.sleep(0.25)
             if not ready:
                 raise RuntimeError("minio test container did not become ready")
+            mailpit_wrapped = mailpit.get_wrapped_container()
+            mailpit_wrapped.reload()
+            if mailpit_wrapped.labels.get("skillforge.test-session") != session_id:
+                raise RuntimeError("mailpit container ownership mismatch")
+            smtp_bindings = mailpit_wrapped.attrs["NetworkSettings"]["Ports"]["1025/tcp"]
+            api_bindings = mailpit_wrapped.attrs["NetworkSettings"]["Ports"]["8025/tcp"]
+            if len(smtp_bindings) != 1 or smtp_bindings[0]["HostIp"] != "127.0.0.1":
+                raise RuntimeError("mailpit smtp port must be loopback-only")
+            if len(api_bindings) != 1 or api_bindings[0]["HostIp"] != "127.0.0.1":
+                raise RuntimeError("mailpit api port must be loopback-only")
+            os.environ["SKILLFORGE_SMTP_HOST"] = "127.0.0.1"
+            os.environ["SKILLFORGE_SMTP_PORT"] = str(smtp_bindings[0]["HostPort"])
+            os.environ["SKILLFORGE_SESSION_SECRET"] = secrets.token_hex(24)
+            os.environ["SKILLFORGE_MAILPIT_API"] = f"http://127.0.0.1:{api_bindings[0]['HostPort']}"
+            mailpit_ready = False
+            for _ in range(40):
+                try:
+                    with urllib.request.urlopen(os.environ["SKILLFORGE_MAILPIT_API"] + "/api/v1/info", timeout=1) as response:
+                        if response.status == 200:
+                            mailpit_ready = True
+                            break
+                except (urllib.error.URLError, TimeoutError, ConnectionError):
+                    time.sleep(0.25)
+            if not mailpit_ready:
+                raise RuntimeError("mailpit test container did not become ready")
             get_settings.cache_clear()
             from skillforge.challenges.storage import reset_client as reset_storage
             from skillforge.rate_limit import reset_client
@@ -157,7 +190,16 @@ def reset_database(disposable_database: Target) -> None:
     try:
         with engine.begin() as connection:
             verify_connection(connection, disposable_database)
-            connection.execute(text("TRUNCATE TABLE users, organizations, permissions, roles RESTART IDENTITY CASCADE"))
+            connection.execute(
+                text(
+                    """
+                    TRUNCATE TABLE
+                      users, organizations, permissions, roles,
+                      outbox_messages, notifications, idempotency_keys, erasure_events
+                    RESTART IDENTITY CASCADE
+                    """
+                )
+            )
     finally:
         engine.dispose()
     with session_factory()() as session:
@@ -176,3 +218,8 @@ def client():
 
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def mailpit_api() -> str:
+    return os.environ["SKILLFORGE_MAILPIT_API"]

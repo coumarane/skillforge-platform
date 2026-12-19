@@ -211,7 +211,7 @@ Invitation create body:
 }
 ```
 
-Response 201 includes the assignment id and the invitation expiry. It does **not** include the raw token. The token is mailed. A local-only debug flag may return the token when `SKILLFORGE_ENV=local`. That flag is refused in production.
+Response 201 includes the assignment id and the invitation expiry. It does **not** include the raw token. The token is mailed. A local-only debug flag may return the token when `SKILLFORGE_ENV=local`. That flag is refused in production. The stored invitation value is a hash. The notification row keeps the organization name and assessment title, never the token. The outbox holds an encrypted token until the worker sends the message and then discards the ciphertext.
 
 ### Attempts
 
