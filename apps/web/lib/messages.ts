@@ -264,3 +264,37 @@ export const reportMessages = {
   unnamed: "Candidate",
   noAttempt: "Not started",
 } as const;
+
+export const auditMessages = {
+  title: "Audit log",
+  description: "Who did what, and when, in this organization.",
+  action: "Action",
+  from: "From",
+  to: "To",
+  apply: "Apply filters",
+  verify: "Verify chain",
+  verified: "Audit chain verified",
+  verifyFailed: "Audit chain verification failed",
+  empty: "No audit events",
+  emptyHint: "Events appear here after staff or candidate actions.",
+  columnTime: "Time",
+  columnActor: "Actor",
+  columnAction: "Action",
+  columnResource: "Resource",
+  system: "System",
+  notFound: "This audit log is not available.",
+} as const;
+
+export const candidateMessages = {
+  title: "Candidates",
+  description: "Find candidates and export their data.",
+  empty: "No candidates yet",
+  emptyHint: "Candidates appear after an invitation.",
+  columnName: "Name",
+  columnEmail: "Email",
+  columnStatus: "Status",
+  export: "Export",
+  exported: "Export downloaded",
+  notFound: "This candidate list is not available.",
+  unnamed: "Candidate",
+} as const;
