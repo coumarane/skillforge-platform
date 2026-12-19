@@ -29,6 +29,8 @@ ACTIONS: dict[str, frozenset[str]] = {
     "organization.settings_updated": frozenset({"fields"}),
     "position.create": frozenset(),
     "report.published": frozenset(),
+    "team.created": frozenset({"name"}),
+    "team.member_added": frozenset({"membershipId"}),
 }
 
 FORBIDDEN_KEYS = frozenset({"token", "password", "secret", "correctOptionIds", "submission", "answerKey", "hiddenTests"})

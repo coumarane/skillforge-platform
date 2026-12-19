@@ -120,7 +120,7 @@ Platform Administrator is a role on a membership to a designated platform organi
 
 `teams(id, organization_id, name, timestamps)`, unique `(organization_id, name)`.
 
-`team_members(team_id, membership_id, organization_id)`, primary key `(team_id, membership_id)`.
+`team_members(team_id, membership_id, organization_id)`, primary key `(team_id, membership_id)`. A membership from another organization cannot be inserted: the service looks the membership up under the active organization, and RLS hides every other tenant's rows.
 
 ### 3.6 `sessions`
 

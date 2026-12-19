@@ -199,3 +199,11 @@ class CreatePositionRequest(ApiModel):
 
 class AuditVerifyRequest(ApiModel):
     from_seq: int | None = Field(default=None, ge=1)
+
+
+class CreateTeamRequest(ApiModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class AddTeamMemberRequest(ApiModel):
+    membership_id: UUID
