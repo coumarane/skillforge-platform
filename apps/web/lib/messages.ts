@@ -176,6 +176,14 @@ export const assessmentMessages = {
   statusClosed: "Closed",
   modeAsync: "Asynchronous",
   modeLive: "Live",
+  inviteTitle: "Invite a candidate",
+  inviteDescription: "The invitation email contains the examination link. The token is not shown here.",
+  inviteEmail: "Candidate email",
+  inviteName: "Display name",
+  inviteNameHint: "Optional.",
+  invite: "Send invitation",
+  invited: "Invitation sent",
+  inviteHint: "Open Mailpit to read the examination link.",
 } as const;
 
 export const staffInviteMessages = {

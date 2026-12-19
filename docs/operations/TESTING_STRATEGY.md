@@ -84,17 +84,17 @@ A second suite uses HTTP and the real session factory so a forgotten `SET LOCAL`
 
 ## 6. End to end
 
-Playwright runs against Compose. The script:
+Playwright runs against the isolated Compose stack. The committed suite is `apps/web/e2e/invite-take-score-publish.spec.ts`. Run it with `python3.13 scripts/dev/e2e.py` after `environment.py serve`. The script:
 
-1. Signs in as a recruiter through Keycloak.
-2. Creates the challenge and event through the UI.
-3. Reads the invitation URL from Mailpit's API.
-4. Opens it in a fresh browser context.
-5. Answers and submits.
-6. Signs back in as an interviewer, scores the free-text item, and publishes.
-7. Asserts the candidate context sees the report and a second candidate context does not.
+1. Creates disposable Keycloak staff users and invites them through the Members screen.
+2. Signs those users in through Keycloak.
+3. Creates a free-text challenge, a template and an event through the UI.
+4. Invites two candidates and reads each examination URL from Mailpit's API.
+5. Opens the first link in a fresh browser context, answers and submits.
+6. Signs in as the interviewer, scores the free-text item, and publishes.
+7. Asserts the candidate context sees the report and the second candidate context does not.
 
-This test is the Phase 1 browser exit. It is slow and runs on pull requests that touch `apps/web` or the attempt API, and nightly on main if the PR cost is too high. It is not replaced by a screenshot.
+This test is the Phase 1 browser exit. It is not replaced by a screenshot. Required CI jobs remain `api`, `web` and `quality`; the Playwright path is run against a local isolated stack.
 
 ## 7. Performance
 

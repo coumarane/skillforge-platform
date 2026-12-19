@@ -1,11 +1,19 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { ErrorState, Skeleton } from "@/components/ui/state";
-import { StatusBadge } from "@/components/ui/status";
+import { Callout, StatusBadge } from "@/components/ui/status";
+import { notify } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
 import { formatDateTime } from "@/lib/dates";
 import { assessmentMessages } from "@/lib/messages";
@@ -14,12 +22,38 @@ import { useStaffSession } from "@/lib/session";
 
 type EventView = { id: string; assessmentId: string; status: string; mode: string; windowStart: string; windowEnd: string };
 
+const inviteSchema = z.object({
+  email: z.string().trim().email(assessmentMessages.required),
+  displayName: z.string().trim().max(200),
+});
+
 export function EventDetailScreen() {
   const params = useParams<{ eventId: string }>();
-  const { organization } = useStaffSession();
+  const { organization, permissions } = useStaffSession();
+  const canInvite = permissions.has("assessments.invite");
   const event = useQuery({
     queryKey: ["org", organization.slug, "events", params.eventId],
     queryFn: () => api<EventView>(`/api/v1/events/${params.eventId}`),
+  });
+  const inviteForm = useForm<z.infer<typeof inviteSchema>>({
+    resolver: zodResolver(inviteSchema),
+    defaultValues: { email: "", displayName: "" },
+  });
+  const invite = useMutation({
+    mutationFn: (values: z.infer<typeof inviteSchema>) =>
+      api("/api/v1/invitations", {
+        method: "POST",
+        body: JSON.stringify({
+          eventId: params.eventId,
+          email: values.email,
+          displayName: values.displayName || undefined,
+        }),
+      }),
+    onSuccess: () => {
+      notify.success(assessmentMessages.invited);
+      inviteForm.reset({ email: "", displayName: "" });
+    },
+    onError: (error) => notify.error(error),
   });
 
   if (event.isPending) {
@@ -54,6 +88,25 @@ export function EventDetailScreen() {
       <p className="text-sm">
         {assessmentMessages.columnMode}: {event.data.mode === "live" ? assessmentMessages.modeLive : assessmentMessages.modeAsync}
       </p>
+      {canInvite && event.data.status === "open" ? (
+        <Card>
+          <CardHeader title={assessmentMessages.inviteTitle} description={assessmentMessages.inviteDescription} />
+          <CardBody>
+            <form className="grid max-w-xl gap-4" onSubmit={inviteForm.handleSubmit((values) => invite.mutate(values))} noValidate>
+              <Field label={assessmentMessages.inviteEmail} error={inviteForm.formState.errors.email?.message}>
+                <Input type="email" autoComplete="email" {...inviteForm.register("email")} />
+              </Field>
+              <Field label={assessmentMessages.inviteName} hint={assessmentMessages.inviteNameHint} error={inviteForm.formState.errors.displayName?.message}>
+                <Input autoComplete="name" {...inviteForm.register("displayName")} />
+              </Field>
+              <Button type="submit" pending={invite.isPending}>
+                {assessmentMessages.invite}
+              </Button>
+            </form>
+            {invite.isSuccess ? <Callout tone="success" title={assessmentMessages.invited} className="mt-4">{assessmentMessages.inviteHint}</Callout> : null}
+          </CardBody>
+        </Card>
+      ) : null}
     </div>
   );
 }

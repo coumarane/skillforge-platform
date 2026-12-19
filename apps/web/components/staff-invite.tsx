@@ -8,9 +8,12 @@ import { Callout } from "@/components/ui/status";
 import { ApiError, api } from "@/lib/api";
 import { staffInviteMessages } from "@/lib/messages";
 
+const STAFF_INVITE_KEY = "sf_staff_invite";
+
 /**
  * Staff invitation landing. The token arrives in the query string, is posted in the
  * body, and is stripped from the address bar so it is not left in history.
+ * Session storage keeps the token across a development remount after that strip.
  */
 export function StaffInvite({ navigate = (url: string) => window.location.assign(url) }: { navigate?: (url: string) => void }) {
   const [token, setToken] = useState<string | null>(null);
@@ -20,11 +23,12 @@ export function StaffInvite({ navigate = (url: string) => window.location.assign
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const value = params.get("token");
-    if (value) {
+    const fromUrl = params.get("token");
+    if (fromUrl) {
+      sessionStorage.setItem(STAFF_INVITE_KEY, fromUrl);
       window.history.replaceState(null, "", "/staff/invite");
     }
-    setToken(value);
+    setToken(fromUrl ?? sessionStorage.getItem(STAFF_INVITE_KEY));
     setReady(true);
   }, []);
 
@@ -37,6 +41,7 @@ export function StaffInvite({ navigate = (url: string) => window.location.assign
         method: "POST",
         body: JSON.stringify({ token }),
       });
+      sessionStorage.removeItem(STAFF_INVITE_KEY);
       navigate(result.authorizationUrl);
     } catch (caught) {
       setError(caught instanceof ApiError ? staffInviteMessages.failed : staffInviteMessages.failed);
