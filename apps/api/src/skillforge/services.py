@@ -402,12 +402,15 @@ def create_challenge(
     rubric_max: Decimal,
     skills: list[str],
     tags: list[str],
+    criteria: list[dict[str, Any]],
+    author_notes: str,
     correlation_id: str,
 ) -> dict[str, Any]:
     from skillforge.challenges.markup import reject_html
 
     require(principal, "challenges.write")
     reject_html(instructions, field="/instructionsMarkdown")
+    reject_html(author_notes, field="/authorNotes")
     for index, option in enumerate(options):
         reject_html(option.get("markdown") or "", field=f"/options/{index}/markdown")
     spec = challenge_type(type_key)
@@ -424,8 +427,8 @@ def create_challenge(
     if not drafts:
         raise ValidationFailed("at least one criterion is required")
     strategy = drafts[0].strategy_key
-    maximum = drafts[0].max_score
-    confidential = drafts[0].configuration
+    rubric_rows = _rubric_rows(strategy, drafts, criteria, author_notes)
+    maximum = sum((row["max_score"] for row in rubric_rows), Decimal("0"))
     session.execute(
         text(
             """
@@ -461,28 +464,31 @@ def create_challenge(
         },
     )
     _attach_skills_and_tags(session, organization_id, version_id, skills, tags)
-    session.execute(
-        text(
-            """
-            INSERT INTO evaluation_criteria (
-              id, challenge_version_id, organization_id, key, name, weight, max_score,
-              strategy_key, required, configuration
-            ) VALUES (
-              :id, :version_id, :organization_id, 'correctness', 'Correctness', :weight, :max_score,
-              :strategy_key, true, CAST(:configuration AS jsonb)
-            )
-            """
-        ),
-        {
-            "id": uuid7(),
-            "version_id": version_id,
-            "organization_id": organization_id,
-            "weight": maximum,
-            "max_score": maximum,
-            "strategy_key": strategy,
-            "configuration": json.dumps(confidential),
-        },
-    )
+    for row in rubric_rows:
+        session.execute(
+            text(
+                """
+                INSERT INTO evaluation_criteria (
+                  id, challenge_version_id, organization_id, key, name, weight, max_score,
+                  strategy_key, required, configuration
+                ) VALUES (
+                  :id, :version_id, :organization_id, :key, :name, :weight, :max_score,
+                  :strategy_key, true, CAST(:configuration AS jsonb)
+                )
+                """
+            ),
+            {
+                "id": uuid7(),
+                "version_id": version_id,
+                "organization_id": organization_id,
+                "key": row["key"],
+                "name": row["name"],
+                "weight": row["weight"],
+                "max_score": row["max_score"],
+                "strategy_key": strategy,
+                "configuration": json.dumps(row["configuration"]),
+            },
+        )
     audit(
         session,
         organization_id=organization_id,
@@ -493,6 +499,49 @@ def create_challenge(
         correlation_id=correlation_id,
     )
     return {"challengeId": str(challenge_id), "versionId": str(version_id), "state": "draft"}
+
+
+def _rubric_rows(
+    strategy: str,
+    drafts: list[Any],
+    criteria: list[dict[str, Any]],
+    author_notes: str,
+) -> list[dict[str, Any]]:
+    from skillforge.challenges.markup import reject_html
+
+    if criteria and strategy != "manual_rubric":
+        raise ValidationFailed("named rubric criteria are only valid for free text and scenario")
+    if criteria:
+        keys = [item["key"] for item in criteria]
+        if len(keys) != len(set(keys)):
+            raise ValidationFailed("criterion keys must be unique")
+        rows = []
+        for index, item in enumerate(criteria):
+            reject_html(item.get("notes") or "", field=f"/criteria/{index}/notes")
+            configuration = {"notes": item.get("notes") or "", "authorNotes": author_notes}
+            rows.append(
+                {
+                    "key": item["key"],
+                    "name": item["name"],
+                    "weight": Decimal(str(item["weight"])),
+                    "max_score": Decimal(str(item["max_score"])),
+                    "configuration": configuration,
+                }
+            )
+        return rows
+    draft = drafts[0]
+    configuration = dict(draft.configuration)
+    if author_notes:
+        configuration["authorNotes"] = author_notes
+    return [
+        {
+            "key": "correctness",
+            "name": "Correctness",
+            "weight": draft.max_score,
+            "max_score": draft.max_score,
+            "configuration": configuration,
+        }
+    ]
 
 
 def _skill_key(name: str) -> str:

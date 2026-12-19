@@ -39,6 +39,14 @@ class ChallengeOption(ApiModel):
     markdown: str = Field(min_length=1, max_length=4000)
 
 
+class RubricCriterion(ApiModel):
+    key: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    weight: Decimal = Field(gt=0, le=Decimal("1000"))
+    max_score: Decimal = Field(gt=0, le=Decimal("1000"))
+    notes: str = Field(default="", max_length=4000)
+
+
 class CreateChallengeRequest(ApiModel):
     slug: str = Field(min_length=1, max_length=80)
     type: str = Field(min_length=1, max_length=64)
@@ -52,6 +60,8 @@ class CreateChallengeRequest(ApiModel):
     rubric_max: Decimal = Field(default=Decimal("1"), gt=0, le=Decimal("1000"))
     skills: list[str] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    criteria: list[RubricCriterion] = Field(default_factory=list, max_length=20)
+    author_notes: str = Field(default="", max_length=8000)
 
 
 class CreateEventRequest(ApiModel):
