@@ -728,6 +728,7 @@ def invite_candidate(
     if event is None:
         raise NotFound("event not found")
     organization_id = principal["organization_id"]
+    email = email.strip().lower()
     candidate = _one(
         session,
         """
@@ -737,8 +738,8 @@ def invite_candidate(
         {"organization_id": organization_id, "email": email},
     )
     if candidate is None:
-        user_id = uuid7()
         candidate_id = uuid7()
+        user_id = uuid7()
         session.execute(
             text(
                 """
@@ -770,6 +771,28 @@ def invite_candidate(
             },
         )
         candidate = {"id": candidate_id, "user_id": user_id}
+    elif candidate["user_id"] is None:
+        user_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO users (id, issuer, subject, email, display_name)
+                VALUES (:id, :issuer, :subject, :email, :display_name)
+                """
+            ),
+            {
+                "id": user_id,
+                "issuer": INVITATION_ISSUER,
+                "subject": str(candidate["id"]),
+                "email": email,
+                "display_name": display_name,
+            },
+        )
+        session.execute(
+            text("UPDATE candidates SET user_id = :user_id, updated_at = now() WHERE id = :id"),
+            {"user_id": user_id, "id": candidate["id"]},
+        )
+        candidate = {"id": candidate["id"], "user_id": user_id}
     _ensure_candidate_membership(session, organization_id, candidate["user_id"])
     assignment_id = uuid7()
     session.execute(

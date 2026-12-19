@@ -117,6 +117,6 @@ SCOPED_NOT_GRANTED: dict[str, dict[str, str]] = {
     "candidate": {
         "challenges.read": "the assigned item is part of the attempt view",
         "assessments.read": "the assigned assessment is part of the attempt view",
-        "candidates.read": "no candidate profile route yet",
+        "candidates.read": "staff profile routes; a candidate reads the assigned attempt view",
     },
 }

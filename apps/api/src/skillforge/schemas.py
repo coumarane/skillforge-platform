@@ -178,3 +178,20 @@ class SuspendMemberRequest(ApiModel):
 
 class StaffInvitationLoginRequest(ApiModel):
     token: str = Field(min_length=1, max_length=512)
+
+
+class CreateCandidateRequest(ApiModel):
+    email: str = Field(min_length=3, max_length=320)
+    display_name: str = Field(min_length=1, max_length=200)
+    job_position_id: UUID | None = None
+
+
+class PatchCandidateRequest(ApiModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    job_position_id: UUID | None = None
+
+
+class CreatePositionRequest(ApiModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=4000)
+    status: str = Field(default="open", max_length=32)
