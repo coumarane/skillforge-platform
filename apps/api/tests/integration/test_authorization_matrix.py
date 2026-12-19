@@ -74,6 +74,7 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
             {"challengeVersionId": some(), "title": "Probe", "windowStart": now.isoformat(), "windowEnd": (now + timedelta(hours=1)).isoformat()},
         ),
         "GET /api/v1/events/{event_id}": ("GET", f"/api/v1/events/{some()}", None),
+        "GET /api/v1/events/{event_id}/assignments": ("GET", f"/api/v1/events/{some()}/assignments", None),
         "POST /api/v1/events/{event_id}:cancel": ("POST", f"/api/v1/events/{some()}:cancel", {"cancelInProgress": False}),
         "POST /api/v1/events/{event_id}:reschedule": (
             "POST",

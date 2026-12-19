@@ -1,0 +1,108 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import type { AnchorHTMLAttributes } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryProvider } from "@/components/query-provider";
+import { StaffSessionContext, type Me } from "@/lib/session";
+
+vi.mock("next/navigation", () => ({ useParams: () => ({ attemptId: "att-1" }) }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+const { ScoringScreen } = await import("./scoring-screen");
+
+const acme = { organizationId: "o-acme", slug: "acme", name: "Acme", roles: ["interviewer"] };
+const me: Me = {
+  userId: "u-interviewer",
+  email: "interviewer@acme.test",
+  displayName: "Ivy Interviewer",
+  organizationId: acme.organizationId,
+  activeOrganization: acme,
+  memberships: [acme],
+  candidateId: null,
+  permissions: ["assessments.score", "assessments.monitor", "reports.read", "reports.publish"],
+};
+
+afterEach(cleanup);
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+const attempt = {
+  id: "att-1",
+  state: "submitted",
+  items: [
+    {
+      id: "item-1",
+      title: "Incident write-up",
+      type: "free_text",
+      instructionsMarkdown: "Describe the failure.",
+      draft: { text: "The deploy rolled out a bad config." },
+    },
+  ],
+};
+
+const evaluations = {
+  attemptId: "att-1",
+  itemId: "item-1",
+  criteria: [{ id: "c-1", key: "clarity", name: "Clarity", maxScore: 5, strategyKey: "manual_rubric", required: true }],
+  manualReviews: [],
+  evaluations: [],
+};
+
+describe("ScoringScreen", () => {
+  it("shows the free-text answer and keeps publish disabled until the rubric is complete", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/v1/attempts/att-1") return json(attempt);
+      if (path === "/api/v1/attempts/att-1/items/item-1/evaluations") return json(evaluations);
+      if (path === "/api/v1/attempts/att-1/report") return json({ detail: "not found" }, 404);
+      return json({ detail: "not found" }, 404);
+    });
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+          <ScoringScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    expect(await screen.findByText("The deploy rolled out a bad config.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Publish report" })).toHaveProperty("disabled", true);
+    expect(screen.getByText("Publish stays disabled until every required rubric row has a score.")).toBeTruthy();
+  });
+
+  it("enables publish after the required rubric row is scored", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/v1/attempts/att-1") return json(attempt);
+      if (path === "/api/v1/attempts/att-1/items/item-1/evaluations") {
+        return json({
+          ...evaluations,
+          manualReviews: [{ id: "r-1", criterionId: "c-1", score: 4, comments: "Clear.", official: true }],
+        });
+      }
+      if (path === "/api/v1/attempts/att-1/report") {
+        return json({
+          attemptId: "att-1",
+          state: "draft",
+          snapshot: { scoreTotal: 4, scoreMax: 5, statement: "A person decides.", items: [], skillGroups: [] },
+        });
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+          <ScoringScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    expect(await screen.findByText("Official: 4 / 5 — Clear.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Publish report" })).toHaveProperty("disabled", false);
+  });
+});

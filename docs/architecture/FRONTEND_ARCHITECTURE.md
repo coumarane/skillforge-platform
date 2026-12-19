@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Phase 1 in progress. Sign-in (E2-03), the design system (E10-01), the staff shell (E10-02), the member screens (E10-03), the challenge editor (E10-04), the template and event screens (E10-05) and the candidate examination shell (E10-06) are implemented. |
+| Status | Phase 1 in progress. Sign-in (E2-03), the design system (E10-01), the staff shell (E10-02), the member screens (E10-03), the challenge editor (E10-04), the template and event screens (E10-05), the candidate examination shell (E10-06) and the rubric and report screens (E10-07) are implemented. |
 | Version | 0.4.0 |
 | Date | 2026-12-19 |
 
@@ -76,7 +76,7 @@ Navigation comes from `NAVIGATION` in `lib/navigation.ts`. An item is shown when
 
 Opening an item's path without its permission renders "Page not found" inside the shell. `lib/navigation.test.ts` reads the role table from `apps/api/src/skillforge/permissions.py`, so changing a role's permissions without reviewing this table fails a test.
 
-The overview links to the user's areas and, for a role holding every permission the steps need, shows the quick assessment (question, event, invitation, report). Members (`/orgs/[slug]/settings/members`) lists staff, sends invitations, changes roles, suspends, reactivates and removes members. The accept link is shown once. `/staff/invite` reads the token from the query, posts it to `POST /auth/login:invitation`, and strips it from the address bar. Challenges (`/orgs/[slug]/challenges`) lists the library, drafts a Phase 1 item, saves a draft, publishes, and shows a candidate preview that omits the answer key. Assessments (`/orgs/[slug]/events`) lists templates and events. A recruiter can create a template, add published items, and open a window. The examination shell (`/exam/invite`, then `/exam/[attemptId]`) redeems the invitation, restores drafts and the server deadline after refresh, autosaves, and asks for confirmation before submit. An expired attempt cannot submit. Candidates, Reports, Settings and Audit log remain placeholders until E10-07 to E10-08. The platform group (`/platform`) is not built.
+The overview links to the user's areas and, for a role holding every permission the steps need, shows the quick assessment (question, event, invitation, report). Members (`/orgs/[slug]/settings/members`) lists staff, sends invitations, changes roles, suspends, reactivates and removes members. The accept link is shown once. `/staff/invite` reads the token from the query, posts it to `POST /auth/login:invitation`, and strips it from the address bar. Challenges (`/orgs/[slug]/challenges`) lists the library, drafts a Phase 1 item, saves a draft, publishes, and shows a candidate preview that omits the answer key. Assessments (`/orgs/[slug]/events`) lists templates and events. A recruiter can create a template, add published items, and open a window. The examination shell (`/exam/invite`, then `/exam/[attemptId]`) redeems the invitation, restores drafts and the server deadline after refresh, autosaves, and asks for confirmation before submit. An expired attempt cannot submit. After submit the candidate can open `/exam/[attemptId]/report` for the published snapshot. Reports (`/orgs/[slug]/reports`) lists events and assignments. An interviewer scores free text against each rubric row. Publish stays disabled until every required rubric row has a score. Candidates, Settings and Audit log remain placeholders until E10-08. The platform group (`/platform`) is not built.
 
 ## 3. Design system
 
@@ -149,8 +149,8 @@ The deadline component reads `serverDeadlineAt` and `serverNow` from the attempt
 | Template builder | Implemented: create a template, add published versions, set weights and duration. |
 | Event board | Implemented: open a window and show status. Invitations remain on the overview until a later staff screen. |
 | Exam | Implemented: redeem, navigate items, autosave, countdown from the server deadline, confirm submit, refuse submit after expiry. |
-| Scoring | Rubric form per criterion |
-| Report | Publish gate and candidate read-only view |
+| Scoring | Implemented: rubric form per criterion. Publish stays disabled until the rubric is complete. |
+| Report | Implemented: publish gate and candidate read-only view of the published snapshot. |
 | Audit | Filter by action and time |
 
 Phase 1 does not mount Monaco, xterm.js, React Flow, or Recharts. Adding the dependencies before the screens exist creates an unused attack and maintenance surface. Phase 2 adds Monaco and xterm.js on the exam route only, lazy-loaded. Phase 3 adds React Flow for diagrams. Phase 4 adds Recharts for the skill radar.

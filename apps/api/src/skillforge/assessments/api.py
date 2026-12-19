@@ -145,6 +145,15 @@ def get_event_route(
     return service.get_event(session, actor, event_id)
 
 
+@router.get("/api/v1/events/{event_id}/assignments")
+def get_event_assignments(
+    event_id: UUID,
+    actor: dict = requires("assessments.monitor"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.list_event_assignments(session, actor, event_id)
+
+
 @router.post("/api/v1/events/{event_id}:open")
 def post_open_event(
     event_id: UUID,
