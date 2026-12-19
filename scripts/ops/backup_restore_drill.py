@@ -79,14 +79,28 @@ def psql(state: dict, database: str, sql: str) -> str:
 def migrate_and_seed(state: dict, password: str, address: str) -> None:
     database = source_database(state)
     env = os.environ.copy()
+    import secrets
+
+    app_password = secrets.token_hex(24)
     env.update(
         MIGRATION_DATABASE_URL=f"postgresql+psycopg://skillforge:{password}@{address}/{database}",
-        DATABASE_URL=f"postgresql+psycopg://skillforge_app:skillforge_app@{address}/{database}",
+        DATABASE_URL=f"postgresql+psycopg://skillforge_app:{app_password}@{address}/{database}",
+        SKILLFORGE_APP_DB_PASSWORD=app_password,
         SKILLFORGE_ENV="local",
         SKILLFORGE_EXECUTION_ENABLED="false",
     )
     python = ROOT / "apps/api/.venv/bin/python"
     subprocess.run([str(python), "-m", "alembic", "upgrade", "head"], cwd=ROOT / "apps/api", env=env, check=True)
+    subprocess.run(
+        [
+            str(python),
+            "-c",
+            "import os; from skillforge.db import set_application_role_password; set_application_role_password(os.environ['SKILLFORGE_APP_DB_PASSWORD'])",
+        ],
+        cwd=ROOT / "apps/api",
+        env=env,
+        check=True,
+    )
     identities = {
         email: ["https://local.skillforge.test/realms/skillforge", email]
         for email in (

@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 
+from psycopg import sql
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -18,6 +19,21 @@ def get_engine():
 
 def get_migration_engine():
     return create_engine(get_settings().migration_database_url, pool_pre_ping=True)
+
+
+def set_application_role_password(password: str) -> None:
+    """Set the application role password from operator or local configuration. Never from a migration."""
+    if not password:
+        raise RuntimeError("application role password is required")
+    engine = get_migration_engine()
+    try:
+        with engine.connect() as connection:
+            raw = connection.connection.dbapi_connection
+            with raw.cursor() as cursor:
+                cursor.execute(sql.SQL("ALTER ROLE skillforge_app PASSWORD {}").format(sql.Literal(password)))
+            raw.commit()
+    finally:
+        engine.dispose()
 
 
 def session_factory() -> sessionmaker[Session]:

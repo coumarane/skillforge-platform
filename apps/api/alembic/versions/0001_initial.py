@@ -19,7 +19,7 @@ def upgrade() -> None:
             DO $$
             BEGIN
               IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'skillforge_app') THEN
-                CREATE ROLE skillforge_app LOGIN PASSWORD 'skillforge_app'
+                CREATE ROLE skillforge_app LOGIN
                   NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
               END IF;
             END $$;

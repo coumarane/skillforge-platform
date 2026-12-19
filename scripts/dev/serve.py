@@ -2,6 +2,7 @@
 
 import json
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -38,9 +39,11 @@ def serve(state, endpoints):
     env = os.environ.copy()
     config = json.loads(Path(state["compose"]).read_text())["services"]["postgres"]["environment"]
     address = endpoints["postgres:5432"]
+    app_password = secrets.token_hex(24)
     env.update(
         MIGRATION_DATABASE_URL=f"postgresql+psycopg://skillforge:{config['POSTGRES_PASSWORD']}@{address}/{config['POSTGRES_DB']}",
-        DATABASE_URL=f"postgresql+psycopg://skillforge_app:skillforge_app@{address}/{config['POSTGRES_DB']}",
+        DATABASE_URL=f"postgresql+psycopg://skillforge_app:{app_password}@{address}/{config['POSTGRES_DB']}",
+        SKILLFORGE_APP_DB_PASSWORD=app_password,
         REDIS_URL="redis://" + endpoints["valkey:6379"] + "/0",
         SKILLFORGE_EXECUTION_ENABLED="false",
         TMPDIR=state["temporary"],
@@ -51,6 +54,16 @@ def serve(state, endpoints):
     python = ROOT / "apps/api/.venv/bin/python"
     subprocess.run(
         [str(python), "-m", "alembic", "upgrade", "head"],
+        cwd=ROOT / "apps/api",
+        env=env,
+        check=True,
+    )
+    subprocess.run(
+        [
+            str(python),
+            "-c",
+            "import os; from skillforge.db import set_application_role_password; set_application_role_password(os.environ['SKILLFORGE_APP_DB_PASSWORD'])",
+        ],
         cwd=ROOT / "apps/api",
         env=env,
         check=True,
