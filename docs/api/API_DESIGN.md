@@ -229,6 +229,8 @@ Response 201 includes the assignment id and the invitation expiry. It does **not
 | GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor` |
 | POST | `/manual-reviews` | `assessments.score` |
 
+The worker expiry sweep runs every 15 seconds. A due attempt that was not submitted becomes `expired` exactly once. A submitted attempt stays readable and is not expired.
+
 Each invitation creates one assignment for one candidate. A candidate session that posts another candidate's `assignmentId`, or reads another candidate's attempt, receives 404. The two assignment ids on the same event stay distinct.
 
 `PATCH /assignments/{id}` accepts `accommodationSeconds` from a caller with `assessments.invite`. The value is applied when the attempt starts. If the attempt is already in progress and the new deadline is later, `serverDeadlineAt` moves immediately to start plus duration plus the new accommodation. A shorter value on an open attempt returns 409. A client-supplied deadline on `POST /attempts` is rejected. Cross-tenant assignment ids return 404.

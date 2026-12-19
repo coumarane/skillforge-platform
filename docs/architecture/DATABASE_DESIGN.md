@@ -330,6 +330,8 @@ Additional indexes:
 | `outbox_messages(published_at)` where `published_at is null` | Dispatcher |
 | `evaluations(state, lease_expires_at)` where `state = 'running'` | Lease recovery |
 
+`skillforge_due_attempts()` (migration `0015_attempt_expiry`) returns due `in_progress` attempt ids to the worker. It is `SECURITY DEFINER` with a fixed `search_path`, executable only by `skillforge_app`, because the sweep has no tenant session. The worker then sets the organization and updates only rows that are still `in_progress` and past `server_deadline_at`. A second sweep finds nothing.
+
 Foreign keys are indexed on the referencing column. PostgreSQL does not do that automatically.
 
 ## 5. Tenant isolation and row-level security
