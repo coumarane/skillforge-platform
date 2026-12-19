@@ -9,10 +9,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
 | `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
-| `main` at this snapshot | `2856978986377a8168a5958533cb165c3087d920` |
+| `main` at this snapshot | `70e66df328ddfabc1b4e80bebb88508545c4cc93` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
-| Open product issues at this snapshot | 30, including unmerged #12 |
+| Open product issues at this snapshot | 24, including unmerged #12 |
 | Independent review | Not done. Every overnight and autonomous-mode merge needs retrospective Claude Code review. Cursor self-review is not independent review. |
 | Operating mode | Temporary autonomous Cursor mode, `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. |
 
@@ -54,6 +54,13 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #33 | Merged | https://github.com/coumarane/skillforge-platform/pull/111 | `fd40f1d93e1dff8e813ae5b3187cddd9cfb29480` | `ca868ca3-de1e-4ab8-98dd-1e4f4e7de9ac` |
 | #34 | Merged | https://github.com/coumarane/skillforge-platform/pull/112 | `53db0f324690cbbc92f2f3fdcf6ffd9bfa75ec85` | `abb06486-0a44-4ede-b53c-b04c2af2d853` |
 | #35 | Merged | https://github.com/coumarane/skillforge-platform/pull/113 | `2856978986377a8168a5958533cb165c3087d920` | `ae17a508-df09-46e8-abd4-8a05638e4f49` |
+| #114 | Merged | https://github.com/coumarane/skillforge-platform/pull/115 | `51bfea736b1d0f86fb6b59be63e54335629b518b` | `2c924bb9-cbdc-4c11-a1f6-d34c073a4908` |
+| #36 | Merged | https://github.com/coumarane/skillforge-platform/pull/116 | `af18a78d46bd4e2268d69361a3a2ad41144c3d34` | `14cc87f9-3f3d-443f-a1a7-fcaf7441cbd0` |
+| #37 | Merged | https://github.com/coumarane/skillforge-platform/pull/117 | `87c6d333590fc6465cf4308e535f50457504d63c` | `e64f4da0-7733-4242-8f09-e2c046e89707` |
+| #40 | Merged | https://github.com/coumarane/skillforge-platform/pull/118 | `1af01656abd328ba1e6490cfa248b989a9e4b1d3` | `e14374ef-d957-4e99-9c49-2050e1fc841e` |
+| #38 | Merged | https://github.com/coumarane/skillforge-platform/pull/119 | `75f995a50e350028d64543b733654bc3e849acab` | `7584eaa9-7963-40c0-ba23-9be1829aee27` |
+| #41 | Merged | https://github.com/coumarane/skillforge-platform/pull/120 | `34241bbd428bcaa1c8757ed3c761f946b7b3698c` | `661c56dc-d27b-4c96-8bb9-57159a0ee95c` |
+| #39 | Merged | https://github.com/coumarane/skillforge-platform/pull/121 | `70e66df328ddfabc1b4e80bebb88508545c4cc93` | `d25577cb-ee5a-4175-9a4e-0b9f1836b711` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request listed above and on `main` after each of those merges. One earlier `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. PR #99 for #12 is open and unmerged.
 
@@ -89,6 +96,12 @@ The owner asked Cursor to continue the remaining 51 open issues after #64. That 
 - #33: local unit 80, integration 108, foundation 44. Start outside the window returns 409. Live mode does not enable observation.
 - #34: local unit 80, integration 109, foundation 44. A candidate cannot open another assignment id.
 - #35: local unit 80, integration 110, foundation 44. Reload returns the last draft. A stale `draftVersion` returns 409.
+- #36: local unit 80, integration 113, foundation 44. Browser remaining time followed the server deadline, then the 900 second accommodation.
+- #37: local unit 80, integration 114, foundation 44. Late submit persists `expired`. A replayed submit returns the first result.
+- #40: local unit 80, integration 115, foundation 44. Browser exam page showed the frozen tools and documentation policy and the Phase 1 note.
+- #38: local unit 80, integration 117, foundation 44. A due attempt expired once. A second sweep was a no-op. A submitted attempt stayed readable.
+- #41: local unit 80, integration 119, foundation 44. Randomized attempts could differ. Reload kept the stored order.
+- #39: local unit 80, integration 123, foundation 44. Cancel kept submitted attempts. In-progress cancel required confirmation. Reschedule updated the window.
 
 ## Architectural decisions
 
@@ -100,6 +113,7 @@ No accepted ADR was overridden.
 - S15 keeps asynchronous idempotent deletion, existing retention defaults, and audit without extra personal data. No legal retention period was invented.
 - #35 changes a stale draft write from 412 to 409 to match the issue and S10. Organization `version` conflicts already used 409.
 - #19's squash commit on `main` lacks Agent/Issue/Session trailers. Later merges include them.
+- #38 adds `skillforge_due_attempts()`, a `SECURITY DEFINER` lookup that returns due attempt ids to the worker. The worker then writes under the organization GUC.
 
 ## Security findings
 
@@ -124,39 +138,33 @@ S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 were finalized ag
 | #26 | Eligible. Depends on merged #23. |
 | #27 | Eligible. Depends on merged #23. |
 | #30 | Eligible. Depends on merged #29. |
-| #36 | Eligible. Depends on merged #35. |
-| #37 | Eligible. Depends on merged #35. |
-| #39 | Eligible. Depends on merged #33. |
-| #40 | Eligible. Depends on merged #35. |
-| #41 | Eligible. Depends on merged #35. |
+| #43 | Eligible. Depends on merged #42 and #37. |
+| #44 | Eligible. Depends on merged #42 and #37. |
 | #55 | Eligible. Depends on merged #14. |
 | #56 | Eligible. Depends on merged #21. |
-| #38 | Depends on open #36. |
-| #43 | Depends on open #37. |
-| #44 | Depends on open #37. |
+| #57 | Eligible. Depends on merged #33. |
+| #58 | Eligible. Depends on merged #37. |
 | #45 | Depends on open #43. |
 | #46 | Depends on open #43 and #44. |
 | #47 | Depends on open #46. |
 | #48 | Depends on open #47. |
 | #49 | Depends on open #47. |
 | #50 | Depends on open #47. |
-| #52 | Depends on open #37 and #47. |
-| #53 | Depends on open #16 and #52. Deletion stays unmerged until independent review. |
-| #54 | Depends on open #47. |
-| #57 | Depends on merged #33; UI work remains. |
-| #58 | Depends on open #37. |
+| #52 | Depends on merged #37 and open #47. |
+| #53 | Depends on merged #16 and open #52. Deletion stays unmerged until independent review. |
+| #54 | Depends on merged #29 and open #47. |
 | #59 | Depends on open #44 and #47. |
 | #60 | Depends on open #52. |
 | #61 | Depends on open #58. |
 | #62 | Depends on open #58 and #59. |
 
-The next eligible product work is #36, then the other eligible issues above. #12 remains the security-sensitive unmerged change.
+The next eligible product work is #43, then the other eligible issues above. #12 remains the security-sensitive unmerged change.
 
 ## Remaining technical debt
 
 - `install-tools.py` can fail CI when a GitHub release download times out.
 - The web client still generates a new `Idempotency-Key` on every request unless a caller reuses one.
-- `POST /invitations:batch` is not implemented.
+- `POST /invitations:batch` is documented and not implemented.
 - Response models from S1 are not yet declared on existing routes.
 - Domain logic still lives largely in `services.py`.
 - Practical execution remains off until the security checklist passes.
@@ -171,4 +179,6 @@ The next eligible product work is #36, then the other eligible issues above. #12
 3. #69 and #70, because they change authentication material and the public HTTP surface.
 4. #68 and #29, because they store invitation material under RLS or encrypted outbox payloads.
 5. #35, because it changes the draft conflict status from 412 to 409.
-6. Remaining autonomous-mode merges, all pending independent Claude Code review.
+6. #38, because the worker lists due attempts through a `SECURITY DEFINER` function.
+7. #39, because cancel can mark in-progress attempts cancelled after confirmation.
+8. Remaining autonomous-mode merges, all pending independent Claude Code review.
