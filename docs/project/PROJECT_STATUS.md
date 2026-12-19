@@ -32,4 +32,4 @@ The Git remote used for the initial push is `https://github.com/coumarane/skillf
 
 ## Collaboration remediation
 
-The owner authorized correction of all 11 independent review findings. Local controls and regression tests are implemented on `fix/review-001-collaboration-foundation`; remote CI enforcement, live MCP connections, and cross-client discovery are not certified. The configured MinIO release pull failed; concurrent runtime evidence used an explicitly selected existing local digest. This does not claim a fresh-machine bootstrap pass. See the review and remediation reports for dispositions. No remote changes were made.
+The owner authorized correction of all 11 independent review findings. Local controls and regression tests are implemented on `fix/review-001-collaboration-foundation`; remote CI enforcement, live MCP connections, and cross-client discovery are not certified. The original configured MinIO release pull failed during remediation. Local stacks now default to a pullable digest. See the review and remediation reports for dispositions. No remote changes were made.

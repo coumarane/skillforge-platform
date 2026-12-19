@@ -163,7 +163,10 @@ def start(path=STATE):
             ),
         ),
         "minio": dict(
-            image=os.environ.get("SKILLFORGE_DEV_MINIO_IMAGE", "minio/minio:RELEASE.2025-09-07T16-13-09Z"),
+            image=os.environ.get(
+                "SKILLFORGE_DEV_MINIO_IMAGE",
+                "minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e",
+            ),
             command=["server", "/data", "--console-address", ":9001"],
             environment={
                 "MINIO_ROOT_USER": "skillforge",
