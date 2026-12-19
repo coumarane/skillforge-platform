@@ -59,6 +59,7 @@ from skillforge.services import (
     erase_candidate,
     export_candidate,
     invite_candidate,
+    list_item_evaluations,
     open_observation,
     publish_report,
     publish_version,
@@ -447,6 +448,16 @@ def post_submit(attempt_id: UUID, request: Request, actor: dict = requires("atte
         return json.loads(json.dumps(result, default=str))
 
     return _idempotent(request, session, actor, {"attemptId": str(attempt_id)}, compute)
+
+
+@app.get("/api/v1/attempts/{attempt_id}/items/{item_id}/evaluations")
+def get_item_evaluations(
+    attempt_id: UUID,
+    item_id: UUID,
+    actor: dict = requires("assessments.score", "assessments.monitor"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return list_item_evaluations(session, actor, attempt_id, item_id)
 
 
 @app.post("/api/v1/manual-reviews")

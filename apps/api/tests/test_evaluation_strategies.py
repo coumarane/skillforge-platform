@@ -41,6 +41,16 @@ def test_exact_match_scores_match_the_previous_function() -> None:
     strategy = get("exact_match")
     assert strategy.evaluate({"optionId": "a"}, configuration, Decimal("1")).score == score_exact({"optionId": "a"}, configuration, Decimal("1"))
     assert strategy.evaluate({"optionId": "b"}, configuration, Decimal("1")).score == Decimal("0")
+    assert strategy.evaluate({"optionId": "b", "score": 1}, configuration, Decimal("1")).score == Decimal("0")
+
+
+def test_multi_match_modes_follow_the_criterion_config() -> None:
+    strategy = get("multi_match")
+    all_or_nothing = {"correctOptionIds": ["a", "b"], "scoring": "all_or_nothing"}
+    proportional = {"correctOptionIds": ["a", "b"], "scoring": "proportional"}
+    assert strategy.evaluate({"optionIds": ["a", "b"]}, all_or_nothing, Decimal("1")).score == Decimal("1")
+    assert strategy.evaluate({"optionIds": ["a"]}, all_or_nothing, Decimal("1")).score == Decimal("0")
+    assert strategy.evaluate({"optionIds": ["a"], "score": 1}, proportional, Decimal("1")).score == Decimal("0.50")
 
 
 def test_evaluate_attempt_source_has_no_strategy_branch() -> None:

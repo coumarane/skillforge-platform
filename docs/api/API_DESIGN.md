@@ -229,7 +229,7 @@ Response 201 includes the assignment id and the invitation expiry. It does **not
 | GET | `/attempts/{id}` | owner candidate or `assessments.monitor` |
 | PUT | `/attempts/{id}/items/{itemId}/draft` | owner, body includes `draftVersion`. A stale `draftVersion` returns 409. |
 | POST | `/attempts/{id}:submit` | owner. The exam UI asks for confirmation before this call. A replay with the same `Idempotency-Key` returns the first body. Submit after `serverDeadlineAt` returns 409 `urn:skillforge:problem:deadline-passed` and moves an open attempt to `expired`. |
-| GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor` |
+| GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor`. Each row has `score`, `maxScore`, `strategyKey`, `strategyVersion`, `state`, and evidence without the answer key. A candidate session receives 403. A foreign attempt or item returns 404. |
 | POST | `/manual-reviews` | `assessments.score` |
 
 The worker expiry sweep runs every 15 seconds. A due attempt that was not submitted becomes `expired` exactly once. A submitted attempt stays readable and is not expired.
@@ -264,7 +264,7 @@ Attempt response, candidate view:
 
 The attempt snapshot stores challenge version ids, weights, criteria, duration, tools and documentation policy, item order, and content hashes. If the template randomizes order, start shuffles once and stores that order. Reload returns the last acknowledged draft, the frozen policy text, and the same item order. `serverNow` and `serverDeadlineAt` come from the server. The deadline equals start plus duration plus accommodation. The exam page recomputes remaining time from those two server timestamps and resyncs on poll. Phase 1 shows the policy and does not block external websites. Staff monitor view adds candidate display name, item state, and scores when evaluations exist. It still omits answer keys unless the caller has `challenges.solutions.read`.
 
-Submit requires the candidate confirmation in the exam UI. A second submit is idempotent and does not create another attempt or submission. Submit scores through the strategy registry. Each evaluation row records strategy key, strategy version, attempt number, state, score, maximum, timestamps and evidence. A strategy that exceeds `timeout_seconds` is stored as `timed_out`. The attempt then leaves `evaluating`. Evidence never contains `correctOptionIds`.
+Submit requires the candidate confirmation in the exam UI. A second submit is idempotent and does not create another attempt or submission. Submit scores through the strategy registry. Each evaluation row records strategy key, strategy version, attempt number, state, score, maximum, timestamps and evidence. `exact_match` awards the criterion maximum only when the chosen option matches. `multi_match` follows the criterion `scoring` value: `all_or_nothing` requires the exact set, and `proportional` awards partial credit. A candidate draft may include a `score` field; the server drops it and does not trust it. Staff with `assessments.score` or `assessments.monitor` read those criterion rows from `GET /attempts/{id}/items/{itemId}/evaluations`. A strategy that exceeds `timeout_seconds` is stored as `timed_out`. The attempt then leaves `evaluating`. Evidence never contains `correctOptionIds`.
 
 ### Reports and audit
 

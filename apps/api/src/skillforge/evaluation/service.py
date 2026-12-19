@@ -17,6 +17,15 @@ from skillforge.evaluation.strategies.registry import Result
 from skillforge.ids import uuid7
 
 MANUAL_STRATEGY = "manual_rubric"
+UNTRUSTED_SCORE_FIELDS = frozenset({"score", "scoreTotal", "maxScore", "max_score", "trustedResult", "trusted_result"})
+
+
+def trusted_submission(draft: dict[str, Any] | None) -> dict[str, Any]:
+    """Drop candidate-supplied score fields. Official scores come from the strategy only."""
+    payload = dict(draft or {})
+    for key in UNTRUSTED_SCORE_FIELDS:
+        payload.pop(key, None)
+    return payload
 
 
 def _one(session: Session, sql: str, params: dict[str, Any]) -> dict[str, Any] | None:
@@ -154,7 +163,7 @@ def evaluate_criterion(
         attempt_number=next_attempt,
         maximum=maximum,
     )
-    submission = item["draft"] or {}
+    submission = trusted_submission(item["draft"])
     try:
         result = _run(strategy, submission, configuration, maximum)
     except TimeoutError:

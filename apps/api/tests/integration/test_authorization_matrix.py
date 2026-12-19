@@ -81,6 +81,11 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
             {"draft": {"selected": ["a"]}, "draftVersion": 0},
         ),
         "POST /api/v1/attempts/{attempt_id}:submit": ("POST", f"/api/v1/attempts/{some()}:submit", None),
+        "GET /api/v1/attempts/{attempt_id}/items/{item_id}/evaluations": (
+            "GET",
+            f"/api/v1/attempts/{some()}/items/{some()}/evaluations",
+            None,
+        ),
         "POST /api/v1/manual-reviews": ("POST", "/api/v1/manual-reviews", {"attemptId": some(), "itemId": some(), "score": 1}),
         "POST /api/v1/attempts/{attempt_id}/report:publish": ("POST", f"/api/v1/attempts/{some()}/report:publish", None),
         "GET /api/v1/attempts/{attempt_id}/report": ("GET", f"/api/v1/attempts/{some()}/report", None),

@@ -122,6 +122,8 @@ Evidence jsonb is for small structured facts: matched option id, missing option 
 
 Evidence must not include environment variables, cloud credentials, or the criterion's answer key. Strategies construct the evidence document explicitly. They do not dump `ctx` into jsonb.
 
+Phase 1 objective scoring uses `exact_match` for single-choice and true/false, and `multi_match` for multiple-answer items. All-or-nothing and proportional modes come from the criterion configuration. The candidate client cannot supply an official score: draft fields named `score`, `scoreTotal`, `maxScore` or `trustedResult` are dropped before storage and ignored at evaluation. Staff read criterion score, maximum, strategy key and strategy version from the evaluations route.
+
 ## 7. Trusted versus untrusted execution
 
 From Phase 2, two runners exist:
