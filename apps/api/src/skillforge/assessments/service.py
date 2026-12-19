@@ -389,7 +389,7 @@ def list_event_assignments(session: Session, principal: dict[str, Any], event_id
     rows = session.execute(
         text(
             """
-            SELECT a.id, a.candidate_id, a.status, c.display_name,
+            SELECT a.id, a.candidate_id, a.status, a.accommodation_seconds, c.display_name,
                    t.id AS attempt_id, t.state AS attempt_state
             FROM assignments a
             JOIN candidates c ON c.id = a.candidate_id
@@ -407,6 +407,7 @@ def list_event_assignments(session: Session, principal: dict[str, Any], event_id
                 "candidateId": str(row["candidate_id"]),
                 "displayName": row["display_name"],
                 "status": row["status"],
+                "accommodationSeconds": int(row["accommodation_seconds"] or 0),
                 "attemptId": None if row["attempt_id"] is None else str(row["attempt_id"]),
                 "attemptState": row["attempt_state"],
             }
