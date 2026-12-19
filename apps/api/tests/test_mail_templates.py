@@ -1,0 +1,25 @@
+"""Mail templates include the organization name and omit secrets."""
+
+from skillforge.notifications.templates import invitation, report_published
+
+
+def test_invitation_template_includes_organization_name_and_link() -> None:
+    subject, body = invitation(
+        organization_name="Acme Engineering",
+        assessment_title="Screening",
+        link="http://127.0.0.1/exam/invite?token=example",
+    )
+    assert "Acme Engineering" in subject
+    assert "Acme Engineering" in body
+    assert "Screening" in body
+    assert "http://127.0.0.1/exam/invite?token=example" in body
+    assert "correctOptionIds" not in body
+
+
+def test_report_template_includes_organization_name_and_omits_scores() -> None:
+    subject, body = report_published(organization_name="Acme Engineering", assessment_title="Screening")
+    assert "Acme Engineering" in subject
+    assert "Acme Engineering" in body
+    assert "Screening" in body
+    assert "correctOptionIds" not in body
+    assert "scoreTotal" not in body

@@ -2119,7 +2119,62 @@ def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID
         resource_id=str(report_id),
         correlation_id=correlation_id,
     )
+    _enqueue_report_mail(session, attempt, report_id)
     return {"reportId": str(report_id), "state": "published", "snapshot": snapshot}
+
+
+def _enqueue_report_mail(session: Session, attempt: dict[str, Any], report_id: UUID) -> None:
+    candidate = _one(session, "SELECT email FROM candidates WHERE id = :id", {"id": attempt["candidate_id"]})
+    if candidate is None or not candidate["email"]:
+        return
+    organization = _one(session, "SELECT name FROM organizations WHERE id = :id", {"id": attempt["organization_id"]})
+    assignment = _one(session, "SELECT event_id FROM assignments WHERE id = :id", {"id": attempt["assignment_id"]})
+    event = _one(session, "SELECT assessment_id FROM assessment_events WHERE id = :id", {"id": assignment["event_id"]}) if assignment else None
+    assessment = _one(session, "SELECT title FROM assessments WHERE id = :id", {"id": event["assessment_id"]}) if event else None
+    notification_id = uuid7()
+    payload = {
+        "organizationName": organization["name"] if organization else "",
+        "assessmentTitle": assessment["title"] if assessment else "",
+        "reportId": str(report_id),
+    }
+    session.execute(
+        text(
+            """
+            INSERT INTO notifications (
+              id, organization_id, recipient, channel, template_key, payload, state
+            ) VALUES (
+              :id, :organization_id, :recipient, 'email', 'report_published', CAST(:payload AS jsonb), 'pending'
+            )
+            """
+        ),
+        {
+            "id": notification_id,
+            "organization_id": attempt["organization_id"],
+            "recipient": candidate["email"],
+            "payload": json.dumps(payload),
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO outbox_messages (id, organization_id, event_type, payload)
+            VALUES (:id, :organization_id, 'notification.report_published', CAST(:payload AS jsonb))
+            """
+        ),
+        {
+            "id": uuid7(),
+            "organization_id": attempt["organization_id"],
+            "payload": json.dumps(
+                {
+                    "notificationId": str(notification_id),
+                    "recipient": candidate["email"],
+                    "organizationName": payload["organizationName"],
+                    "assessmentTitle": payload["assessmentTitle"],
+                    "reportId": str(report_id),
+                }
+            ),
+        },
+    )
 
 
 def read_report(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
