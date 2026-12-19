@@ -88,15 +88,15 @@ Strategies are pure with respect to the official score: the only way to set `off
 ## 4. Scoring rules
 
 - Criterion score is between 0 and `max_score` inclusive. The orchestrator rejects out-of-range results and stores `failed`.
-- Item score is the weighted sum of official criterion scores divided by the sum of weights, then scaled to the item weight on the template. Proposed formula, stated so finance-style ambiguity does not creep in:
+- Item score is the weighted sum of official criterion scores divided by the sum of criterion weights, then scaled to the item weight on the template:
 
 ```text
-criterion_contribution = criterion.score
+criterion_contribution = criterion.score * criterion.weight
 item_score = sum(criterion_contribution) * item.weight / sum(criterion.weight)
 attempt_total = sum(item_score)
 ```
 
-If every criterion weight equals its max score, this is equivalent to a weighted sum. The template item weight then scales the whole item. Authors who want a simple sum set every item weight equal to the item's max score.
+Advisory criteria are omitted from the rollup. The template item weight scales the whole item. When every required criterion is scored, `score_total` is that attempt total. An unscored required manual criterion leaves `score_total` null, not zero.
 
 - A required manual criterion with no manual review leaves the attempt `evaluated` only for the automatic portion, and the report aggregate state stays `incomplete`. The attempt state can be `evaluated` while the report is blocked. Those are different gates. The publish service checks mandatory criteria, not only `attempt.state`.
 - An interviewer scores each manual criterion separately. The insert stores the reviewer id and time. A second reviewer adds a row. Phase 1 uses the latest submitted manual score as official and keeps the previous row.
