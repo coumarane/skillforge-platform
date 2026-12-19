@@ -69,4 +69,45 @@ describe("EventDetailScreen", () => {
     expect(posted).toEqual([{ eventId: "evt-1", email: "pat@example.test" }]);
     expect(document.body.textContent).not.toContain("secret-exam-token");
   });
+
+  it("closes an open event when the session can schedule", async () => {
+    const user = userEvent.setup();
+    let status = "open";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/events/evt-1") {
+        return json({
+          id: "evt-1",
+          assessmentId: "asm-1",
+          status,
+          mode: "async",
+          windowStart: "2026-12-19T10:00:00+00:00",
+          windowEnd: "2026-12-19T12:00:00+00:00",
+        });
+      }
+      if (path === "/api/v1/events/evt-1:close" && init?.method === "POST") {
+        status = "closed";
+        return json({
+          id: "evt-1",
+          assessmentId: "asm-1",
+          status,
+          mode: "async",
+          windowStart: "2026-12-19T10:00:00+00:00",
+          windowEnd: "2026-12-19T12:00:00+00:00",
+        });
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    const scheduler = { ...me, permissions: ["assessments.read", "assessments.invite", "assessments.schedule"] };
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me: scheduler, organization: acme, permissions: new Set(scheduler.permissions) }}>
+          <EventDetailScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Close event" }));
+    await user.click(screen.getByRole("button", { name: "Close this event?" }));
+    expect(await screen.findByText("Closed")).toBeTruthy();
+  });
 });

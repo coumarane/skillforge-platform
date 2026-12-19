@@ -184,6 +184,10 @@ export const assessmentMessages = {
   invite: "Send invitation",
   invited: "Invitation sent",
   inviteHint: "Open Mailpit to read the examination link.",
+  close: "Close event",
+  closeTitle: "Close this event?",
+  closeDescription: "New invitations and starts stop. Submitted attempts stay readable. Retention starts for candidates with no other open assignment.",
+  closed: "Event closed",
 } as const;
 
 export const staffInviteMessages = {

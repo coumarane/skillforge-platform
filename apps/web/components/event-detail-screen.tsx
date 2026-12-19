@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -9,6 +9,7 @@ import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ErrorState, Skeleton } from "@/components/ui/state";
@@ -30,9 +31,12 @@ const inviteSchema = z.object({
 export function EventDetailScreen() {
   const params = useParams<{ eventId: string }>();
   const { organization, permissions } = useStaffSession();
+  const queryClient = useQueryClient();
   const canInvite = permissions.has("assessments.invite");
+  const canSchedule = permissions.has("assessments.schedule");
+  const eventKey = ["org", organization.slug, "events", params.eventId] as const;
   const event = useQuery({
-    queryKey: ["org", organization.slug, "events", params.eventId],
+    queryKey: eventKey,
     queryFn: () => api<EventView>(`/api/v1/events/${params.eventId}`),
   });
   const inviteForm = useForm<z.infer<typeof inviteSchema>>({
@@ -52,6 +56,14 @@ export function EventDetailScreen() {
     onSuccess: () => {
       notify.success(assessmentMessages.invited);
       inviteForm.reset({ email: "", displayName: "" });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const close = useMutation({
+    mutationFn: () => api<EventView>(`/api/v1/events/${params.eventId}:close`, { method: "POST" }),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(eventKey, updated);
+      notify.success(assessmentMessages.closed);
     },
     onError: (error) => notify.error(error),
   });
@@ -80,7 +92,22 @@ export function EventDetailScreen() {
       <PageHeader
         title={assessmentMessages.events}
         description={`${formatDateTime(event.data.windowStart)} – ${formatDateTime(event.data.windowEnd)}`}
-        actions={<StatusBadge tone={event.data.status === "open" ? "success" : "neutral"}>{event.data.status === "open" ? assessmentMessages.statusOpen : event.data.status}</StatusBadge>}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge tone={event.data.status === "open" ? "success" : event.data.status === "closed" ? "warning" : "neutral"}>
+              {event.data.status === "open" ? assessmentMessages.statusOpen : event.data.status === "closed" ? assessmentMessages.statusClosed : event.data.status}
+            </StatusBadge>
+            {canSchedule && event.data.status === "open" ? (
+              <ConfirmDialog
+                trigger={<Button variant="secondary">{assessmentMessages.close}</Button>}
+                title={assessmentMessages.closeTitle}
+                description={assessmentMessages.closeDescription}
+                confirmLabel={assessmentMessages.closeTitle}
+                onConfirm={() => close.mutateAsync()}
+              />
+            ) : null}
+          </div>
+        }
       />
       <Link href={organizationHref(organization.slug, "/events")} className="text-sm text-accent underline">
         {assessmentMessages.back}

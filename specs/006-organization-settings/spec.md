@@ -65,7 +65,7 @@ Integration tests for default, round-trip, bounds, version conflict, hold, and c
 
 ## Operational considerations
 
-Changing retention does not rewrite existing `retention_delete_at` until the event-close path in later issues sets it.
+Changing retention does not rewrite existing `retention_delete_at`. Closing an event writes that timestamp.
 
 ## Out of scope
 
