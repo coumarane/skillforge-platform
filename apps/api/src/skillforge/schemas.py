@@ -153,6 +153,7 @@ class SaveDraftRequest(ApiModel):
 class ManualReviewRequest(ApiModel):
     attempt_id: UUID
     item_id: UUID
+    criterion_id: UUID | None = None
     score: Decimal = Field(ge=0, le=Decimal("1000"))
     comments: str = Field(default="", max_length=5000)
 

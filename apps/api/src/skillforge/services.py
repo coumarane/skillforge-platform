@@ -1507,10 +1507,56 @@ def list_item_evaluations(
                 "evidence": evidence,
             }
         )
+    criteria = _all(
+        session,
+        """
+        SELECT id, key, name, max_score, strategy_key, required
+        FROM evaluation_criteria
+        WHERE challenge_version_id = :id
+        ORDER BY key
+        """,
+        {"id": item["challenge_version_id"]},
+    )
+    reviews = _all(
+        session,
+        """
+        SELECT id, criterion_id, reviewer_user_id, score, comments, created_at
+        FROM manual_reviews
+        WHERE attempt_item_id = :item_id
+        ORDER BY created_at, id
+        """,
+        {"item_id": item_id},
+    )
+    latest_by_criterion: dict[str, str] = {}
+    for review in reviews:
+        latest_by_criterion[str(review["criterion_id"])] = str(review["id"])
     payload = {
         "attemptId": str(attempt["id"]),
         "itemId": str(item["id"]),
         "evaluations": evaluations,
+        "criteria": [
+            {
+                "id": str(criterion["id"]),
+                "key": criterion["key"],
+                "name": criterion["name"],
+                "maxScore": float(criterion["max_score"]),
+                "strategyKey": criterion["strategy_key"],
+                "required": criterion["required"],
+            }
+            for criterion in criteria
+        ],
+        "manualReviews": [
+            {
+                "id": str(review["id"]),
+                "criterionId": str(review["criterion_id"]),
+                "reviewerUserId": str(review["reviewer_user_id"]),
+                "score": float(review["score"]),
+                "comments": review["comments"],
+                "createdAt": review["created_at"].isoformat(),
+                "official": latest_by_criterion[str(review["criterion_id"])] == str(review["id"]),
+            }
+            for review in reviews
+        ],
     }
     encoded = json.dumps(payload)
     if "correctOptionIds" in encoded:
@@ -1702,9 +1748,12 @@ def add_manual_review(
     score: Decimal,
     comments: str,
     correlation_id: str,
+    criterion_id: UUID | None = None,
 ) -> dict[str, Any]:
     require(principal, "assessments.score")
     attempt = _attempt_for_principal(session, principal, attempt_id)
+    if attempt["state"] not in {"submitted", "evaluating", "evaluated"}:
+        raise Conflict("the attempt is not ready for a manual score")
     item = _one(
         session,
         "SELECT * FROM attempt_items WHERE id = :id AND attempt_id = :attempt_id",
@@ -1712,39 +1761,65 @@ def add_manual_review(
     )
     if item is None:
         raise NotFound("item not found")
-    criterion = _one(
-        session,
-        """
-        SELECT * FROM evaluation_criteria
-        WHERE challenge_version_id = :version_id AND strategy_key = 'manual_rubric'
-        """,
-        {"version_id": item["challenge_version_id"]},
-    )
-    if criterion is None:
-        raise NotFound("rubric not found")
+    if criterion_id is None:
+        matches = _all(
+            session,
+            """
+            SELECT * FROM evaluation_criteria
+            WHERE challenge_version_id = :version_id AND strategy_key = 'manual_rubric'
+            ORDER BY key
+            """,
+            {"version_id": item["challenge_version_id"]},
+        )
+        if not matches:
+            raise NotFound("rubric not found")
+        if len(matches) > 1:
+            raise ValidationFailed(
+                "criterionId is required when the item has more than one rubric row",
+                errors=[{"field": "/criterionId", "code": "required", "message": "criterionId is required"}],
+            )
+        criterion = matches[0]
+    else:
+        found = _one(
+            session,
+            """
+            SELECT * FROM evaluation_criteria
+            WHERE id = :id AND challenge_version_id = :version_id AND strategy_key = 'manual_rubric'
+            """,
+            {"id": criterion_id, "version_id": item["challenge_version_id"]},
+        )
+        if found is None:
+            raise NotFound("rubric not found")
+        criterion = found
     maximum = Decimal(str(criterion["max_score"]))
     if score < 0 or score > maximum:
         raise ValidationFailed("score is outside the criterion range")
-    session.execute(
-        text(
-            """
-            INSERT INTO manual_reviews (
-              id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments, rubric
-            ) VALUES (
-              :id, :item_id, :criterion_id, :organization_id, :reviewer_id, :score, :comments, CAST(:rubric AS jsonb)
-            )
-            """
-        ),
-        {
-            "id": uuid7(),
-            "item_id": item_id,
-            "criterion_id": criterion["id"],
-            "organization_id": attempt["organization_id"],
-            "reviewer_id": principal["user_id"],
-            "score": score,
-            "comments": comments,
-            "rubric": json.dumps({"score": str(score)}),
-        },
+    review_id = uuid7()
+    stored = (
+        session.execute(
+            text(
+                """
+                INSERT INTO manual_reviews (
+                  id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments, rubric
+                ) VALUES (
+                  :id, :item_id, :criterion_id, :organization_id, :reviewer_id, :score, :comments, CAST(:rubric AS jsonb)
+                )
+                RETURNING created_at
+                """
+            ),
+            {
+                "id": review_id,
+                "item_id": item_id,
+                "criterion_id": criterion["id"],
+                "organization_id": attempt["organization_id"],
+                "reviewer_id": principal["user_id"],
+                "score": score,
+                "comments": comments,
+                "rubric": json.dumps({"score": str(score)}),
+            },
+        )
+        .mappings()
+        .one()
     )
     recompute_scores(session, attempt_id)
     audit(
@@ -1756,7 +1831,16 @@ def add_manual_review(
         resource_id=str(item_id),
         correlation_id=correlation_id,
     )
-    return {"attemptId": str(attempt_id), "itemId": str(item_id), "score": score}
+    return {
+        "attemptId": str(attempt_id),
+        "itemId": str(item_id),
+        "criterionId": str(criterion["id"]),
+        "reviewId": str(review_id),
+        "reviewerUserId": str(principal["user_id"]),
+        "score": score,
+        "comments": comments,
+        "createdAt": stored["created_at"].isoformat(),
+    }
 
 
 def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID, correlation_id: str) -> dict[str, Any]:

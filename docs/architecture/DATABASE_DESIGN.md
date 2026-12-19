@@ -268,7 +268,7 @@ Small knowledge answers live in `payload`. Files live in the object store and `p
 
 `manual_reviews(id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments, rubric jsonb, created_at)`.
 
-The latest manual review for a criterion is official. Earlier rows stay.
+The latest manual review for a criterion is official. Earlier rows stay. Each insert stores `reviewer_user_id` and `created_at`. A second reviewer adds a row; the previous row is retained.
 
 `reports(id, attempt_id unique, organization_id, state draft|published, snapshot jsonb, published_at, published_by)`.
 
