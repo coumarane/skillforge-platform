@@ -9,10 +9,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
 | `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
-| `main` at this snapshot | `950fd04affeb5d0d5d69e128780b569e4ef90d60` |
+| `main` at this snapshot | `5ad0ee48df99d2b13def25575c45c2ff7ef60931` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
-| Open product issues at this snapshot | 4: unmerged #12, unmerged #53, #170 and #171 |
+| Open product issues at this snapshot | 5: unmerged #12, unmerged #53, #176, #177 and #178 |
 | Independent review | Not done. Every overnight and autonomous-mode merge needs retrospective Claude Code review. Cursor self-review is not independent review. |
 | Operating mode | Temporary autonomous Cursor mode, `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. |
 
@@ -96,6 +96,9 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #160 | Merged | https://github.com/coumarane/skillforge-platform/pull/166 | `e07504b5fb2b5c98eb5e23209c2c5d381e522e92` | `e90d8f1c-0468-410a-931b-43ef1fe8bebc` |
 | #161 | Merged | https://github.com/coumarane/skillforge-platform/pull/167 | `73416bcb730b35dfbfde87bd55c10b6b50f6c485` | `20959028-1a63-44ef-b92a-1440cc607aed` |
 | #162 | Merged | https://github.com/coumarane/skillforge-platform/pull/168 | `950fd04affeb5d0d5d69e128780b569e4ef90d60` | `38a4b77b-b5cc-446a-bd92-9ec7462b6345` |
+| #169 | Merged | https://github.com/coumarane/skillforge-platform/pull/172 | `d5873c446547c33468f53af688d49dea8e733b8f` | `9612e8c9-f475-4c66-8f46-974901ef089e` |
+| #170 | Merged | https://github.com/coumarane/skillforge-platform/pull/173 | `314639e67bd233f23e2b8401246006287020cfe3` | `ec258c5d-8961-498e-91fc-a2f1eee538b2` |
+| #171 | Merged | https://github.com/coumarane/skillforge-platform/pull/174 | `5ad0ee48df99d2b13def25575c45c2ff7ef60931` | `aa8e005d-a7d3-4883-a981-4fb0e07b35b3` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request listed above and on `main` after each of those merges. One earlier `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. PR #99 for #12 and PR #146 for #53 are open and unmerged.
 
@@ -163,6 +166,9 @@ The owner asked Cursor to continue the remaining 51 open issues after #64. That 
 - #160: Vitest 178, typecheck and build passed. Retry of the same mutation reuses one Idempotency-Key.
 - #161: Vitest 179. Recruiter withdrew a candidate. A second withdraw returned 409. Start after withdraw returned 409. No Delete control. axe reported 0 violations in light and dark.
 - #162: Vitest 182. Author duplicated a published challenge, submitted the copy for review, and archived the source. Preview omitted the answer key. axe reported 0 violations in light and dark.
+- #169: overnight report snapshot through #162. Doc links and gitleaks passed.
+- #170: Vitest 183. Author drafted a new version from a published source and from an archived source. The source stayed unchanged. Preview omitted the answer key. axe reported 0 violations in light and dark.
+- #171: Vitest 184. Author saved Foundations as a prerequisite of draft Advanced. After publish, prerequisite replacement returned 409. Recruiter assembly showed a prerequisite warning and kept the item. axe reported 0 violations in light and dark.
 
 ## Architectural decisions
 
@@ -200,8 +206,9 @@ S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 were finalized ag
 | --- | --- |
 | #12 | Implemented on PR #99. Unmerged until independent review. Migration `0008_break_glass` collides with later heads and must be rebased before any future merge. |
 | #53 | Implemented on PR #146. Unmerged until independent review because it performs irreversible deletion. |
-| #170 | Open. The editor still cannot draft a new version of the same challenge. |
-| #171 | Open. The editor still cannot record prerequisites. |
+| #176 | Open. The candidates area still cannot list or create job positions. |
+| #177 | Open. The editor still cannot set difficulty, duration, skills, tags or category. |
+| #178 | Open. The editor still cannot attach public or confidential assets. |
 
 Independent Claude Code review of the autonomous-mode merges is still pending.
 
@@ -214,6 +221,8 @@ Independent Claude Code review of the autonomous-mode merges is still pending.
 - The license is unset.
 - The Candidates screen has no deletion control.
 - There is no platform administration screen.
+- There is no positions screen.
+- The challenge editor does not yet edit metadata or attach assets.
 - No committed OpenAPI document.
 
 ## Retrospective review priorities
