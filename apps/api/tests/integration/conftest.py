@@ -45,7 +45,6 @@ def disposable_database() -> Iterator[Target]:
                 verify_connection(connection, target)
             engine.dispose()
             os.environ["MIGRATION_DATABASE_URL"] = migration_url
-            os.environ["DATABASE_URL"] = url.set(username="skillforge_app", password="skillforge_app").render_as_string(hide_password=False)
             os.environ["SKILLFORGE_EXECUTION_ENABLED"] = "false"
             # Dev login is off by default; the API flow tests opt in explicitly.
             os.environ["SKILLFORGE_DEV_LOGIN"] = "true"
@@ -53,6 +52,12 @@ def disposable_database() -> Iterator[Target]:
             db._engine = None
             db._session_factory = None
             command.upgrade(Config("alembic.ini"), "head")
+            app_password = secrets.token_hex(24)
+            db.set_application_role_password(app_password)
+            os.environ["DATABASE_URL"] = url.set(username="skillforge_app", password=app_password).render_as_string(hide_password=False)
+            get_settings.cache_clear()
+            db._engine = None
+            db._session_factory = None
             with db.get_engine().connect() as connection:
                 role = connection.execute(text("SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user")).one()
                 assert tuple(role) == (False, False, False, False)

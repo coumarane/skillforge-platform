@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO", alias="SKILLFORGE_LOG_LEVEL")
     session_secret: str = Field(default="", alias="SKILLFORGE_SESSION_SECRET")
     database_url: str = Field(
-        default="postgresql+psycopg://skillforge_app:skillforge_app@localhost:5433/skillforge",
+        default="postgresql+psycopg://skillforge_app@localhost:5433/skillforge",
         alias="DATABASE_URL",
     )
     migration_database_url: str = Field(

@@ -63,6 +63,7 @@ Ingress terminates TLS. Internal traffic between web and API should still be aut
 
 - Configuration is environment variables, described by the settings model.
 - Secrets mount from the operator's secret store (Kubernetes Secrets sealed or external, cloud secret manager when one is approved).
+- The application database role `skillforge_app` is created by migrations without a password. After migrate, the operator sets the password from the secret store and puts it only in `DATABASE_URL`. An existing database that already ran revision `0001` keeps working until that rotation; nothing in a later migration rewrites the password.
 - No secret in a ConfigMap, image, or Helm `values.yaml` committed to git.
 - `values.yaml` in git contains non-secret defaults. `values-production.yaml` with secrets is not a pattern we use. Production secrets stay outside git.
 - Terraform state, when it exists, is remote, encrypted, and access-controlled. Local state files are gitignored.

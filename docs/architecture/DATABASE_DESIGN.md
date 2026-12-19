@@ -8,7 +8,7 @@
 
 Engine: PostgreSQL 17. Identifiers are UUID v7, generated in the application, stored as `uuid`. Timestamps are `timestamptz` in UTC. Money is out of scope; durations are integers in seconds. JSON documents are `jsonb` and are validated by Pydantic before insert.
 
-The application role is `NOSUPERUSER NOBYPASSRLS NOCREATEDB`. Migrations run as a separate role that is not used by the API or the worker.
+The application role is `NOSUPERUSER NOBYPASSRLS NOCREATEDB`. Migrations create `skillforge_app` without a password. The operator, local environment, or test fixture then sets the password from configuration (`DATABASE_URL`) with `ALTER ROLE`. Migrations never contain that password. An installation that already applied revision `0001` keeps its current password until the operator runs `ALTER ROLE skillforge_app PASSWORD ...` and updates `DATABASE_URL`. Migrations run as a separate role that is not used by the API or the worker.
 
 Production schema changes are Alembic revisions only. `metadata.create_all()` is forbidden in application startup and in migration tests.
 
