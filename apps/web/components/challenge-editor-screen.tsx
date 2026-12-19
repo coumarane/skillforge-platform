@@ -17,6 +17,7 @@ import { ErrorState, Skeleton } from "@/components/ui/state";
 import { Callout, StatusBadge } from "@/components/ui/status";
 import { notify } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
+import { DIFFICULTIES, joinList, splitList } from "@/lib/challenge-metadata";
 import { challengeMessages } from "@/lib/messages";
 import { organizationHref } from "@/lib/navigation";
 import { useStaffSession } from "@/lib/session";
@@ -37,8 +38,16 @@ type VersionView = {
   publicConfig: { options?: { id: string; markdown: string }[] };
   configuration?: { correctOptionIds?: string[]; correctBoolean?: boolean; scoring?: string };
   prerequisites?: string[];
+  difficulty?: string;
+  estimatedDurationSeconds?: number;
+  skills?: string[];
+  tags?: string[];
+  categoryId?: string | null;
+  categoryName?: string | null;
   version: number;
 };
+
+type CategoryRow = { id: string; name: string };
 
 type PreviewView = {
   id: string;
@@ -58,6 +67,16 @@ const schema = z.object({
   optionB: z.string().trim().max(4000),
   optionC: z.string().trim().max(4000),
   correct: z.string().min(1, challengeMessages.required),
+  difficulty: z.enum(DIFFICULTIES),
+  estimatedDurationSeconds: z.string(),
+  skills: z.string().max(800),
+  tags: z.string().max(800),
+  categoryName: z.string().trim().max(80),
+}).superRefine((value, ctx) => {
+  const duration = Number(value.estimatedDurationSeconds);
+  if (!Number.isInteger(duration) || duration < 60 || duration > 86400) {
+    ctx.addIssue({ code: "custom", path: ["estimatedDurationSeconds"], message: challengeMessages.durationInvalid });
+  }
 });
 
 type Values = z.infer<typeof schema>;
@@ -124,6 +143,12 @@ export function ChallengeEditorScreen() {
     queryFn: () => api<{ data: ChallengeRow[] }>("/api/v1/challenges"),
     enabled: canWrite,
   });
+  const categoriesKey = ["org", organization.slug, "challenge-categories"] as const;
+  const categoriesQuery = useQuery({
+    queryKey: categoriesKey,
+    queryFn: () => api<{ data: CategoryRow[] }>("/api/v1/challenge-categories"),
+    enabled: canWrite,
+  });
   const publishedQuery = useQuery({
     queryKey: ["org", organization.slug, "published-challenge-versions", libraryQuery.data?.data.map((row) => row.id).join(",") ?? ""],
     enabled: canWrite && Boolean(libraryQuery.data),
@@ -140,7 +165,19 @@ export function ChallengeEditorScreen() {
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { title: "", instructionsMarkdown: "", optionA: "", optionB: "", optionC: "", correct: "a" },
+    defaultValues: {
+      title: "",
+      instructionsMarkdown: "",
+      optionA: "",
+      optionB: "",
+      optionC: "",
+      correct: "a",
+      difficulty: "intermediate",
+      estimatedDurationSeconds: "600",
+      skills: "",
+      tags: "",
+      categoryName: "",
+    },
   });
 
   useEffect(() => {
@@ -154,6 +191,13 @@ export function ChallengeEditorScreen() {
       optionB: options[1]?.markdown ?? "",
       optionC: options[2]?.markdown ?? "",
       correct: version.configuration?.correctOptionIds?.[0] ?? (version.configuration?.correctBoolean === false ? "false" : "a"),
+      difficulty: DIFFICULTIES.includes(version.difficulty as (typeof DIFFICULTIES)[number])
+        ? (version.difficulty as (typeof DIFFICULTIES)[number])
+        : "intermediate",
+      estimatedDurationSeconds: String(version.estimatedDurationSeconds ?? 600),
+      skills: joinList(version.skills),
+      tags: joinList(version.tags),
+      categoryName: "",
     });
     setSelectedPrerequisites(version.prerequisites ?? []);
   }, [form, versionQuery.data]);
@@ -166,6 +210,10 @@ export function ChallengeEditorScreen() {
         version: version.version,
         title: values.title,
         instructionsMarkdown: values.instructionsMarkdown,
+        difficulty: values.difficulty,
+        estimatedDurationSeconds: Number(values.estimatedDurationSeconds),
+        skills: splitList(values.skills),
+        tags: splitList(values.tags),
       };
       if (version.type === "single_choice" || version.type === "multiple_choice") {
         const options = [
@@ -239,6 +287,15 @@ export function ChallengeEditorScreen() {
     onSuccess: async () => {
       notify.success(challengeMessages.prerequisitesSaved);
       await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const createCategory = useMutation({
+    mutationFn: (name: string) => api<CategoryRow>("/api/v1/challenge-categories", { method: "POST", body: JSON.stringify({ name }) }),
+    onSuccess: async () => {
+      notify.success(challengeMessages.categoryCreated);
+      form.setValue("categoryName", "");
+      await queryClient.invalidateQueries({ queryKey: categoriesKey });
     },
     onError: (error) => notify.error(error),
   });
@@ -331,6 +388,27 @@ export function ChallengeEditorScreen() {
                   </Select>
                 </Field>
               ) : null}
+              <Field label={challengeMessages.difficulty} error={form.formState.errors.difficulty?.message}>
+                <Select {...form.register("difficulty")}>
+                  <option value="beginner">{challengeMessages.difficultyBeginner}</option>
+                  <option value="intermediate">{challengeMessages.difficultyIntermediate}</option>
+                  <option value="advanced">{challengeMessages.difficultyAdvanced}</option>
+                  <option value="expert">{challengeMessages.difficultyExpert}</option>
+                </Select>
+              </Field>
+              <Field
+                label={challengeMessages.duration}
+                hint={challengeMessages.durationHint}
+                error={form.formState.errors.estimatedDurationSeconds?.message}
+              >
+                <Input inputMode="numeric" {...form.register("estimatedDurationSeconds")} />
+              </Field>
+              <Field label={challengeMessages.skills} hint={challengeMessages.listHint} error={form.formState.errors.skills?.message}>
+                <Input {...form.register("skills")} />
+              </Field>
+              <Field label={challengeMessages.tags} hint={challengeMessages.listHint} error={form.formState.errors.tags?.message}>
+                <Input {...form.register("tags")} />
+              </Field>
               <div className="flex flex-wrap gap-3">
                 <Button type="submit" pending={save.isPending}>
                   {challengeMessages.saveDraft}
@@ -351,6 +429,34 @@ export function ChallengeEditorScreen() {
                 ) : null}
               </div>
             </form>
+          </CardBody>
+        </Card>
+      ) : canWrite ? (
+        <Card>
+          <CardHeader title={challengeMessages.metadata} description={challengeMessages.metadataFrozen} />
+          <CardBody>
+            <dl className="grid max-w-2xl gap-2 text-sm">
+              <div>
+                <dt className="text-muted">{challengeMessages.difficulty}</dt>
+                <dd>{version.difficulty ?? "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted">{challengeMessages.duration}</dt>
+                <dd>{version.estimatedDurationSeconds ?? "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted">{challengeMessages.skills}</dt>
+                <dd>{joinList(version.skills) || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted">{challengeMessages.tags}</dt>
+                <dd>{joinList(version.tags) || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-muted">{challengeMessages.category}</dt>
+                <dd>{version.categoryName || challengeMessages.categoryNone}</dd>
+              </div>
+            </dl>
           </CardBody>
         </Card>
       ) : canPublish && (version.state === "draft" || version.state === "in_review") ? (
@@ -393,6 +499,46 @@ export function ChallengeEditorScreen() {
             />
           ) : null}
         </div>
+      ) : null}
+      {canWrite ? (
+        <Card>
+          <CardHeader title={challengeMessages.category} description={challengeMessages.categoryEditorHint} />
+          <CardBody>
+            <p className="mb-4 text-sm">
+              {challengeMessages.category}: {version.categoryName || challengeMessages.categoryNone}
+            </p>
+            {(categoriesQuery.data?.data ?? []).length > 0 ? (
+              <ul className="mb-4 grid gap-1 text-sm">
+                {(categoriesQuery.data?.data ?? []).map((category) => (
+                  <li key={category.id}>{category.name}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mb-4 text-sm text-muted">{challengeMessages.categoryEmpty}</p>
+            )}
+            <form
+              className="grid max-w-xl gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const name = form.getValues("categoryName").trim();
+                if (!name) {
+                  form.setError("categoryName", { message: challengeMessages.required });
+                  return;
+                }
+                createCategory.mutate(name);
+              }}
+            >
+              <Field label={challengeMessages.categoryName} error={form.formState.errors.categoryName?.message}>
+                <Input {...form.register("categoryName")} />
+              </Field>
+              <div>
+                <Button type="submit" pending={createCategory.isPending}>
+                  {challengeMessages.categoryCreate}
+                </Button>
+              </div>
+            </form>
+          </CardBody>
+        </Card>
       ) : null}
       {canWrite && editable ? (
         <Card>

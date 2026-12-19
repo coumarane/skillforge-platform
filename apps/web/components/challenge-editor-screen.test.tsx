@@ -50,6 +50,12 @@ const draftVersion = {
   publicConfig: { options: [{ id: "a", markdown: "A column" }, { id: "b", markdown: "A table" }] },
   configuration: { correctOptionIds: ["a"] },
   prerequisites: [] as string[],
+  difficulty: "intermediate",
+  estimatedDurationSeconds: 600,
+  skills: ["sql"],
+  tags: ["backend"],
+  categoryId: "cat-1",
+  categoryName: "Databases",
   version: 1,
 };
 
@@ -82,6 +88,9 @@ function mockChallenge(state: "draft" | "published", extra?: (path: string, init
         slug: "foundations",
         versions: [{ id: "v-foundations", versionNumber: 1, state: "published", type: "single_choice", title: "Foundations" }],
       });
+    }
+    if (path === "/api/v1/challenge-categories") {
+      return json({ data: [{ id: "cat-1", name: "Databases" }] });
     }
     if (path === "/api/v1/challenge-versions/v-1") {
       return json(state === "draft" ? draftVersion : publishedVersion);
@@ -212,6 +221,50 @@ describe("ChallengeEditorScreen", () => {
       const put = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenge-versions/v-1/prerequisites");
       expect(put?.[1]?.method).toBe("PUT");
       expect(JSON.parse(String(put?.[1]?.body))).toEqual({ prerequisiteVersionIds: ["v-foundations"] });
+    });
+  });
+
+  it("saves metadata on a draft and keeps preview free of the answer key", async () => {
+    const fetchMock = mockChallenge("draft", (path, init) => {
+      if (path === "/api/v1/challenge-versions/v-1" && init?.method === "PATCH") {
+        return json({ ...draftVersion, difficulty: "advanced", estimatedDurationSeconds: 900, skills: ["sql"], tags: ["backend"] });
+      }
+      return null;
+    });
+    renderEditor();
+    const preview = await screen.findByRole("region", { name: "Candidate preview" });
+    expect(within(preview).queryByText("correctOptionIds")).toBeNull();
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText("Difficulty"), "advanced");
+    await user.clear(screen.getByLabelText("Estimated duration (seconds)"));
+    await user.type(screen.getByLabelText("Estimated duration (seconds)"), "900");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      const patched = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenge-versions/v-1" && call[1]?.method === "PATCH");
+      expect(JSON.parse(String(patched?.[1]?.body))).toMatchObject({
+        difficulty: "advanced",
+        estimatedDurationSeconds: 900,
+        skills: ["sql"],
+        tags: ["backend"],
+      });
+    });
+  });
+
+  it("creates a category from the editor and hides metadata edits after publish", async () => {
+    const fetchMock = mockChallenge("published", (path, init) => {
+      if (path === "/api/v1/challenge-categories" && init?.method === "POST") return json({ id: "cat-2", name: "Security" });
+      return null;
+    });
+    renderEditor();
+    expect((await screen.findAllByText("Databases")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+    expect(screen.queryByLabelText("Difficulty")).toBeNull();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Category name"), "Security");
+    await user.click(screen.getByRole("button", { name: "Create category" }));
+    await waitFor(() => {
+      const posted = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenge-categories" && call[1]?.method === "POST");
+      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ name: "Security" });
     });
   });
 });

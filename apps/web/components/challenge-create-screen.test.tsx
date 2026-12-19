@@ -42,7 +42,12 @@ function json(body: unknown, status = 200) {
 describe("ChallengeCreateScreen", () => {
   it("drafts a single-choice item", async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(json({ challengeId: "c-9", versionId: "v-9", state: "draft" }));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/challenge-categories" && init?.method !== "POST") return json({ data: [] });
+      if (path === "/api/v1/challenges" && init?.method === "POST") return json({ challengeId: "c-9", versionId: "v-9", state: "draft" });
+      return json({ detail: "not found" }, 404);
+    });
     render(
       <QueryProvider>
         <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
@@ -62,6 +67,72 @@ describe("ChallengeCreateScreen", () => {
       slug: "primary-key",
       type: "single_choice",
       correctOptionIds: ["a"],
+      difficulty: "intermediate",
+      estimatedDurationSeconds: 600,
+    });
+  });
+
+  it("posts difficulty, duration, skills, tags and category", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/challenge-categories" && init?.method !== "POST") {
+        return json({ data: [{ id: "cat-1", name: "Databases" }] });
+      }
+      if (path === "/api/v1/challenges" && init?.method === "POST") return json({ challengeId: "c-9", versionId: "v-9", state: "draft" });
+      return json({ detail: "not found" }, 404);
+    });
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+          <ChallengeCreateScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("option", { name: "Databases" })).toBeTruthy();
+    await user.type(screen.getByLabelText("Slug"), "primary-key");
+    await user.type(screen.getByLabelText("Title"), "Primary key");
+    await user.type(screen.getByLabelText("Instructions"), "Choose one.");
+    await user.type(screen.getByLabelText("Option A"), "A column");
+    await user.type(screen.getByLabelText("Option B"), "A table");
+    await user.selectOptions(screen.getByLabelText("Difficulty"), "advanced");
+    await user.clear(screen.getByLabelText("Estimated duration (seconds)"));
+    await user.type(screen.getByLabelText("Estimated duration (seconds)"), "900");
+    await user.type(screen.getByLabelText("Skills"), "sql, indexing");
+    await user.type(screen.getByLabelText("Tags"), "backend");
+    await user.selectOptions(screen.getByLabelText("Category"), "cat-1");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/orgs/acme/challenges/c-9"));
+    const posted = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenges" && call[1]?.method === "POST");
+    expect(JSON.parse(String(posted?.[1]?.body))).toMatchObject({
+      difficulty: "advanced",
+      estimatedDurationSeconds: 900,
+      skills: ["sql", "indexing"],
+      tags: ["backend"],
+      categoryId: "cat-1",
+    });
+  });
+
+  it("creates a category from the draft form", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/challenge-categories" && init?.method === "POST") return json({ id: "cat-2", name: "Security" });
+      if (path === "/api/v1/challenge-categories") return json({ data: [] });
+      return json({ detail: "not found" }, 404);
+    });
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+          <ChallengeCreateScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    await user.type(await screen.findByLabelText("Category name"), "Security");
+    await user.click(screen.getByRole("button", { name: "Create category" }));
+    await waitFor(() => {
+      const posted = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenge-categories" && call[1]?.method === "POST");
+      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ name: "Security" });
     });
   });
 });

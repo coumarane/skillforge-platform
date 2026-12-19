@@ -193,7 +193,7 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 
 `GET /challenges` lists the latest version of each challenge in the active organization. `GET /challenges/{id}` returns the challenge slug and its versions. Neither response includes `correctOptionIds`. Cross-tenant ids return 404.
 
-`PATCH /challenge-versions/{id}` requires `challenges.write` and the current `version`. It updates a draft or in-review version, including options and the confidential answer key. A stale `version` is 409. A published or archived version is 409. Cross-tenant ids return 404.
+`PATCH /challenge-versions/{id}` requires `challenges.write` and the current `version`. It updates a draft or in-review version, including options, the confidential answer key, difficulty, estimated duration, skills and tags. Category is set on `POST /challenges` and is not changed by this patch. A stale `version` is 409. A published or archived version is 409. Cross-tenant ids return 404. The create form sends difficulty, duration, skills, tags and category. The editor saves those version fields on a draft or in-review version, lists `GET /challenge-categories`, and creates a category through `POST /challenge-categories`.
 
 `GET /challenge-versions/{id}:preview` requires `challenges.write`. It returns the candidate projection: title, instructions, public configuration and public assets. It omits answer keys and confidential assets. Preview creates no attempt and writes no report. Cross-tenant ids return 404.
 
