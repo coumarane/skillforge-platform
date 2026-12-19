@@ -413,6 +413,8 @@ For each candidate, in one transaction:
 - Set status `deleted`.
 - Insert an audit event with no email and no name.
 
+A candidate export reads that candidate's profile, assignments, final submissions and published report snapshots. It does not include another candidate, a draft report, or confidential challenge content. The export writes an audit row with the candidate id and no email.
+
 Organization deletion is the same job for every candidate, then the organization status becomes `archived`. Audit events for the organization are retained for the operator's legal period and are not dumped into a candidate export.
 
 ## 9. Backup

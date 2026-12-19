@@ -156,6 +156,8 @@ Delete is asynchronous. The response is 202 with a job id once the job model exi
 
 `GET /candidates` and `GET /positions` require `candidates.read`. `POST /candidates`, `PATCH /candidates/{id}` and `POST /positions` require `candidates.write`. Create stores email in lowercase. A duplicate live email in the same organization is 409. Cross-tenant candidate ids return 404. Candidate sessions do not receive `candidates.read`.
 
+`POST /candidates/{id}:export` requires `candidates.export`. A candidate session may export only its own id. The JSON contains that candidate's profile, assignments, final submitted answers, and published scores. It omits other candidates, draft reports, hidden tests and answer keys. The action is audited with the candidate id and without email. Cross-tenant ids return 404.
+
 Status transitions: `invited → active | withdrawn`, `active → withdrawn | archived`, `withdrawn → archived`. `POST /candidates/{id}:withdraw` and `POST /candidates/{id}:archive` require `candidates.write`. An illegal transition is 409. A withdrawn or archived candidate cannot start a new attempt.
 
 ### Challenges

@@ -2212,22 +2212,94 @@ def erase_candidate(session: Session, principal: dict[str, Any], candidate_id: U
     return {"candidateId": str(candidate_id), "status": "deleted"}
 
 
-def export_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID) -> dict[str, Any]:
+def export_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID, correlation_id: str) -> dict[str, Any]:
     require(principal, "candidates.export")
     if principal["candidate_id"] and principal["candidate_id"] != candidate_id:
         raise NotFound("candidate not found")
-    candidate = _one(session, "SELECT id, email, display_name, status FROM candidates WHERE id = :id", {"id": candidate_id})
-    if candidate is None:
-        raise NotFound("candidate not found")
-    attempts = _all(
+    candidate = _one(
         session,
-        "SELECT id, state, score_total FROM attempts WHERE candidate_id = :id",
+        "SELECT id, organization_id, email, display_name, status FROM candidates WHERE id = :id",
         {"id": candidate_id},
     )
-    return {
-        "candidate": {"id": str(candidate["id"]), "email": candidate["email"], "displayName": candidate["display_name"], "status": candidate["status"]},
-        "attempts": [{"id": str(item["id"]), "state": item["state"], "scoreTotal": item["score_total"]} for item in attempts],
+    if candidate is None:
+        raise NotFound("candidate not found")
+    assignments = _all(
+        session,
+        """
+        SELECT id, event_id, status, accommodation_seconds
+        FROM assignments WHERE candidate_id = :id
+        ORDER BY created_at, id
+        """,
+        {"id": candidate_id},
+    )
+    submissions = _all(
+        session,
+        """
+        SELECT submissions.attempt_item_id, submissions.submitted_at, submissions.payload, attempt_items.attempt_id
+        FROM submissions
+        JOIN attempt_items ON attempt_items.id = submissions.attempt_item_id
+        WHERE submissions.candidate_id = :id AND submissions.is_final
+        ORDER BY submissions.submitted_at, submissions.id
+        """,
+        {"id": candidate_id},
+    )
+    reports = _all(
+        session,
+        """
+        SELECT attempt_id, snapshot FROM reports
+        WHERE candidate_id = :id AND state = 'published'
+        ORDER BY published_at, id
+        """,
+        {"id": candidate_id},
+    )
+    body = {
+        "candidate": {
+            "id": str(candidate["id"]),
+            "email": candidate["email"],
+            "displayName": candidate["display_name"],
+            "status": candidate["status"],
+        },
+        "assignments": [
+            {
+                "id": str(item["id"]),
+                "eventId": str(item["event_id"]),
+                "status": item["status"],
+                "accommodationSeconds": item["accommodation_seconds"],
+            }
+            for item in assignments
+        ],
+        "submissions": [
+            {
+                "attemptId": str(item["attempt_id"]),
+                "itemId": str(item["attempt_item_id"]),
+                "submittedAt": item["submitted_at"].isoformat(),
+                "payload": item["payload"],
+            }
+            for item in submissions
+        ],
+        "publishedScores": [
+            {
+                "attemptId": str(item["attempt_id"]),
+                "scoreTotal": (item["snapshot"] or {}).get("scoreTotal"),
+                "scoreMax": (item["snapshot"] or {}).get("scoreMax"),
+                "snapshot": item["snapshot"],
+            }
+            for item in reports
+        ],
     }
+    encoded = json.dumps(body)
+    if "correctOptionIds" in encoded or "hiddenTests" in encoded:
+        raise RuntimeError("candidate export leaked an answer key")
+    audit(
+        session,
+        organization_id=candidate["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="candidate.export",
+        resource_type="candidate",
+        resource_id=str(candidate_id),
+        correlation_id=correlation_id,
+    )
+    return body
 
 
 def set_observation(session: Session, principal: dict[str, Any], attempt_id: UUID, enabled: bool) -> dict[str, Any]:
