@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
@@ -10,6 +11,7 @@ import { StatusBadge } from "@/components/ui/status";
 import { notify } from "@/components/ui/toast";
 import { ApiError, api, idempotencyKeyFor, releaseIdempotencyKey } from "@/lib/api";
 import { candidateMessages } from "@/lib/messages";
+import { organizationHref } from "@/lib/navigation";
 import { useStaffSession } from "@/lib/session";
 
 type CandidateRow = { id: string; displayName: string | null; email: string | null; status: string };
@@ -90,6 +92,9 @@ export function CandidatesScreen() {
   return (
     <div className="grid gap-6">
       <PageHeader title={candidateMessages.title} description={candidateMessages.description} />
+      <Link href={organizationHref(organization.slug, "/candidates/positions")} className="text-sm text-accent underline">
+        {candidateMessages.positions}
+      </Link>
       {candidates.isPending ? (
         <div aria-busy="true">
           <Skeleton className="h-10" />
