@@ -49,6 +49,8 @@ EXPECTED_ROUTES = {
     "POST /api/v1/challenges": "challenges.write",
     "GET /api/v1/challenge-versions/{version_id}": "challenges.read",
     "POST /api/v1/challenge-versions/{version_id}:publish": "challenges.publish",
+    "GET /api/v1/challenge-categories": "challenges.read",
+    "POST /api/v1/challenge-categories": "challenges.write",
     "POST /api/v1/events": "assessments.schedule",
     "POST /api/v1/invitations": "assessments.invite",
     "POST /api/v1/attempts": "attempts.take",

@@ -23,6 +23,21 @@ def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -
     version = session.execute(text("SELECT * FROM challenge_versions WHERE id = :id"), {"id": version_id}).mappings().first()
     if version is None:
         raise NotFound("challenge version not found")
+    challenge = (
+        session.execute(
+            text(
+                """
+            SELECT c.category_id, cat.name AS category_name
+            FROM challenges c
+            LEFT JOIN challenge_categories cat ON cat.id = c.category_id
+            WHERE c.id = :id
+            """
+            ),
+            {"id": version["challenge_id"]},
+        )
+        .mappings()
+        .first()
+    )
     skills = [
         row["key"]
         for row in session.execute(
@@ -59,6 +74,9 @@ def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -
         "title": version["title"],
         "difficulty": version["difficulty"],
         "estimatedDurationSeconds": version["estimated_duration_seconds"],
+        "maxScore": float(version["max_score"]),
+        "categoryId": str(challenge["category_id"]) if challenge and challenge["category_id"] else None,
+        "categoryName": challenge["category_name"] if challenge else None,
         "instructionsMarkdown": version["instructions_markdown"],
         "publicConfig": public_projection(version["type_key"], version["configuration"] or {}),
         "skills": skills,

@@ -37,6 +37,8 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         ),
         "GET /api/v1/challenge-versions/{version_id}": ("GET", f"/api/v1/challenge-versions/{some()}", None),
         "POST /api/v1/challenge-versions/{version_id}:publish": ("POST", f"/api/v1/challenge-versions/{some()}:publish", None),
+        "GET /api/v1/challenge-categories": ("GET", "/api/v1/challenge-categories", None),
+        "POST /api/v1/challenge-categories": ("POST", "/api/v1/challenge-categories", {"name": f"Probe {uuid4().hex[:8]}"}),
         "POST /api/v1/events": (
             "POST",
             "/api/v1/events",

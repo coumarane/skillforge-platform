@@ -400,6 +400,7 @@ def create_challenge(
     tags: list[str],
     criteria: list[dict[str, Any]],
     author_notes: str,
+    category_id: UUID | None,
     correlation_id: str,
 ) -> dict[str, Any]:
     from skillforge.challenges.markup import reject_html
@@ -412,6 +413,10 @@ def create_challenge(
     spec = challenge_type(type_key)
     if spec.needs_workspace and not get_settings().execution_enabled:
         raise ValidationFailed("this challenge type requires execution, which is disabled")
+    if category_id is not None:
+        from skillforge.challenges.categories import require_category
+
+        require_category(session, category_id)
     challenge_id = uuid7()
     version_id = uuid7()
     organization_id = principal["organization_id"]
@@ -428,11 +433,11 @@ def create_challenge(
     session.execute(
         text(
             """
-            INSERT INTO challenges (id, organization_id, slug)
-            VALUES (:id, :organization_id, :slug)
+            INSERT INTO challenges (id, organization_id, slug, category_id)
+            VALUES (:id, :organization_id, :slug, :category_id)
             """
         ),
-        {"id": challenge_id, "organization_id": organization_id, "slug": slug},
+        {"id": challenge_id, "organization_id": organization_id, "slug": slug, "category_id": category_id},
     )
     session.execute(
         text(
