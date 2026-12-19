@@ -68,6 +68,75 @@ def get_assessment(session: Session, principal: dict[str, Any], assessment_id: U
     return describe_assessment(row, _items(session, assessment_id))
 
 
+_SUBMITTED_STATES = ("submitted", "evaluating", "evaluated")
+
+
+def completion_counts(session: Session, principal: dict[str, Any], assessment_id: UUID) -> dict[str, Any]:
+    require(principal, "assessments.monitor")
+    row = _one(session, "SELECT id FROM assessments WHERE id = :id", {"id": assessment_id})
+    if row is None:
+        raise NotFound("not found")
+    counts = {
+        item["state"]: int(item["n"])
+        for item in session.execute(
+            text(
+                """
+                SELECT attempt.state, count(*) AS n
+                FROM attempts AS attempt
+                JOIN assignments AS assignment ON assignment.id = attempt.assignment_id
+                JOIN assessment_events AS event ON event.id = assignment.event_id
+                WHERE event.assessment_id = :id
+                GROUP BY attempt.state
+                """
+            ),
+            {"id": assessment_id},
+        ).mappings()
+    }
+    submitted = sum(counts.get(state, 0) for state in _SUBMITTED_STATES)
+    duration = _one(
+        session,
+        """
+        SELECT count(*) AS n,
+               avg(extract(epoch FROM (attempt.submitted_at - attempt.server_started_at))) AS average_seconds
+        FROM attempts AS attempt
+        JOIN assignments AS assignment ON assignment.id = attempt.assignment_id
+        JOIN assessment_events AS event ON event.id = assignment.event_id
+        WHERE event.assessment_id = :id
+          AND attempt.state IN ('submitted', 'evaluating', 'evaluated')
+          AND attempt.submitted_at IS NOT NULL
+        """,
+        {"id": assessment_id},
+    )
+    distribution = [
+        {"scoreTotal": float(item["score_total"]), "count": int(item["n"])}
+        for item in session.execute(
+            text(
+                """
+                SELECT attempt.score_total, count(*) AS n
+                FROM attempts AS attempt
+                JOIN assignments AS assignment ON assignment.id = attempt.assignment_id
+                JOIN assessment_events AS event ON event.id = assignment.event_id
+                WHERE event.assessment_id = :id
+                  AND attempt.score_total IS NOT NULL
+                GROUP BY attempt.score_total
+                ORDER BY attempt.score_total
+                """
+            ),
+            {"id": assessment_id},
+        ).mappings()
+    ]
+    average = None if duration is None or duration["average_seconds"] is None else float(duration["average_seconds"])
+    return {
+        "assessmentId": str(assessment_id),
+        "submitted": submitted,
+        "expired": counts.get("expired", 0),
+        "cancelled": counts.get("cancelled", 0),
+        "inProgress": counts.get("in_progress", 0) + counts.get("created", 0),
+        "durationSeconds": {"count": 0 if duration is None else int(duration["n"]), "average": average},
+        "scoreDistribution": distribution,
+    }
+
+
 def create_assessment(
     session: Session,
     principal: dict[str, Any],

@@ -58,6 +58,15 @@ def get_assessment_route(
     return service.get_assessment(session, actor, assessment_id)
 
 
+@router.get("/api/v1/assessments/{assessment_id}/completion")
+def get_assessment_completion(
+    assessment_id: UUID,
+    actor: dict = requires("assessments.monitor"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.completion_counts(session, actor, assessment_id)
+
+
 @router.patch("/api/v1/assessments/{assessment_id}")
 def patch_assessment_route(
     assessment_id: UUID,
