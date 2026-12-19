@@ -1,23 +1,26 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardBody } from "@/components/ui/card";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { notify } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { DIFFICULTIES, splitList } from "@/lib/challenge-metadata";
 import { challengeMessages } from "@/lib/messages";
 import { organizationHref } from "@/lib/navigation";
 import { useStaffSession } from "@/lib/session";
 
 const TYPES = ["single_choice", "multiple_choice", "true_false", "free_text", "scenario"] as const;
+
+type CategoryRow = { id: string; name: string };
 
 const schema = z
   .object({
@@ -35,6 +38,12 @@ const schema = z
     optionC: z.string().trim().max(4000),
     correct: z.string(),
     rubricMax: z.string(),
+    difficulty: z.enum(DIFFICULTIES),
+    estimatedDurationSeconds: z.string(),
+    skills: z.string().max(800),
+    tags: z.string().max(800),
+    categoryId: z.string(),
+    categoryName: z.string().trim().max(80),
   })
   .superRefine((value, ctx) => {
     if (value.type === "single_choice" || value.type === "multiple_choice") {
@@ -48,6 +57,10 @@ const schema = z
     if ((value.type === "free_text" || value.type === "scenario") && !(Number(value.rubricMax) > 0)) {
       ctx.addIssue({ code: "custom", path: ["rubricMax"], message: challengeMessages.required });
     }
+    const duration = Number(value.estimatedDurationSeconds);
+    if (!Number.isInteger(duration) || duration < 60 || duration > 86400) {
+      ctx.addIssue({ code: "custom", path: ["estimatedDurationSeconds"], message: challengeMessages.durationInvalid });
+    }
   });
 
 type Values = z.infer<typeof schema>;
@@ -58,8 +71,12 @@ function payload(values: Values) {
     type: values.type,
     title: values.title,
     instructionsMarkdown: values.instructionsMarkdown,
-    difficulty: "intermediate",
+    difficulty: values.difficulty,
+    estimatedDurationSeconds: Number(values.estimatedDurationSeconds),
+    skills: splitList(values.skills),
+    tags: splitList(values.tags),
   };
+  if (values.categoryId) body.categoryId = values.categoryId;
   if (values.type === "single_choice" || values.type === "multiple_choice") {
     const options = [
       { id: "a", markdown: values.optionA },
@@ -77,6 +94,13 @@ function payload(values: Values) {
 export function ChallengeCreateScreen() {
   const { organization, permissions } = useStaffSession();
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const categoriesKey = ["org", organization.slug, "challenge-categories"] as const;
+  const categories = useQuery({
+    queryKey: categoriesKey,
+    queryFn: () => api<{ data: CategoryRow[] }>("/api/v1/challenge-categories"),
+    enabled: permissions.has("challenges.write"),
+  });
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -89,6 +113,12 @@ export function ChallengeCreateScreen() {
       optionC: "",
       correct: "a",
       rubricMax: "1",
+      difficulty: "intermediate",
+      estimatedDurationSeconds: "600",
+      skills: "",
+      tags: "",
+      categoryId: "",
+      categoryName: "",
     },
   });
   const type = form.watch("type");
@@ -98,6 +128,16 @@ export function ChallengeCreateScreen() {
     onSuccess: (created) => {
       notify.success(challengeMessages.created);
       router.push(organizationHref(organization.slug, `/challenges/${created.challengeId}`));
+    },
+    onError: (error) => notify.error(error),
+  });
+  const createCategory = useMutation({
+    mutationFn: (name: string) => api<CategoryRow>("/api/v1/challenge-categories", { method: "POST", body: JSON.stringify({ name }) }),
+    onSuccess: async (created) => {
+      notify.success(challengeMessages.categoryCreated);
+      form.setValue("categoryId", created.id);
+      form.setValue("categoryName", "");
+      await queryClient.invalidateQueries({ queryKey: categoriesKey });
     },
     onError: (error) => notify.error(error),
   });
@@ -178,6 +218,37 @@ export function ChallengeCreateScreen() {
                 <Input inputMode="decimal" {...form.register("rubricMax")} />
               </Field>
             ) : null}
+            <Field label={challengeMessages.difficulty} error={form.formState.errors.difficulty?.message}>
+              <Select {...form.register("difficulty")}>
+                <option value="beginner">{challengeMessages.difficultyBeginner}</option>
+                <option value="intermediate">{challengeMessages.difficultyIntermediate}</option>
+                <option value="advanced">{challengeMessages.difficultyAdvanced}</option>
+                <option value="expert">{challengeMessages.difficultyExpert}</option>
+              </Select>
+            </Field>
+            <Field
+              label={challengeMessages.duration}
+              hint={challengeMessages.durationHint}
+              error={form.formState.errors.estimatedDurationSeconds?.message}
+            >
+              <Input inputMode="numeric" {...form.register("estimatedDurationSeconds")} />
+            </Field>
+            <Field label={challengeMessages.skills} hint={challengeMessages.listHint} error={form.formState.errors.skills?.message}>
+              <Input {...form.register("skills")} />
+            </Field>
+            <Field label={challengeMessages.tags} hint={challengeMessages.listHint} error={form.formState.errors.tags?.message}>
+              <Input {...form.register("tags")} />
+            </Field>
+            <Field label={challengeMessages.category} error={form.formState.errors.categoryId?.message}>
+              <Select {...form.register("categoryId")}>
+                <option value="">{challengeMessages.categoryNone}</option>
+                {(categories.data?.data ?? []).map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
             <div className="flex flex-wrap gap-3">
               <Button type="submit" pending={create.isPending}>
                 {challengeMessages.saveDraft}
@@ -185,6 +256,32 @@ export function ChallengeCreateScreen() {
               <Link href={organizationHref(organization.slug, "/challenges")} className="inline-flex h-9 items-center text-sm text-accent underline">
                 {challengeMessages.back}
               </Link>
+            </div>
+          </form>
+        </CardBody>
+      </Card>
+      <Card>
+        <CardHeader title={challengeMessages.categoryCreate} description={challengeMessages.categoryCreateHint} />
+        <CardBody>
+          <form
+            className="grid max-w-xl gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const name = form.getValues("categoryName").trim();
+              if (!name) {
+                form.setError("categoryName", { message: challengeMessages.required });
+                return;
+              }
+              createCategory.mutate(name);
+            }}
+          >
+            <Field label={challengeMessages.categoryName} error={form.formState.errors.categoryName?.message}>
+              <Input {...form.register("categoryName")} />
+            </Field>
+            <div>
+              <Button type="submit" pending={createCategory.isPending}>
+                {challengeMessages.categoryCreate}
+              </Button>
             </div>
           </form>
         </CardBody>
