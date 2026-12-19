@@ -12,6 +12,10 @@ celery_app.conf.beat_schedule = {
         "task": "skillforge.dispatch_invitation_mail",
         "schedule": 2.0,
     },
+    "dispatch-report-mail": {
+        "task": "skillforge.dispatch_report_mail",
+        "schedule": 2.0,
+    },
     "expire-due-attempts": {
         "task": "skillforge.expire_due_attempts",
         "schedule": 15.0,
@@ -35,6 +39,13 @@ def dispatch_invitation_mail_task() -> int:
     from skillforge.notifications.dispatch import dispatch_invitation_mail
 
     return dispatch_invitation_mail()
+
+
+@celery_app.task(name="skillforge.dispatch_report_mail")
+def dispatch_report_mail_task() -> int:
+    from skillforge.notifications.dispatch import dispatch_report_mail
+
+    return dispatch_report_mail()
 
 
 @celery_app.task(name="skillforge.dispatch_evaluations")

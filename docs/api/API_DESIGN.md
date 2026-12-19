@@ -231,7 +231,7 @@ Invitation create body:
 }
 ```
 
-Response 201 includes the assignment id and the invitation expiry. It does **not** include the raw token. The token is mailed. A local-only debug flag may return the token when `SKILLFORGE_ENV=local`. That flag is refused in production. The stored invitation value is a hash. The notification row keeps the organization name and assessment title, never the token. The outbox holds an encrypted token until the worker sends the message and then discards the ciphertext.
+Response 201 includes the assignment id and the invitation expiry. It does **not** include the raw token. The token is mailed. A local-only debug flag may return the token when `SKILLFORGE_ENV=local`. That flag is refused in production. The stored invitation value is a hash. The notification row keeps the organization name and assessment title, never the token. The outbox holds an encrypted token until the worker sends the message and then discards the ciphertext. Invitation and report-published mail use templates that include the organization name. Local delivery lands in Mailpit.
 
 `POST /invitations:batch` accepts `{ "eventId", "rows": [{ "email", "displayName", "accommodationSeconds" }] }` with 1 to 100 rows. Each successful row creates its own assignment and invitation. A failed row does not roll back rows already committed. The response lists per-row `status` of `invited` or `failed`. Successful assignment ids are distinct. A candidate session cannot open another candidate's assignment.
 

@@ -288,6 +288,8 @@ When every required criterion is scored, the worker or the last manual review wr
 
 Invitation mail uses `event_type = notification.invitation`. The payload holds an encrypted token until send succeeds, then the worker replaces it with recipient and template fields. `skillforge_unpublished_invitation_mail()` returns unpublished invitation rows to the worker.
 
+Report-published mail uses `event_type = notification.report_published`. The payload holds the recipient, organization name and assessment title. `skillforge_unpublished_report_mail()` returns unpublished report rows to the worker.
+
 `idempotency_keys(key, organization_id, user_id, request_hash, status_code, response jsonb, created_at, expires_at)`, primary key `(organization_id, key)`. RLS limits each row to the current organization and the principal who created it, including a candidate session. Keys expire after 24 hours.
 
 `audit_events`:
