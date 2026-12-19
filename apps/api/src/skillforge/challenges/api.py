@@ -12,13 +12,27 @@ from skillforge.challenges import assets, categories
 from skillforge.challenges import service as challenge_service
 from skillforge.db import get_session
 from skillforge.errors import ValidationFailed
-from skillforge.schemas import CreateCategoryRequest, ReplacePrerequisitesRequest
+from skillforge.schemas import CreateCategoryRequest, PatchChallengeVersionRequest, ReplacePrerequisitesRequest
 
 router = APIRouter()
 
 
 def cid(request: Request) -> str:
     return request.state.correlation_id
+
+
+@router.get("/api/v1/challenges")
+def get_challenges(actor: dict = requires("challenges.read"), session: Session = Depends(get_session)) -> dict:
+    return challenge_service.list_challenges(session, actor)
+
+
+@router.get("/api/v1/challenges/{challenge_id}")
+def get_challenge(
+    challenge_id: UUID,
+    actor: dict = requires("challenges.read"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return challenge_service.get_challenge(session, actor, challenge_id)
 
 
 @router.get("/api/v1/challenge-categories")
@@ -56,6 +70,35 @@ def put_prerequisites(
         version_id,
         body.prerequisite_version_ids,
         cid(request),
+    )
+
+
+@router.patch("/api/v1/challenge-versions/{version_id}")
+def patch_version(
+    version_id: UUID,
+    body: PatchChallengeVersionRequest,
+    request: Request,
+    actor: dict = requires("challenges.write"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return challenge_service.update_version(
+        session,
+        actor,
+        version_id,
+        version=body.version,
+        title=body.title,
+        instructions=body.instructions_markdown,
+        difficulty=body.difficulty,
+        estimated_duration_seconds=body.estimated_duration_seconds,
+        options=[option.model_dump(by_alias=True) for option in body.options] if body.options is not None else None,
+        correct_option_ids=body.correct_option_ids,
+        scoring=body.scoring,
+        rubric_max=body.rubric_max,
+        skills=body.skills,
+        tags=body.tags,
+        criteria=[item.model_dump(mode="json", by_alias=False) for item in body.criteria] if body.criteria is not None else None,
+        author_notes=body.author_notes,
+        correlation_id=cid(request),
     )
 
 

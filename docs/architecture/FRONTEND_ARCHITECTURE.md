@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Phase 1 in progress. Sign-in (E2-03), the design system (E10-01), the staff shell (E10-02) and the member screens (E10-03) are implemented. |
+| Status | Phase 1 in progress. Sign-in (E2-03), the design system (E10-01), the staff shell (E10-02), the member screens (E10-03) and the challenge editor (E10-04) are implemented. |
 | Version | 0.4.0 |
 | Date | 2026-12-19 |
 
@@ -76,7 +76,7 @@ Navigation comes from `NAVIGATION` in `lib/navigation.ts`. An item is shown when
 
 Opening an item's path without its permission renders "Page not found" inside the shell. `lib/navigation.test.ts` reads the role table from `apps/api/src/skillforge/permissions.py`, so changing a role's permissions without reviewing this table fails a test.
 
-The overview links to the user's areas and, for a role holding every permission the steps need, shows the quick assessment (question, event, invitation, report). Members (`/orgs/[slug]/settings/members`) lists staff, sends invitations, changes roles, suspends, reactivates and removes members. The accept link is shown once. `/staff/invite` reads the token from the query, posts it to `POST /auth/login:invitation`, and strips it from the address bar. Challenges, Assessments, Candidates, Reports, Settings and Audit log remain placeholders until E10-04 to E10-08. The platform group (`/platform`) is not built.
+The overview links to the user's areas and, for a role holding every permission the steps need, shows the quick assessment (question, event, invitation, report). Members (`/orgs/[slug]/settings/members`) lists staff, sends invitations, changes roles, suspends, reactivates and removes members. The accept link is shown once. `/staff/invite` reads the token from the query, posts it to `POST /auth/login:invitation`, and strips it from the address bar. Challenges (`/orgs/[slug]/challenges`) lists the library, drafts a Phase 1 item, saves a draft, publishes, and shows a candidate preview that omits the answer key. Assessments, Candidates, Reports, Settings and Audit log remain placeholders until E10-05 to E10-08. The platform group (`/platform`) is not built.
 
 ## 3. Design system
 
@@ -145,7 +145,7 @@ The deadline component reads `serverDeadlineAt` and `serverNow` from the attempt
 | Sign in | OIDC redirect and error state |
 | Organization picker | Shown only when the user has two or more memberships |
 | Members | List, invite, suspend. Implemented: invite, role change, suspend, reactivate, remove, revoke invitation, and `/staff/invite`. |
-| Challenge list and editor | Draft and publish a single-choice and a free-text item |
+| Challenge list and editor | Implemented: list, draft, save, publish, and candidate preview without the answer key. |
 | Template builder | Add published versions, set weights and duration |
 | Event board | Window, invitations, status |
 | Exam | Navigate items, autosave, countdown, confirm submit |
