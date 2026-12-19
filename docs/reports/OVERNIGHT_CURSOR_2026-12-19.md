@@ -9,10 +9,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
 | `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
-| `main` at this snapshot | `8609303563cb597b722a5233813ddd0db07f0389` |
+| `main` at this snapshot | `950fd04affeb5d0d5d69e128780b569e4ef90d60` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
-| Open product issues at this snapshot | 2: unmerged #12 and unmerged #53 |
+| Open product issues at this snapshot | 4: unmerged #12, unmerged #53, #170 and #171 |
 | Independent review | Not done. Every overnight and autonomous-mode merge needs retrospective Claude Code review. Cursor self-review is not independent review. |
 | Operating mode | Temporary autonomous Cursor mode, `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. |
 
@@ -89,6 +89,13 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #149 | Merged | https://github.com/coumarane/skillforge-platform/pull/152 | `529ad55f929efae9610f2f2ce8f70b5cc7fe9fb4` | `a4aa17d9-ff56-4b0f-80c5-29e14a86d0f8` |
 | #150 | Merged | https://github.com/coumarane/skillforge-platform/pull/153 | `7f5ffb0170c24e1abcf125a2340bea0493579357` | `77330be3-6745-4934-b067-210190eb82d3` |
 | #151 | Merged | https://github.com/coumarane/skillforge-platform/pull/154 | `8609303563cb597b722a5233813ddd0db07f0389` | `e23aa24c-4e84-4b20-9361-569321d1415f` |
+| #155 | Merged | https://github.com/coumarane/skillforge-platform/pull/156 | `5b38ff53b0b26619b300cdba097c340099a669a7` | `ad6d5a3c-e9a4-4b2d-ad74-2522b3461269` |
+| #157 | Merged | https://github.com/coumarane/skillforge-platform/pull/163 | `58f99340932ced6fb100c8015945790b303440d2` | `745791f3-122f-428b-879e-7bd61a78b098` |
+| #158 | Merged | https://github.com/coumarane/skillforge-platform/pull/164 | `74eaacdf27ddd3ad39d340063cd5553f2a0ac12d` | `519d1777-43e5-489b-9969-5b41e2280e85` |
+| #159 | Merged | https://github.com/coumarane/skillforge-platform/pull/165 | `4072fd7f9285a9f05fe1feb2599a81777b5bd0b8` | `299184ab-a65f-498b-8812-54ca8c888521` |
+| #160 | Merged | https://github.com/coumarane/skillforge-platform/pull/166 | `e07504b5fb2b5c98eb5e23209c2c5d381e522e92` | `e90d8f1c-0468-410a-931b-43ef1fe8bebc` |
+| #161 | Merged | https://github.com/coumarane/skillforge-platform/pull/167 | `73416bcb730b35dfbfde87bd55c10b6b50f6c485` | `20959028-1a63-44ef-b92a-1440cc607aed` |
+| #162 | Merged | https://github.com/coumarane/skillforge-platform/pull/168 | `950fd04affeb5d0d5d69e128780b569e4ef90d60` | `38a4b77b-b5cc-446a-bd92-9ec7462b6345` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request listed above and on `main` after each of those merges. One earlier `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. PR #99 for #12 and PR #146 for #53 are open and unmerged.
 
@@ -149,6 +156,13 @@ The owner asked Cursor to continue the remaining 51 open issues after #64. That 
 - #149: isolated stack started MinIO from `minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e` without an override. Official `minio/minio:RELEASE.2025-09-07T16-13-09Z` still fails anonymous pull.
 - #150: Vitest 166, typecheck and build passed. Browser save changed retention from 180 to 90 and reload kept 90. axe reported 0 violations in light and dark.
 - #151: local unit 84, integration 167, foundation 44. Close wrote `retention_delete_at`, blocked invite and start, and kept a later existing date. Browser close showed Closed and hid invite. axe reported 0 violations in light and dark.
+- #155: overnight report snapshot through #151. Doc links and gitleaks passed.
+- #157: event cancel, reschedule, batch invite and accommodation. Browser cancel and reschedule passed. axe reported 0 violations in light and dark.
+- #158: template completion counts. Browser showed submitted, expired, cancelled and in-progress counts with no shortlist. axe reported 0 violations in light and dark.
+- #159: teams screen. Admin created a team and added a member. Recruiter and a second-organization interviewer saw Page not found. axe reported 0 violations in light and dark.
+- #160: Vitest 178, typecheck and build passed. Retry of the same mutation reuses one Idempotency-Key.
+- #161: Vitest 179. Recruiter withdrew a candidate. A second withdraw returned 409. Start after withdraw returned 409. No Delete control. axe reported 0 violations in light and dark.
+- #162: Vitest 182. Author duplicated a published challenge, submitted the copy for review, and archived the source. Preview omitted the answer key. axe reported 0 violations in light and dark.
 
 ## Architectural decisions
 
@@ -186,18 +200,21 @@ S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 were finalized ag
 | --- | --- |
 | #12 | Implemented on PR #99. Unmerged until independent review. Migration `0008_break_glass` collides with later heads and must be rebased before any future merge. |
 | #53 | Implemented on PR #146. Unmerged until independent review because it performs irreversible deletion. |
+| #170 | Open. The editor still cannot draft a new version of the same challenge. |
+| #171 | Open. The editor still cannot record prerequisites. |
 
-No other product issues remain open. Settings, local MinIO bootstrap and event close were completed as #149, #150 and #151. Independent Claude Code review of the autonomous-mode merges is still pending.
+Independent Claude Code review of the autonomous-mode merges is still pending.
 
 ## Remaining technical debt
 
 - `install-tools.py` can fail CI when a GitHub release download times out.
-- The web client still generates a new `Idempotency-Key` on every request unless a caller reuses one.
 - Response models from S1 are not yet declared on existing routes.
 - Domain logic still lives largely in `services.py`.
 - Practical execution remains off until the security checklist passes.
 - The license is unset.
 - The Candidates screen has no deletion control.
+- There is no platform administration screen.
+- No committed OpenAPI document.
 
 ## Retrospective review priorities
 
