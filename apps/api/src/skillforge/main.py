@@ -34,6 +34,7 @@ from skillforge.organizations.api import router as organizations_router
 from skillforge.organizations.teams_api import router as teams_router
 from skillforge.rate_limit import client_ip, hit
 from skillforge.schemas import (
+    BatchInvitationRequest,
     CandidateHoldResponse,
     ChooseOrganizationRequest,
     CreateChallengeRequest,
@@ -58,6 +59,7 @@ from skillforge.services import (
     erase_candidate,
     export_candidate,
     invite_candidate,
+    invite_candidates_batch,
     list_item_evaluations,
     open_observation,
     publish_report,
@@ -385,6 +387,26 @@ def post_invitation(
             email=body.email,
             display_name=body.display_name or body.email,
             accommodation_seconds=body.accommodation_seconds,
+            correlation_id=cid(request),
+        ),
+    )
+
+
+@app.post("/api/v1/invitations:batch")
+def post_invitation_batch(
+    body: BatchInvitationRequest, request: Request, actor: dict = requires("assessments.invite"), session: Session = Depends(get_session)
+) -> JSONResponse:
+    payload = body.model_dump(mode="json", by_alias=True)
+    return _idempotent(
+        request,
+        session,
+        actor,
+        payload,
+        lambda: invite_candidates_batch(
+            session,
+            actor,
+            event_id=body.event_id,
+            rows=[row.model_dump() for row in body.rows],
             correlation_id=cid(request),
         ),
     )

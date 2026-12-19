@@ -240,7 +240,7 @@ The item's `challenge_version_id` must reference a `published` version. Enforced
 
 Unique `(event_id, candidate_id)`.
 
-`invitations(id, organization_id, assignment_id unique, token_hash unique, expires_at, used_at, revoked_at, created_at)`.
+`invitations(id, organization_id, assignment_id unique, token_hash unique, expires_at, used_at, revoked_at, created_at)`. A batch invite commits each successful row on its own. A later failed address does not delete those assignment or invitation rows.
 
 ### 3.10 Attempts and scoring
 

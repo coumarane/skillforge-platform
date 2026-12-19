@@ -69,6 +69,11 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
             {"windowStart": now.isoformat(), "windowEnd": (now + timedelta(hours=1)).isoformat()},
         ),
         "POST /api/v1/invitations": ("POST", "/api/v1/invitations", {"eventId": some(), "email": "probe@example.test"}),
+        "POST /api/v1/invitations:batch": (
+            "POST",
+            "/api/v1/invitations:batch",
+            {"eventId": some(), "rows": [{"email": "probe-batch@example.test"}]},
+        ),
         "PATCH /api/v1/assignments/{assignment_id}": (
             "PATCH",
             f"/api/v1/assignments/{some()}",
