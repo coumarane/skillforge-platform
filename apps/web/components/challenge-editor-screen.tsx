@@ -196,6 +196,14 @@ export function ChallengeEditorScreen() {
     },
     onError: (error) => notify.error(error),
   });
+  const newVersion = useMutation({
+    mutationFn: () => api(`/api/v1/challenges/${challengeId}/versions`, { method: "POST" }),
+    onSuccess: async () => {
+      notify.success(challengeMessages.newVersionCreated);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
+    },
+    onError: (error) => notify.error(error),
+  });
 
   if (challengeQuery.isPending || (latest && versionQuery.isPending)) {
     return (
@@ -324,6 +332,15 @@ export function ChallengeEditorScreen() {
               confirmLabel={challengeMessages.archive}
               tone="danger"
               onConfirm={() => archive.mutateAsync()}
+            />
+          ) : null}
+          {canWrite && (version.state === "published" || version.state === "archived") ? (
+            <ConfirmDialog
+              trigger={<Button variant="secondary">{challengeMessages.newVersion}</Button>}
+              title={challengeMessages.newVersionTitle}
+              description={challengeMessages.newVersionBody}
+              confirmLabel={challengeMessages.newVersion}
+              onConfirm={() => newVersion.mutateAsync()}
             />
           ) : null}
           {canWrite && (version.state === "published" || version.state === "archived") ? (
