@@ -5,6 +5,7 @@ import { StaffInvite } from "./staff-invite";
 
 afterEach(() => {
   cleanup();
+  sessionStorage.removeItem("sf_staff_invite");
   window.history.replaceState(null, "", "/");
 });
 
@@ -27,6 +28,16 @@ describe("StaffInvite", () => {
     expect(init?.method).toBe("POST");
     expect(init?.body).toBe(JSON.stringify({ token: "secret-invite-token" }));
     expect(navigate).toHaveBeenCalledWith("https://idp.example/auth");
+  });
+
+  it("keeps the invitation usable after the address bar is stripped and the view remounts", async () => {
+    window.history.replaceState(null, "", "/staff/invite?token=secret-invite-token");
+    const first = render(<StaffInvite />);
+    await waitFor(() => expect(window.location.search).toBe(""));
+    first.unmount();
+
+    render(<StaffInvite />);
+    expect(await screen.findByRole("button", { name: "Continue to sign in" })).toBeTruthy();
   });
 
   it("refuses a link with no token", async () => {
