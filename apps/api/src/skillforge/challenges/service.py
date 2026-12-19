@@ -68,14 +68,36 @@ def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -
     if _confidential(principal):
         criteria = (
             session.execute(
-                text("SELECT configuration FROM evaluation_criteria WHERE challenge_version_id = :id ORDER BY key"),
+                text(
+                    """
+                    SELECT key, name, weight, max_score, strategy_key, configuration
+                    FROM evaluation_criteria WHERE challenge_version_id = :id ORDER BY key
+                    """
+                ),
                 {"id": version_id},
             )
             .mappings()
             .all()
         )
         confidential: dict[str, Any] = {}
+        described = []
         for row in criteria:
-            confidential.update(row["configuration"] or {})
+            configuration = row["configuration"] or {}
+            confidential.update({key: value for key, value in configuration.items() if key not in {"notes", "authorNotes"}})
+            described.append(
+                {
+                    "key": row["key"],
+                    "name": row["name"],
+                    "weight": float(row["weight"]),
+                    "maxScore": float(row["max_score"]),
+                    "strategyKey": row["strategy_key"],
+                    "notes": configuration.get("notes") or "",
+                }
+            )
+        if any((row["configuration"] or {}).get("authorNotes") for row in criteria):
+            confidential["authorNotes"] = next(
+                (row["configuration"] or {}).get("authorNotes") for row in criteria if (row["configuration"] or {}).get("authorNotes")
+            )
         body["configuration"] = confidential
+        body["criteria"] = described
     return body

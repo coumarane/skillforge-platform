@@ -326,6 +326,8 @@ def post_challenge(body: CreateChallengeRequest, request: Request, actor: dict =
         rubric_max=body.rubric_max,
         skills=body.skills,
         tags=body.tags,
+        criteria=[item.model_dump(mode="json", by_alias=False) for item in body.criteria],
+        author_notes=body.author_notes,
         correlation_id=cid(request),
     )
 

@@ -175,6 +175,8 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 
 `POST /challenges` looks up `type` in the challenge type registry. An unknown key, including a workspace type that is not registered in Phase 1, returns 422 `urn:skillforge:problem:validation` with `errors[]` naming `/type`. The public projection is an allowlist built by the type, never a denylist of known secret keys. A draft stores options, the confidential correct option, difficulty, duration, skills and tags. Instructions and option Markdown reject raw HTML. `GET /challenge-versions/{id}` returns the public projection to `challenges.read`. Authors and callers with `challenges.solutions.read` also receive `configuration` with the answer key. The candidate attempt DTO never includes `correctOptionIds`.
 
+`POST /challenges` for `free_text` and `scenario` may include named `criteria` with `key`, `name`, `weight`, `maxScore` and confidential `notes`, plus `authorNotes`. Weights persist on `evaluation_criteria`. Candidate attempt JSON omits criteria notes and author notes.
+
 ### Assessments
 
 | Method | Path | Permission |
