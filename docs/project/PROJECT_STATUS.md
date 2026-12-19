@@ -14,13 +14,16 @@ The Phase 0 product and architecture baseline is in `docs/`. The collaboration f
 
 A local control plane and a staff/exam UI exist under `apps/`. The original implementation reported 13 API tests and a manual browser flow. Independent remediation evidence, including disposable PostgreSQL tests, lives in [the remediation report](../reviews/001-remediation-report.md). Historical browser results are not treated as an independent rerun. That is not a completed Phase 1. Staff sign in through OIDC with Keycloak in the local stack (issue #2). The web app has a design system with light and dark themes (issue #3). Staff with several organizations choose and switch the active one (issue #7). Staff work inside an application shell whose navigation follows the role in the active organization (issue #4); most of its screens are placeholders. Every API route declares its permission, checked against the SRS permission catalog by tests (issue #10). Untrusted code execution is off.
 
-Work proceeds under the operating model approved on 2026-12-19 (Claude Code specifies and reviews, Cursor implements, the owner approves and merges); the order of work is `docs/project/PHASE1_IMPLEMENTATION_PLAN.md`, and the latest full assessment is `docs/project/STATUS_HANDOVER_2026-12-19.md`. The product roadmap and backlog remain `docs/product/IMPLEMENTATION_ROADMAP.md` and `docs/product/PRODUCT_BACKLOG.md`.
+Work proceeds under the operating model approved on 2026-12-19 (Claude Code specifies and reviews, Cursor implements, the owner approves and merges). A temporary owner-authorized autonomous mode on the same day lets Cursor specify and implement until the owner ends it; see `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. The order of work is `docs/project/PHASE1_IMPLEMENTATION_PLAN.md`, and the latest full assessment is `docs/project/STATUS_HANDOVER_2026-12-19.md`. The product roadmap and backlog remain `docs/product/IMPLEMENTATION_ROADMAP.md` and `docs/product/PRODUCT_BACKLOG.md`.
+
+## In force
+
+- The `main` ruleset requires pull requests, `api`, `web` and `quality`, squash merges, up-to-date branches, resolved conversations, zero required approvals and no bypass. Details: `docs/operations/REPOSITORY_GOVERNANCE.md`.
 
 ## Not in force yet
 
-- GitHub Project board, labels, and required status checks. The local recommendation is `docs/project/GITHUB_PROJECT.md`. Applying it changes the remote and waits for approval.
+- GitHub Project board. The local recommendation is `docs/project/GITHUB_PROJECT.md`. Applying it changes the remote and waits for approval.
 - GitHub Spec Kit. See [ADR 0013](../adr/0013-specification-driven-development.md).
-- Branch protection on `main`. The intended rules are in `docs/agents/WORKFLOW.md`.
 - Production deployment, paid cloud, and a connected production database or cluster.
 
 ## Remote

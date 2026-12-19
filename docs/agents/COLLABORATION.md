@@ -26,6 +26,10 @@ Only Claude Code and Cursor are active this cycle. Codex, Gemini CLI and Copilot
 
 Implementation and review are always different agents: Cursor implements, Claude Code reviews. Claude Code writes the specification an issue needs before Cursor starts it; Cursor does not change a shared contract or ADR on its own, but raises it on the issue. The order of work and the specification tasks are in `docs/project/PHASE1_IMPLEMENTATION_PLAN.md`.
 
+## Temporary autonomous mode
+
+On 2026-12-19 the owner authorized a temporary exception: Cursor may specify and implement, and may squash-merge validated pull requests. Independent Claude Code review is deferred. The exception is recorded in [AUTONOMOUS_MODE_2026-12-19.md](AUTONOMOUS_MODE_2026-12-19.md). The table above remains the normal model and resumes when the owner ends autonomous mode.
+
 ## Task discovery
 
 Ready work is a GitHub Issue that has acceptance criteria, no implementation owner, and dependencies that are already merged or explicitly unblocked. The backlog document explains product priority. It does not assign the next agent.

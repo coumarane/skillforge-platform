@@ -4,7 +4,7 @@
 
 ## Supported environments and discovery
 
-Active this cycle: Claude Code (specification and review) and Cursor (implementation); see `docs/agents/COLLABORATION.md`. The other adapters are kept and maintained but receive no tasks.
+Active this cycle: Claude Code (specification and review) and Cursor (implementation); see `docs/agents/COLLABORATION.md`. During the temporary autonomous mode in `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`, Cursor also writes specifications. The other adapters are kept and maintained but receive no tasks.
 
 | Client | Adapter | Verification / version |
 | --- | --- | --- |

@@ -48,11 +48,11 @@ Follow `docs/operations/TESTING_STRATEGY.md`. Do not claim a feature is complete
 
 ## Git workflow
 
-Trunk-based development targeting protected `main` (remote protection is not yet verified/enabled), short-lived branches, and dedicated worktrees. Branch names are `feat/ISSUE-description`, `fix/ISSUE-description`, `docs/ISSUE-description`, `chore/ISSUE-description`, or `refactor/ISSUE-description`. Commits use Conventional Commits. Humans merge. Agents commit or push only when the owner asks. Procedure: `docs/agents/WORKFLOW.md` and `CONTRIBUTING.md`.
+Trunk-based development targeting protected `main`, short-lived branches, and dedicated worktrees. Branch names are `feat/ISSUE-description`, `fix/ISSUE-description`, `docs/ISSUE-description`, `chore/ISSUE-description`, or `refactor/ISSUE-description`. Commits use Conventional Commits. Humans merge. Agents commit or push only when the owner asks. The live ruleset is in `docs/operations/REPOSITORY_GOVERNANCE.md`. Procedure: `docs/agents/WORKFLOW.md` and `CONTRIBUTING.md`.
 
 ## Agent collaboration rules
 
-GitHub Issues are authoritative for ownership and progress. One active implementation owner per issue. Do not start an issue owned by someone else without explicit coordination. Do not keep a second task-status list. Specs, when used, live in `specs/NNN-feature-name/` and do not override the SRS or ADRs. Full protocol: `docs/agents/COLLABORATION.md`. Skills: `.agents/skills/`. Operating model this cycle: Claude Code specifies and reviews, Cursor implements, the owner approves and merges; other agents receive no tasks. Order of work: `docs/project/PHASE1_IMPLEMENTATION_PLAN.md`.
+GitHub Issues are authoritative for ownership and progress. One active implementation owner per issue. Do not start an issue owned by someone else without explicit coordination. Do not keep a second task-status list. Specs, when used, live in `specs/NNN-feature-name/` and do not override the SRS or ADRs. Full protocol: `docs/agents/COLLABORATION.md`. Skills: `.agents/skills/`. Operating model this cycle: Claude Code specifies and reviews, Cursor implements, the owner approves and merges; other agents receive no tasks. A temporary owner-authorized exception on 2026-12-19 lets Cursor specify, implement and squash-merge until the owner ends autonomous mode; see `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. Order of work: `docs/project/PHASE1_IMPLEMENTATION_PLAN.md`.
 
 ## Definition of done
 
