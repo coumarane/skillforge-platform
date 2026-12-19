@@ -115,6 +115,21 @@ class CreateEventRequest(ApiModel):
         return self
 
 
+class CancelEventRequest(ApiModel):
+    cancel_in_progress: bool = False
+
+
+class RescheduleEventRequest(ApiModel):
+    window_start: datetime
+    window_end: datetime
+
+    @model_validator(mode="after")
+    def window_order(self) -> RescheduleEventRequest:
+        if self.window_end <= self.window_start:
+            raise ValueError("windowEnd must be after windowStart")
+        return self
+
+
 class CreateInvitationRequest(ApiModel):
     event_id: UUID
     email: str = Field(min_length=3, max_length=320)

@@ -327,3 +327,115 @@ def create_event(
         correlation_id=correlation_id,
     )
     return {"assessmentId": str(assessment_id), "eventId": str(event_id), **get_event(session, principal, event_id)}
+
+
+def cancel_event(
+    session: Session,
+    principal: dict[str, Any],
+    event_id: UUID,
+    *,
+    cancel_in_progress: bool,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.schedule")
+    row = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
+    if row is None:
+        raise NotFound("not found")
+    if row["status"] == "cancelled":
+        raise Conflict("the event is already cancelled")
+    open_attempts = session.execute(
+        text(
+            """
+            SELECT count(*) FROM attempts AS attempt
+            JOIN assignments AS assignment ON assignment.id = attempt.assignment_id
+            WHERE assignment.event_id = :id AND attempt.state = 'in_progress'
+            """
+        ),
+        {"id": event_id},
+    ).scalar_one()
+    if int(open_attempts) > 0 and not cancel_in_progress:
+        raise Conflict("confirm cancellation of in-progress attempts")
+    session.execute(
+        text("UPDATE assessment_events SET status = 'cancelled', updated_at = now() WHERE id = :id"),
+        {"id": event_id},
+    )
+    session.execute(
+        text(
+            """
+            UPDATE assignments
+            SET status = 'cancelled', updated_at = now()
+            WHERE event_id = :id AND status IN ('pending', 'invited', 'accepted')
+            """
+        ),
+        {"id": event_id},
+    )
+    if cancel_in_progress:
+        session.execute(
+            text(
+                """
+                UPDATE attempts
+                SET state = 'cancelled', updated_at = now()
+                WHERE assignment_id IN (SELECT id FROM assignments WHERE event_id = :id)
+                  AND state = 'in_progress'
+                """
+            ),
+            {"id": event_id},
+        )
+        session.execute(
+            text(
+                """
+                UPDATE assignments
+                SET status = 'cancelled', updated_at = now()
+                WHERE event_id = :id AND status = 'in_progress'
+                """
+            ),
+            {"id": event_id},
+        )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.cancel",
+        resource_type="assessment_event",
+        resource_id=str(event_id),
+        correlation_id=correlation_id,
+        metadata={"cancelInProgress": cancel_in_progress},
+    )
+    return get_event(session, principal, event_id)
+
+
+def reschedule_event(
+    session: Session,
+    principal: dict[str, Any],
+    event_id: UUID,
+    *,
+    window_start: datetime,
+    window_end: datetime,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.schedule")
+    row = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
+    if row is None:
+        raise NotFound("not found")
+    if row["status"] in {"cancelled", "closed"}:
+        raise Conflict("a cancelled or closed event cannot be rescheduled")
+    session.execute(
+        text(
+            """
+            UPDATE assessment_events
+            SET window_start = :window_start, window_end = :window_end, updated_at = now()
+            WHERE id = :id
+            """
+        ),
+        {"id": event_id, "window_start": window_start, "window_end": window_end},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.reschedule",
+        resource_type="assessment_event",
+        resource_id=str(event_id),
+        correlation_id=correlation_id,
+    )
+    return get_event(session, principal, event_id)

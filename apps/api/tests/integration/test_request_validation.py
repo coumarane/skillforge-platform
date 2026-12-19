@@ -69,6 +69,13 @@ def test_malformed_bodies_return_422_for_every_body_taking_route(client: TestCli
             {"challengeVersionId": "not-a-uuid", "title": "x", "windowStart": "secret-window", "windowEnd": "secret-window"},
         ),
         ("POST", "/api/v1/invitations", "recruiter@acme.test", {"eventId": "not-a-uuid"}),
+        ("POST", f"/api/v1/events/{uuid4()}:cancel", "recruiter@acme.test", {"cancelInProgress": "nope"}),
+        (
+            "POST",
+            f"/api/v1/events/{uuid4()}:reschedule",
+            "recruiter@acme.test",
+            {"windowStart": "secret-window", "windowEnd": "secret-window"},
+        ),
         ("PATCH", f"/api/v1/assignments/{uuid4()}", "recruiter@acme.test", {"accommodationSeconds": "nope"}),
         ("POST", "/api/v1/candidates", "recruiter@acme.test", {"email": 1}),
         ("POST", "/api/v1/positions", "recruiter@acme.test", {"title": 1}),
