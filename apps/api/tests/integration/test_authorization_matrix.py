@@ -38,6 +38,7 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
             },
         ),
         "GET /api/v1/challenge-versions/{version_id}": ("GET", f"/api/v1/challenge-versions/{some()}", None),
+        "GET /api/v1/challenge-versions/{version_id}:preview": ("GET", f"/api/v1/challenge-versions/{some()}:preview", None),
         "POST /api/v1/challenge-versions/{version_id}:publish": ("POST", f"/api/v1/challenge-versions/{some()}:publish", None),
         "POST /api/v1/challenge-versions/{version_id}:submit-review": ("POST", f"/api/v1/challenge-versions/{some()}:submit-review", None),
         "POST /api/v1/challenge-versions/{version_id}:archive": ("POST", f"/api/v1/challenge-versions/{some()}:archive", None),
