@@ -6,7 +6,7 @@ import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -64,6 +64,7 @@ from skillforge.services import (
     publish_version,
     read_report,
     redeem_invitation,
+    report_csv,
     request_workspace,
     save_draft,
     set_observation,
@@ -485,6 +486,11 @@ def post_report(attempt_id: UUID, request: Request, actor: dict = requires("repo
 @app.get("/api/v1/attempts/{attempt_id}/report")
 def get_report(attempt_id: UUID, actor: dict = requires("reports.read"), session: Session = Depends(get_session)) -> dict:
     return read_report(session, actor, attempt_id)
+
+
+@app.get("/api/v1/attempts/{attempt_id}/report.csv")
+def get_report_csv(attempt_id: UUID, actor: dict = requires("reports.read"), session: Session = Depends(get_session)) -> PlainTextResponse:
+    return PlainTextResponse(report_csv(session, actor, attempt_id), media_type="text/csv")
 
 
 @app.post("/api/v1/candidates/{candidate_id}:export")

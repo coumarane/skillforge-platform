@@ -1669,6 +1669,7 @@ def evaluate_attempt(session: Session, organization_id: UUID, attempt_id: UUID) 
         text("UPDATE attempts SET state = 'evaluated', updated_at = now() WHERE id = :id AND state IN ('submitted', 'evaluating', 'evaluated')"),
         {"id": attempt_id},
     )
+    ensure_draft_report(session, attempt_id)
 
 
 def recompute_scores(session: Session, attempt_id: UUID) -> None:
@@ -1829,6 +1830,7 @@ def add_manual_review(
         .one()
     )
     recompute_scores(session, attempt_id)
+    ensure_draft_report(session, attempt_id)
     audit(
         session,
         organization_id=attempt["organization_id"],
@@ -1850,9 +1852,13 @@ def add_manual_review(
     }
 
 
-def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID, correlation_id: str) -> dict[str, Any]:
-    require(principal, "reports.publish")
-    attempt = _attempt_for_principal(session, principal, attempt_id)
+REPORT_STATEMENT = "A person is responsible for any employment decision. This report is evidence, not a hiring rank."
+
+
+def _require_complete_manual_scores(session: Session, attempt_id: UUID) -> dict[str, Any]:
+    attempt = _one(session, "SELECT * FROM attempts WHERE id = :id", {"id": attempt_id})
+    if attempt is None:
+        raise NotFound("attempt not found")
     items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
     for item in items:
         criteria = _all(
@@ -1876,15 +1882,112 @@ def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID
                 raise ManualScoreMissing("a required manual criterion is unscored")
     if attempt["score_total"] is None:
         raise ManualScoreMissing("the attempt score is incomplete")
+    return attempt
+
+
+def _report_snapshot(session: Session, attempt: dict[str, Any]) -> dict[str, Any]:
+    items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id ORDER BY position", {"id": attempt["id"]})
+    projected = []
+    for item in items:
+        criteria = _all(
+            session,
+            """
+            SELECT id, key, max_score, strategy_key FROM evaluation_criteria
+            WHERE challenge_version_id = :id AND strategy_key <> 'ai_advisory'
+            ORDER BY key
+            """,
+            {"id": item["challenge_version_id"]},
+        )
+        rows = []
+        for criterion in criteria:
+            if criterion["strategy_key"] == "manual_rubric":
+                scored = _one(
+                    session,
+                    """
+                    SELECT score FROM manual_reviews
+                    WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    {"item_id": item["id"], "criterion_id": criterion["id"]},
+                )
+            else:
+                scored = _one(
+                    session,
+                    """
+                    SELECT score FROM evaluations
+                    WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id
+                      AND official = true AND state = 'succeeded'
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    {"item_id": item["id"], "criterion_id": criterion["id"]},
+                )
+            rows.append(
+                {
+                    "criterionKey": criterion["key"],
+                    "score": None if scored is None or scored["score"] is None else float(scored["score"]),
+                    "maxScore": float(criterion["max_score"]),
+                    "strategyKey": criterion["strategy_key"],
+                }
+            )
+        projected.append(
+            {
+                "itemId": str(item["id"]),
+                "score": None if item["score"] is None else float(item["score"]),
+                "criteria": rows,
+            }
+        )
+    snapshot = {
+        "scoreTotal": float(attempt["score_total"]),
+        "scoreMax": float(attempt["score_max"]),
+        "statement": REPORT_STATEMENT,
+        "items": projected,
+    }
+    encoded = json.dumps(snapshot)
+    if "correctOptionIds" in encoded:
+        raise RuntimeError("report snapshot leaked an answer key")
+    return snapshot
+
+
+def ensure_draft_report(session: Session, attempt_id: UUID) -> None:
+    attempt = _one(session, "SELECT * FROM attempts WHERE id = :id", {"id": attempt_id})
+    if attempt is None or attempt["score_total"] is None:
+        return
+    existing = _one(session, "SELECT id, state FROM reports WHERE attempt_id = :id", {"id": attempt_id})
+    if existing and existing["state"] == "published":
+        return
+    snapshot = _report_snapshot(session, attempt)
+    if existing:
+        session.execute(
+            text("UPDATE reports SET snapshot = CAST(:snapshot AS jsonb) WHERE id = :id AND state = 'draft'"),
+            {"id": existing["id"], "snapshot": json.dumps(snapshot)},
+        )
+        return
+    session.execute(
+        text(
+            """
+            INSERT INTO reports (id, attempt_id, organization_id, candidate_id, state, snapshot)
+            VALUES (:id, :attempt_id, :organization_id, :candidate_id, 'draft', CAST(:snapshot AS jsonb))
+            """
+        ),
+        {
+            "id": uuid7(),
+            "attempt_id": attempt_id,
+            "organization_id": attempt["organization_id"],
+            "candidate_id": attempt["candidate_id"],
+            "snapshot": json.dumps(snapshot),
+        },
+    )
+
+
+def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "reports.publish")
+    _attempt_for_principal(session, principal, attempt_id)
+    attempt = _require_complete_manual_scores(session, attempt_id)
     existing = _one(session, "SELECT id, state FROM reports WHERE attempt_id = :id", {"id": attempt_id})
     if existing and existing["state"] == "published":
         return {"reportId": str(existing["id"]), "state": "published", "replayed": True}
     report_id = existing["id"] if existing else uuid7()
-    snapshot = {
-        "scoreTotal": float(attempt["score_total"]),
-        "scoreMax": float(attempt["score_max"]),
-        "statement": "A person is responsible for any employment decision. This report is evidence, not a hiring rank.",
-    }
+    snapshot = _report_snapshot(session, attempt)
     if existing:
         session.execute(
             text(
@@ -1932,16 +2035,45 @@ def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID
 def read_report(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
     require(principal, "reports.read")
     attempt = _attempt_for_principal(session, principal, attempt_id)
-    report = _one(session, "SELECT * FROM reports WHERE attempt_id = :id AND state = 'published'", {"id": attempt_id})
+    report = _one(session, "SELECT * FROM reports WHERE attempt_id = :id", {"id": attempt_id})
     if report is None:
         raise NotFound("report not found")
-    if principal["candidate_id"] and report["candidate_id"] != principal["candidate_id"]:
-        raise NotFound("report not found")
+    if principal.get("candidate_id"):
+        if report["state"] != "published" or report["candidate_id"] != principal["candidate_id"]:
+            raise NotFound("report not found")
     return {
         "attemptId": str(attempt["id"]),
         "state": report["state"],
         "snapshot": report["snapshot"],
     }
+
+
+def report_csv(session: Session, principal: dict[str, Any], attempt_id: UUID) -> str:
+    report = read_report(session, principal, attempt_id)
+    if report["state"] != "published":
+        raise NotFound("report not found")
+    snapshot = report["snapshot"]
+    lines = ["attemptId,scoreTotal,scoreMax,itemId,criterionKey,score,maxScore"]
+    for item in snapshot.get("items") or []:
+        criteria = item.get("criteria") or [{}]
+        for criterion in criteria:
+            lines.append(
+                ",".join(
+                    [
+                        str(report["attemptId"]),
+                        str(snapshot.get("scoreTotal", "")),
+                        str(snapshot.get("scoreMax", "")),
+                        str(item.get("itemId", "")),
+                        str(criterion.get("criterionKey", "")),
+                        "" if criterion.get("score") is None else str(criterion.get("score")),
+                        "" if criterion.get("maxScore") is None else str(criterion.get("maxScore")),
+                    ]
+                )
+            )
+    body = "\n".join(lines) + "\n"
+    if "correctOptionIds" in body:
+        raise RuntimeError("report csv leaked an answer key")
+    return body
 
 
 def erase_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID, correlation_id: str) -> dict[str, Any]:

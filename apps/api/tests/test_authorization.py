@@ -75,6 +75,7 @@ EXPECTED_ROUTES = {
     "POST /api/v1/manual-reviews": "assessments.score",
     "POST /api/v1/attempts/{attempt_id}/report:publish": "reports.publish",
     "GET /api/v1/attempts/{attempt_id}/report": "reports.read",
+    "GET /api/v1/attempts/{attempt_id}/report.csv": "reports.read",
     "POST /api/v1/candidates/{candidate_id}:export": "candidates.export",
     "POST /api/v1/candidates/{candidate_id}:delete": "candidates.delete",
     "POST /api/v1/attempts/{attempt_id}:observation": "workspaces.observe",
