@@ -76,4 +76,40 @@ describe("TemplateEditorScreen", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/orgs/acme/events/e-9"));
     expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/events" && call[1]?.method === "POST")).toBe(true);
   });
+
+  it("shows completion counts without a ranking", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/v1/assessments/a-1") {
+        return json({ id: "a-1", title: "Backend screen", status: "published", durationSeconds: 1800, items: [], warnings: [] });
+      }
+      if (path === "/api/v1/assessments/a-1/completion") {
+        return json({
+          assessmentId: "a-1",
+          submitted: 3,
+          expired: 1,
+          cancelled: 2,
+          inProgress: 0,
+          durationSeconds: { count: 3, average: 120 },
+          scoreDistribution: [{ scoreTotal: 4, count: 2 }],
+        });
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    const monitor = { ...me, permissions: [...me.permissions, "assessments.monitor"] };
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me: monitor, organization: acme, permissions: new Set(monitor.permissions) }}>
+          <TemplateEditorScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    expect(await screen.findByText("Completion")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("1")).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.getByText("4: 2")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /shortlist/i })).toBeNull();
+    expect(screen.queryByText(/hire/i)).toBeNull();
+  });
 });

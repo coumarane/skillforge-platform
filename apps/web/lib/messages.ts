@@ -214,6 +214,15 @@ export const assessmentMessages = {
   closeTitle: "Close this event?",
   closeDescription: "New invitations and starts stop. Submitted attempts stay readable. Retention starts for candidates with no other open assignment.",
   closed: "Event closed",
+  completion: "Completion",
+  completionHint: "Counts cover every window for this template. There is no ranking.",
+  submitted: "Submitted",
+  expired: "Expired",
+  cancelledAttempts: "Cancelled",
+  inProgress: "In progress",
+  averageDuration: "Average submitted duration",
+  scoreDistribution: "Score distribution",
+  noScores: "No official scores yet",
 } as const;
 
 export const staffInviteMessages = {

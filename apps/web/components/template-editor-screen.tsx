@@ -29,6 +29,14 @@ type Assessment = {
 };
 
 type ChallengeRow = { id: string; title: string; state: string; versionId: string };
+type Completion = {
+  submitted: number;
+  expired: number;
+  cancelled: number;
+  inProgress: number;
+  durationSeconds: { count: number; average: number | null };
+  scoreDistribution: { scoreTotal: number; count: number }[];
+};
 
 const itemSchema = z.object({
   challengeVersionId: z.string().min(1, assessmentMessages.required),
@@ -53,6 +61,7 @@ export function TemplateEditorScreen() {
   const queryClient = useQueryClient();
   const canWrite = permissions.has("assessments.write");
   const canSchedule = permissions.has("assessments.schedule");
+  const canMonitor = permissions.has("assessments.monitor");
 
   const assessment = useQuery({
     queryKey: ["org", organization.slug, "assessments", assessmentId],
@@ -62,6 +71,11 @@ export function TemplateEditorScreen() {
     queryKey: ["org", organization.slug, "challenges"],
     queryFn: () => api<{ data: ChallengeRow[] }>("/api/v1/challenges"),
     enabled: canWrite,
+  });
+  const completion = useQuery({
+    queryKey: ["org", organization.slug, "assessments", assessmentId, "completion"],
+    queryFn: () => api<Completion>(`/api/v1/assessments/${assessmentId}/completion`),
+    enabled: canMonitor,
   });
 
   const itemForm = useForm<z.infer<typeof itemSchema>>({
@@ -183,6 +197,60 @@ export function TemplateEditorScreen() {
             </form>
           </CardBody>
         </Card>
+      ) : null}
+      {canMonitor ? (
+        completion.isPending ? (
+          <div aria-busy="true">
+            <Skeleton className="h-24" />
+          </div>
+        ) : completion.isError || !completion.data ? (
+          <ErrorState
+            title={assessmentMessages.notFound}
+            message={completion.error instanceof ApiError ? completion.error.message : undefined}
+            correlationId={completion.error instanceof ApiError ? completion.error.correlationId : null}
+            onRetry={() => void completion.refetch()}
+          />
+        ) : (
+          <Card>
+            <CardHeader title={assessmentMessages.completion} description={assessmentMessages.completionHint} />
+            <CardBody>
+              <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-muted">{assessmentMessages.submitted}</dt>
+                  <dd>{completion.data.submitted}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">{assessmentMessages.expired}</dt>
+                  <dd>{completion.data.expired}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">{assessmentMessages.cancelledAttempts}</dt>
+                  <dd>{completion.data.cancelled}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">{assessmentMessages.inProgress}</dt>
+                  <dd>{completion.data.inProgress}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">{assessmentMessages.averageDuration}</dt>
+                  <dd>{completion.data.durationSeconds.average === null ? "—" : `${Math.round(completion.data.durationSeconds.average)} s`}</dd>
+                </div>
+              </dl>
+              <p className="mt-4 text-sm font-medium">{assessmentMessages.scoreDistribution}</p>
+              {completion.data.scoreDistribution.length === 0 ? (
+                <p className="text-sm text-muted">{assessmentMessages.noScores}</p>
+              ) : (
+                <ul className="mt-2 grid gap-1 text-sm">
+                  {completion.data.scoreDistribution.map((row) => (
+                    <li key={row.scoreTotal}>
+                      {row.scoreTotal}: {row.count}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+        )
       ) : null}
       {canSchedule && assessment.data.items.length > 0 ? (
         <Card>
