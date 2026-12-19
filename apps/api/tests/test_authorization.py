@@ -72,6 +72,12 @@ EXPECTED_ROUTES = {
     "GET /api/v1/member-invitations": "org.members.manage",
     "POST /api/v1/member-invitations": "org.members.manage",
     "POST /api/v1/member-invitations/{invitation_id}:revoke": "org.members.manage",
+    "GET /api/v1/candidates": "candidates.read",
+    "POST /api/v1/candidates": "candidates.write",
+    "GET /api/v1/candidates/{candidate_id}": "candidates.read",
+    "PATCH /api/v1/candidates/{candidate_id}": "candidates.write",
+    "GET /api/v1/positions": "candidates.read",
+    "POST /api/v1/positions": "candidates.write",
 }
 
 

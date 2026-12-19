@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from skillforge.authorization import SESSION_COOKIE, public, requires, signed_in
+from skillforge.candidates.api import router as candidates_router
 from skillforge.config import get_settings
 from skillforge.db import get_engine, get_session
 from skillforge.errors import SkillForgeError
@@ -111,6 +112,7 @@ def create_app() -> FastAPI:
 
 app = create_app()
 app.include_router(organizations_router)
+app.include_router(candidates_router)
 
 
 @app.middleware("http")

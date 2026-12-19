@@ -74,6 +74,16 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
             {"email": "probe-member@example.test", "roles": ["recruiter"]},
         ),
         "POST /api/v1/member-invitations/{invitation_id}:revoke": ("POST", f"/api/v1/member-invitations/{some()}:revoke", None),
+        "GET /api/v1/candidates": ("GET", "/api/v1/candidates", None),
+        "POST /api/v1/candidates": (
+            "POST",
+            "/api/v1/candidates",
+            {"email": f"probe-{uuid4().hex[:12]}@example.test", "displayName": "Probe"},
+        ),
+        "GET /api/v1/candidates/{candidate_id}": ("GET", f"/api/v1/candidates/{some()}", None),
+        "PATCH /api/v1/candidates/{candidate_id}": ("PATCH", f"/api/v1/candidates/{some()}", {"displayName": "Probe"}),
+        "GET /api/v1/positions": ("GET", "/api/v1/positions", None),
+        "POST /api/v1/positions": ("POST", "/api/v1/positions", {"title": "Probe role"}),
     }
 
 

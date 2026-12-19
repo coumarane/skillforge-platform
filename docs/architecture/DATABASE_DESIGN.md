@@ -155,7 +155,7 @@ Added by migration `0005_member_invites`. `id`, `organization_id`, `email`, `dis
 | `retention_delete_at` | Nullable until the event closes |
 | timestamps | |
 
-Index `(organization_id, email)` where `status <> 'deleted'`.
+Unique index `(organization_id, email)` where `status <> 'deleted'` and `email` is not null.
 
 ### 3.8 Challenges
 
