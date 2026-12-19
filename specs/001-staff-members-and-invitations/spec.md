@@ -15,10 +15,10 @@ An Organization Administrator invites a colleague with one or more staff roles. 
 ## Decisions
 
 1. **Identity is `(issuer, subject)`.** `users.issuer` and `users.subject` are written once, when the user row is created, and a database trigger refuses any later update. Sign-in already resolves users by this pair (`identity.complete_login`); it never resolves by email.
-2. **Joining requires all of:** possession of an unexpired, unused, unrevoked invitation token; a completed OIDC sign-in whose ID token passes the existing checks (signature, issuer, audience, nonce, expiry); and, by default, `email_verified = true` with the verified email equal to the invited email (case-insensitive). The email check is an additional guard against a forwarded link, not the identity: the binding is to issuer and subject.
+2. **Joining requires all of:** possession of an unexpired, unused, unrevoked invitation token; a completed OIDC sign-in whose ID token passes the existing checks (signature, issuer, audience, nonce, expiry); and `email_verified = true` with the verified email equal to the invited email (case-insensitive). The email check is mandatory and cannot be turned off; an identity provider that does not assert `email_verified` cannot be used to join. It is an additional guard against a forwarded link, not the identity: the binding is to issuer and subject.
 3. **No account is created except by accepting an invitation.** A sign-in with an unknown `(issuer, subject)` and no invitation still fails with `no_account`.
 4. **An identity already linked to a user is reused.** If the accepting identity already has a user row (for example a member of another organization), the new membership is added to that user. An invitation never re-binds an existing membership to a different identity.
-5. **Tokens** are 32 random bytes, URL-safe, shown once, stored only as SHA-256 hashes, single use, valid 7 days. The token never appears in an API URL: the join page posts it in a body.
+5. **Tokens** are 32 random bytes, URL-safe, shown once, stored only as SHA-256 hashes, single use, valid for `MEMBER_INVITATION_TTL_HOURS` (default 168, that is 7 days; accepted range 1–720, otherwise startup fails). The candidate `INVITATION_TTL_HOURS` setting is separate and unchanged. The token never appears in an API URL: the join page posts it in a body.
 6. **Roles** assignable through invitations and role changes are the organization roles `organization_administrator`, `challenge_author`, `recruiter`, `interviewer`, `auditor`. `candidate` and Platform Administrator are refused (422). Role sets are validated against `permissions.ROLE_PERMISSIONS`, so a Recruiter can never be given `challenges.solutions.read` through this flow.
 7. **The last active Organization Administrator** cannot be suspended, removed or lose that role (409 `urn:skillforge:problem:last-administrator`). Members cannot suspend or remove themselves (409 `urn:skillforge:problem:self-change`).
 8. **Session revocation** is one primitive, `identity.revoke_sessions(session, *, user_id, organization_id, reason)`, which sets `revoked_at` on that user's sessions whose active organization is that organization, and audits the count. #17 (suspend organization) reuses it with `user_id=None`.
@@ -82,7 +82,7 @@ Cite `docs/architecture/DATABASE_DESIGN.md`; one Alembic migration.
 
 Teams (#15), organization suspend (#17), screens (#55), mail delivery (#29, #54), SCIM or directory sync, custom roles (Phase 4), and platform administration (#12).
 
-## Owner decisions
+## Owner decisions (recorded 2026-12-19)
 
-1. Keep the verified-email match as a default requirement (recommended), or allow an organization to turn it off for identity providers that do not assert `email_verified`.
-2. Invitation lifetime 7 days (recommended) or another value.
+1. The verified-email match is required in addition to the immutable issuer and subject link. It is not configurable.
+2. Invitation lifetime is 7 days by default and configurable through `MEMBER_INVITATION_TTL_HOURS`.
