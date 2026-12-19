@@ -49,6 +49,7 @@ const draftVersion = {
   instructionsMarkdown: "Choose one.",
   publicConfig: { options: [{ id: "a", markdown: "A column" }, { id: "b", markdown: "A table" }] },
   configuration: { correctOptionIds: ["a"] },
+  prerequisites: [] as string[],
   version: 1,
 };
 
@@ -59,11 +60,27 @@ function mockChallenge(state: "draft" | "published", extra?: (path: string, init
     const path = String(input);
     const handled = extra?.(path, init);
     if (handled) return handled;
+    if (path === "/api/v1/challenges") {
+      return json({
+        data: [
+          { id: "c-1", slug: "primary-key", title: "Primary key", type: "single_choice", state, versionId: "v-1", versionNumber: 1 },
+          { id: "c-2", slug: "foundations", title: "Foundations", type: "single_choice", state: "published", versionId: "v-foundations", versionNumber: 1 },
+        ],
+        page: { nextCursor: null, limit: 50 },
+      });
+    }
     if (path === "/api/v1/challenges/c-1") {
       return json({
         id: "c-1",
         slug: "primary-key",
         versions: [{ id: "v-1", versionNumber: 1, state, type: "single_choice", title: "Primary key" }],
+      });
+    }
+    if (path === "/api/v1/challenges/c-2") {
+      return json({
+        id: "c-2",
+        slug: "foundations",
+        versions: [{ id: "v-foundations", versionNumber: 1, state: "published", type: "single_choice", title: "Foundations" }],
       });
     }
     if (path === "/api/v1/challenge-versions/v-1") {
@@ -105,6 +122,7 @@ describe("ChallengeEditorScreen", () => {
     expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New version" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Save prerequisites" })).toBeTruthy();
   });
 
   it("submits a draft for review", async () => {
@@ -133,6 +151,7 @@ describe("ChallengeEditorScreen", () => {
     const preview = await screen.findByRole("region", { name: "Candidate preview" });
     expect(within(preview).queryByText("correctOptionIds")).toBeNull();
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save prerequisites" })).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Archive" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Archive" }));
@@ -173,6 +192,26 @@ describe("ChallengeEditorScreen", () => {
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "New version" }));
     await waitFor(() => {
       expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/challenges/c-1/versions")).toBe(true);
+    });
+  });
+
+  it("saves prerequisites on a draft and keeps preview free of the answer key", async () => {
+    const fetchMock = mockChallenge("draft", (path, init) => {
+      if (path === "/api/v1/challenge-versions/v-1/prerequisites" && init?.method === "PUT") {
+        return json({ ...draftVersion, prerequisites: ["v-foundations"] });
+      }
+      return null;
+    });
+    renderEditor();
+    const preview = await screen.findByRole("region", { name: "Candidate preview" });
+    expect(within(preview).queryByText("correctOptionIds")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Foundations" }));
+    await user.click(screen.getByRole("button", { name: "Save prerequisites" }));
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenge-versions/v-1/prerequisites");
+      expect(put?.[1]?.method).toBe("PUT");
+      expect(JSON.parse(String(put?.[1]?.body))).toEqual({ prerequisiteVersionIds: ["v-foundations"] });
     });
   });
 });
