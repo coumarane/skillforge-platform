@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from skillforge.challenges import storage
 from skillforge.challenges.types import public_projection
 from skillforge.errors import Conflict, NotFound
 from skillforge.ids import uuid7
@@ -329,3 +330,181 @@ def draft_new_version(session: Session, principal: dict[str, Any], challenge_id:
         correlation_id=correlation_id,
     )
     return {"challengeId": str(challenge_id), "versionId": str(version_id), "state": "draft"}
+
+
+def _copy_slug(session: Session, organization_id: UUID, slug: str) -> str:
+    base = f"{slug}-copy"[:80]
+    candidate = base
+    suffix = 2
+    while session.execute(
+        text("SELECT 1 FROM challenges WHERE organization_id = :organization_id AND slug = :slug"),
+        {"organization_id": organization_id, "slug": candidate},
+    ).first():
+        tail = f"-{suffix}"
+        candidate = f"{base[: 80 - len(tail)]}{tail}"
+        suffix += 1
+    return candidate
+
+
+def duplicate_challenge(session: Session, principal: dict[str, Any], challenge_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "challenges.write")
+    challenge = session.execute(text("SELECT * FROM challenges WHERE id = :id"), {"id": challenge_id}).mappings().first()
+    if challenge is None:
+        raise NotFound("challenge not found")
+    source = (
+        session.execute(
+            text(
+                """
+                SELECT * FROM challenge_versions
+                WHERE challenge_id = :id AND state IN ('published', 'archived')
+                ORDER BY version_number DESC
+                LIMIT 1
+                """
+            ),
+            {"id": challenge_id},
+        )
+        .mappings()
+        .first()
+    )
+    if source is None:
+        raise Conflict("a published version is required before duplicating")
+    new_challenge_id = uuid7()
+    version_id = uuid7()
+    organization_id = principal["organization_id"]
+    session.execute(
+        text(
+            """
+            INSERT INTO challenges (id, organization_id, slug, category_id)
+            VALUES (:id, :organization_id, :slug, :category_id)
+            """
+        ),
+        {
+            "id": new_challenge_id,
+            "organization_id": organization_id,
+            "slug": _copy_slug(session, organization_id, challenge["slug"]),
+            "category_id": challenge["category_id"],
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO challenge_versions (
+              id, challenge_id, organization_id, version_number, state, type_key, type_version, title,
+              difficulty, estimated_duration_seconds, max_score, instructions_markdown, configuration
+            ) VALUES (
+              :id, :challenge_id, :organization_id, 1, 'draft', :type_key, :type_version, :title,
+              :difficulty, :duration, :max_score, :instructions, CAST(:configuration AS jsonb)
+            )
+            """
+        ),
+        {
+            "id": version_id,
+            "challenge_id": new_challenge_id,
+            "organization_id": organization_id,
+            "type_key": source["type_key"],
+            "type_version": source["type_version"],
+            "title": source["title"],
+            "difficulty": source["difficulty"],
+            "duration": source["estimated_duration_seconds"],
+            "max_score": source["max_score"],
+            "instructions": source["instructions_markdown"],
+            "configuration": json.dumps(source["configuration"] or {}),
+        },
+    )
+    criteria = session.execute(
+        text("SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id"),
+        {"id": source["id"]},
+    ).mappings()
+    for criterion in criteria:
+        session.execute(
+            text(
+                """
+                INSERT INTO evaluation_criteria (
+                  id, challenge_version_id, organization_id, key, name, weight, max_score,
+                  strategy_key, required, configuration
+                ) VALUES (
+                  :id, :version_id, :organization_id, :key, :name, :weight, :max_score,
+                  :strategy_key, :required, CAST(:configuration AS jsonb)
+                )
+                """
+            ),
+            {
+                "id": uuid7(),
+                "version_id": version_id,
+                "organization_id": organization_id,
+                "key": criterion["key"],
+                "name": criterion["name"],
+                "weight": criterion["weight"],
+                "max_score": criterion["max_score"],
+                "strategy_key": criterion["strategy_key"],
+                "required": criterion["required"],
+                "configuration": json.dumps(criterion["configuration"] or {}),
+            },
+        )
+    session.execute(
+        text(
+            """
+            INSERT INTO challenge_version_skills (challenge_version_id, skill_id, organization_id)
+            SELECT :new_id, skill_id, organization_id FROM challenge_version_skills WHERE challenge_version_id = :old_id
+            """
+        ),
+        {"new_id": version_id, "old_id": source["id"]},
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO challenge_version_tags (challenge_version_id, tag_id, organization_id)
+            SELECT :new_id, tag_id, organization_id FROM challenge_version_tags WHERE challenge_version_id = :old_id
+            """
+        ),
+        {"new_id": version_id, "old_id": source["id"]},
+    )
+    assets = session.execute(
+        text("SELECT * FROM challenge_assets WHERE challenge_version_id = :id"),
+        {"id": source["id"]},
+    ).mappings()
+    for asset in assets:
+        asset_id = uuid7()
+        key = storage.object_key(
+            organization_id=str(organization_id),
+            version_id=str(version_id),
+            visibility=asset["visibility"],
+            asset_id=str(asset_id),
+        )
+        body = storage.get_object(bucket=asset["bucket"], key=asset["object_key"])
+        storage.put_object(bucket=asset["bucket"], key=key, body=body, media_type=asset["media_type"])
+        session.execute(
+            text(
+                """
+                INSERT INTO challenge_assets (
+                  id, challenge_version_id, organization_id, visibility, kind, bucket, object_key,
+                  checksum_sha256, media_type, byte_size
+                ) VALUES (
+                  :id, :version_id, :organization_id, :visibility, :kind, :bucket, :object_key,
+                  :checksum, :media_type, :byte_size
+                )
+                """
+            ),
+            {
+                "id": asset_id,
+                "version_id": version_id,
+                "organization_id": organization_id,
+                "visibility": asset["visibility"],
+                "kind": asset["kind"],
+                "bucket": asset["bucket"],
+                "object_key": key,
+                "checksum": asset["checksum_sha256"],
+                "media_type": asset["media_type"],
+                "byte_size": asset["byte_size"],
+            },
+        )
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=principal["user_id"],
+        action="challenge.duplicate",
+        resource_type="challenge",
+        resource_id=str(new_challenge_id),
+        correlation_id=correlation_id,
+    )
+    return {"challengeId": str(new_challenge_id), "versionId": str(version_id), "state": "draft"}

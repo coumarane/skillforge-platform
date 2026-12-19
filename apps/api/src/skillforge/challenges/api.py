@@ -71,6 +71,16 @@ def post_archive(
     return challenge_service.archive_version(session, actor, version_id, cid(request))
 
 
+@router.post("/api/v1/challenges/{challenge_id}:duplicate")
+def post_duplicate(
+    challenge_id: UUID,
+    request: Request,
+    actor: dict = requires("challenges.write"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return challenge_service.duplicate_challenge(session, actor, challenge_id, cid(request))
+
+
 @router.post("/api/v1/challenges/{challenge_id}/versions")
 def post_challenge_version(
     challenge_id: UUID,
