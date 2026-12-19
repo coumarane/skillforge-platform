@@ -66,6 +66,8 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
             f"/api/v1/assessments/{some()}/items",
             {"challengeVersionId": some(), "weight": 1},
         ),
+        "GET /api/v1/events": ("GET", "/api/v1/events", None),
+        "POST /api/v1/events/{event_id}:open": ("POST", f"/api/v1/events/{some()}:open", None),
         "POST /api/v1/events": (
             "POST",
             "/api/v1/events",
