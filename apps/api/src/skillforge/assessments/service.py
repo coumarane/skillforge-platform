@@ -379,6 +379,43 @@ def get_event(session: Session, principal: dict[str, Any], event_id: UUID) -> di
     return describe_event(row)
 
 
+def list_event_assignments(session: Session, principal: dict[str, Any], event_id: UUID) -> dict[str, Any]:
+    require(principal, "assessments.monitor")
+    if principal["candidate_id"] is not None or principal["organization_id"] is None:
+        raise NotFound("not found")
+    event = _one(session, "SELECT id FROM assessment_events WHERE id = :id", {"id": event_id})
+    if event is None:
+        raise NotFound("not found")
+    rows = session.execute(
+        text(
+            """
+            SELECT a.id, a.candidate_id, a.status, c.display_name,
+                   t.id AS attempt_id, t.state AS attempt_state
+            FROM assignments a
+            JOIN candidates c ON c.id = a.candidate_id
+            LEFT JOIN attempts t ON t.assignment_id = a.id
+            WHERE a.event_id = :event_id
+            ORDER BY a.created_at, a.id
+            """
+        ),
+        {"event_id": event_id},
+    ).mappings()
+    return {
+        "data": [
+            {
+                "id": str(row["id"]),
+                "candidateId": str(row["candidate_id"]),
+                "displayName": row["display_name"],
+                "status": row["status"],
+                "attemptId": None if row["attempt_id"] is None else str(row["attempt_id"]),
+                "attemptState": row["attempt_state"],
+            }
+            for row in rows
+        ],
+        "page": {"nextCursor": None, "limit": 50},
+    }
+
+
 def open_event(session: Session, principal: dict[str, Any], event_id: UUID, correlation_id: str) -> dict[str, Any]:
     require(principal, "assessments.schedule")
     row = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})

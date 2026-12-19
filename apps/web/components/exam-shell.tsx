@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "@/components/brand";
@@ -196,6 +197,11 @@ export function ExamShell() {
         <Callout tone="success" title={examMessages.submitted}>
           <p>
             Status: {result.state}. {examMessages.submittedHint}
+          </p>
+          <p className="mt-2">
+            <Link href={`/exam/${attemptId}/report`} className="text-accent underline">
+              {examMessages.viewReport}
+            </Link>
           </p>
         </Callout>
       ) : expired || attempt.state === "expired" ? (
