@@ -48,14 +48,38 @@ CSRF_EXEMPT = {
     "/ready",
 }
 
-app = FastAPI(title="SkillForge", version="0.1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[origin.strip() for origin in get_settings().cors_origins.split(",") if origin.strip()],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+CORS_HEADERS = ["content-type", "x-csrf-token", "idempotency-key", "x-correlation-id"]
+
+
+def cors_origins(raw: str) -> list[str]:
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    if "*" in origins:
+        raise RuntimeError("CORS refuses '*' when credentials are allowed")
+    return origins
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    local = settings.env == "local"
+    application = FastAPI(
+        title="SkillForge",
+        version="0.1.0",
+        docs_url="/docs" if local else None,
+        redoc_url="/redoc" if local else None,
+        openapi_url="/openapi.json" if local else None,
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins(settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=CORS_METHODS,
+        allow_headers=CORS_HEADERS,
+    )
+    return application
+
+
+app = create_app()
 
 
 @app.middleware("http")

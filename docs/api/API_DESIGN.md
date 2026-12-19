@@ -12,6 +12,8 @@
 | Topic | Rule |
 | --- | --- |
 | Protocol | HTTPS JSON except local compose |
+| CORS | Explicit origins from `SKILLFORGE_CORS_ORIGINS`. `*` is refused with credentials. Allowed methods are `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Allowed headers are `content-type`, `x-csrf-token`, `idempotency-key`, `x-correlation-id`. |
+| API docs | `/docs`, `/redoc` and `/openapi.json` are served only when `SKILLFORGE_ENV=local`. |
 | Resource names | Plural nouns, kebab-case path segments if a name is ever multi-word. Current resources are single words. |
 | Identifiers | UUID in the path |
 | Timestamps | ISO-8601 UTC |
