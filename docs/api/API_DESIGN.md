@@ -203,6 +203,7 @@ Staff monitor view adds candidate display name, item state, and scores when eval
 | POST | `/attempts/{id}/report:publish` | `reports.publish` |
 | GET | `/attempts/{id}/report.csv` | `reports.read` |
 | GET | `/audit-events` | `org.audit.read` |
+| POST | `/audit-events:verify` | `org.audit.read`; checks the organization's hash chain ([specs/003-audit-trail-integrity](../../specs/003-audit-trail-integrity/spec.md)) |
 
 Publish returns 409 with `urn:skillforge:problem:manual-score-missing` when a required manual criterion has no review.
 
