@@ -160,3 +160,21 @@ class OrganizationResponse(ApiModel):
 class CandidateHoldResponse(ApiModel):
     candidate_id: UUID
     legal_hold: bool
+
+
+class CreateMemberInvitationRequest(ApiModel):
+    email: str = Field(min_length=3, max_length=320)
+    display_name: str | None = Field(default=None, max_length=200)
+    roles: list[str] = Field(min_length=1, max_length=5)
+
+
+class MemberRolesRequest(ApiModel):
+    roles: list[str] = Field(min_length=1, max_length=5)
+
+
+class SuspendMemberRequest(ApiModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class StaffInvitationLoginRequest(ApiModel):
+    token: str = Field(min_length=1, max_length=512)

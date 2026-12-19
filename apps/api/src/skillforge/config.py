@@ -30,6 +30,7 @@ class Settings(BaseSettings):
         alias="OIDC_REDIRECT_URI",
     )
     invitation_ttl_hours: int = Field(default=72, alias="INVITATION_TTL_HOURS")
+    member_invitation_ttl_hours: int = Field(default=168, alias="MEMBER_INVITATION_TTL_HOURS")
     session_ttl_hours: int = Field(default=12, alias="SESSION_TTL_HOURS")
     cors_origins: str = Field(default="http://localhost:3000", alias="SKILLFORGE_CORS_ORIGINS")
     rate_limit_login_per_minute: int = Field(default=20, alias="RATE_LIMIT_LOGIN_PER_MINUTE")
@@ -38,6 +39,8 @@ class Settings(BaseSettings):
     def model_post_init(self, _context: object) -> None:
         if self.env == "production" and (not self.session_secret or self.dev_login_enabled):
             raise RuntimeError("production refuses an empty session secret or dev login")
+        if not 1 <= self.member_invitation_ttl_hours <= 720:
+            raise RuntimeError("MEMBER_INVITATION_TTL_HOURS must be between 1 and 720")
 
 
 @lru_cache

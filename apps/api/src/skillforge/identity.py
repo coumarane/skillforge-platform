@@ -172,7 +172,7 @@ def reset_provider() -> None:
     _provider = None
 
 
-def begin_login(session: Session, return_to: str | None) -> str:
+def begin_login(session: Session, return_to: str | None, member_invitation_id: UUID | None = None) -> str:
     oidc = provider()
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
@@ -186,8 +186,11 @@ def begin_login(session: Session, return_to: str | None) -> str:
     session.execute(
         text(
             """
-            INSERT INTO oidc_login_requests (id, state_hash, nonce, code_verifier, return_to, expires_at)
-            VALUES (:id, :state_hash, :nonce, :code_verifier, :return_to, :expires_at)
+            INSERT INTO oidc_login_requests (
+              id, state_hash, nonce, code_verifier, return_to, expires_at, member_invitation_id
+            ) VALUES (
+              :id, :state_hash, :nonce, :code_verifier, :return_to, :expires_at, :member_invitation_id
+            )
             """
         ),
         {
@@ -197,10 +200,22 @@ def begin_login(session: Session, return_to: str | None) -> str:
             "code_verifier": verifier,
             "return_to": safe_return_path(return_to),
             "expires_at": datetime.now().astimezone() + LOGIN_REQUEST_TTL,
+            "member_invitation_id": member_invitation_id,
         },
     )
     session.execute(text("DELETE FROM oidc_login_requests WHERE expires_at < now()"))
     return url
+
+
+def begin_invitation_login(session: Session, token: str) -> str:
+    from skillforge.errors import InvitationInvalid
+    from skillforge.organizations.members import invitation_is_open, lookup_invitation
+
+    invitation = lookup_invitation(session, token)
+    if not invitation_is_open(invitation):
+        raise InvitationInvalid("invitation is invalid")
+    assert invitation is not None
+    return begin_login(session, "/", member_invitation_id=invitation["id"])
 
 
 def complete_login(session: Session, *, state: str, code: str, correlation_id: str) -> tuple[dict[str, str], str]:
@@ -212,7 +227,7 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
                 """
             DELETE FROM oidc_login_requests
             WHERE state_hash = :state_hash
-            RETURNING nonce, code_verifier, return_to, expires_at > now() AS fresh
+            RETURNING nonce, code_verifier, return_to, member_invitation_id, expires_at > now() AS fresh
             """
             ),
             {"state_hash": hash_secret(state)},
@@ -234,6 +249,13 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
         .mappings()
         .first()
     )
+    if pending["member_invitation_id"] is not None:
+        user_id = accept_member_invitation(session, pending["member_invitation_id"], claims, correlation_id)
+        try:
+            issued = start_staff_session(session, user_id, method="invitation", correlation_id=correlation_id)
+        except PermissionDenied as exc:
+            raise LoginFailed("no_membership") from exc
+        return issued, pending["return_to"]
     if user is None:
         # Accounts are provisioned by an administrator; sign-in never creates one.
         raise LoginFailed("no_account")
@@ -248,6 +270,177 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
     except PermissionDenied as exc:
         raise LoginFailed("no_membership") from exc
     return issued, pending["return_to"]
+
+
+def accept_member_invitation(session: Session, invitation_id: UUID, claims: dict[str, Any], correlation_id: str) -> UUID:
+    """Bind a verified OIDC identity to a staff invitation. Failures leave the invitation unused."""
+    from skillforge.organizations.members import normalize_email
+    from skillforge.services import audit
+
+    invitation = (
+        session.execute(
+            text(
+                """
+                SELECT id, organization_id, email, display_name, roles, expires_at, used_at, revoked_at
+                FROM skillforge_lookup_member_invitation_id(:id)
+                """
+            ),
+            {"id": invitation_id},
+        )
+        .mappings()
+        .first()
+    )
+    if (
+        invitation is None
+        or invitation["used_at"] is not None
+        or invitation["revoked_at"] is not None
+        or invitation["expires_at"] <= datetime.now().astimezone()
+    ):
+        raise LoginFailed("invitation_invalid")
+    verified = claims.get("email_verified") is True
+    email = claims.get("email")
+    if not verified or not isinstance(email, str) or normalize_email(email) != invitation["email"]:
+        raise LoginFailed("invitation_email_mismatch")
+
+    apply_context(
+        session,
+        organization_id=str(invitation["organization_id"]),
+        user_id=None,
+        candidate_id=None,
+        platform_admin=False,
+    )
+    user = (
+        session.execute(
+            text("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject"),
+            {"issuer": claims["iss"], "subject": claims["sub"]},
+        )
+        .mappings()
+        .first()
+    )
+    display_name = invitation["display_name"] or (claims.get("name") if isinstance(claims.get("name"), str) else None) or invitation["email"]
+    if user is None:
+        user_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO users (id, issuer, subject, email, display_name)
+                VALUES (:id, :issuer, :subject, :email, :display_name)
+                """
+            ),
+            {
+                "id": user_id,
+                "issuer": claims["iss"],
+                "subject": claims["sub"],
+                "email": invitation["email"],
+                "display_name": str(display_name)[:200],
+            },
+        )
+    else:
+        user_id = user["id"]
+
+    membership = (
+        session.execute(
+            text(
+                """
+                SELECT id, status FROM organization_memberships
+                WHERE organization_id = :organization_id AND user_id = :user_id
+                """
+            ),
+            {"organization_id": invitation["organization_id"], "user_id": user_id},
+        )
+        .mappings()
+        .first()
+    )
+    if membership is None:
+        membership_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO organization_memberships (id, organization_id, user_id, status)
+                VALUES (:id, :organization_id, :user_id, 'active')
+                """
+            ),
+            {"id": membership_id, "organization_id": invitation["organization_id"], "user_id": user_id},
+        )
+    else:
+        membership_id = membership["id"]
+        session.execute(
+            text("UPDATE organization_memberships SET status = 'active', updated_at = now() WHERE id = :id"),
+            {"id": membership_id},
+        )
+        session.execute(text("DELETE FROM membership_roles WHERE membership_id = :id"), {"id": membership_id})
+    for role in invitation["roles"]:
+        session.execute(
+            text(
+                """
+                INSERT INTO membership_roles (membership_id, role_id, organization_id)
+                SELECT :membership_id, id, :organization_id FROM roles WHERE key = :role
+                """
+            ),
+            {"membership_id": membership_id, "organization_id": invitation["organization_id"], "role": role},
+        )
+    consumed = session.execute(
+        text(
+            """
+            UPDATE member_invitations
+            SET used_at = now(), accepted_user_id = :user_id
+            WHERE id = :id AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+            RETURNING id
+            """
+        ),
+        {"id": invitation_id, "user_id": user_id},
+    ).first()
+    if consumed is None:
+        raise LoginFailed("invitation_invalid")
+    audit(
+        session,
+        organization_id=invitation["organization_id"],
+        actor_user_id=user_id,
+        action="member.joined",
+        resource_type="membership",
+        resource_id=str(membership_id),
+        correlation_id=correlation_id,
+        metadata={},
+    )
+    return user_id
+
+
+def revoke_sessions(
+    session: Session,
+    *,
+    user_id: UUID | None,
+    organization_id: UUID,
+    reason: str,
+    actor_user_id: UUID | None,
+    correlation_id: str,
+) -> int:
+    from skillforge.services import audit
+
+    revoked = session.execute(
+        text(
+            """
+            UPDATE sessions
+            SET revoked_at = now()
+            WHERE organization_id = :organization_id
+              AND revoked_at IS NULL
+              AND (:user_id IS NULL OR user_id = :user_id)
+            RETURNING id
+            """
+        ),
+        {"organization_id": organization_id, "user_id": user_id},
+    ).all()
+    count = len(revoked)
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        action="auth.sessions_revoked",
+        resource_type="organization",
+        resource_id=str(organization_id),
+        correlation_id=correlation_id,
+        metadata={"count": count, "reason": reason},
+    )
+    return count
 
 
 def start_staff_session(session: Session, user_id: UUID, *, method: str, correlation_id: str) -> dict[str, str]:

@@ -88,7 +88,7 @@ Mutable aggregates with `version`: `organizations`, `challenge_versions` while d
 | `display_name` | |
 | `created_at`, `updated_at` | |
 
-Unique `(issuer, subject)`.
+Unique `(issuer, subject)`. A trigger refuses any later change to `issuer` or `subject`.
 
 Invitation-only candidates may have a user row with `issuer = 'urn:skillforge:invitation'` and `subject` equal to the candidate id, so sessions have a single user foreign key. This is a proposed identity representation, not a second login protocol.
 
@@ -132,7 +132,11 @@ The cookie stores the raw session id. The table stores `sha256` of that id. Raw 
 
 `id`, `state_hash` unique, `nonce`, `code_verifier`, `return_to`, `expires_at`, `created_at`. Added by migration `0002_oidc_login_requests`.
 
-One row per sign-in started with `GET /auth/login`. The callback deletes the row before doing anything else, so a `state` works once even if the rest of the callback fails. Rows live 10 minutes; expired rows are purged when a new sign-in starts. `return_to` is constrained to a same-origin path. The table holds pre-authentication data with no organization, so it has no RLS policy; the runtime role has `SELECT`, `INSERT` and `DELETE` only. Provider tokens are never stored.
+One row per sign-in started with `GET /auth/login` or `POST /auth/login:invitation`. The callback deletes the row before doing anything else, so a `state` works once even if the rest of the callback fails. Rows live 10 minutes; expired rows are purged when a new sign-in starts. `return_to` is constrained to a same-origin path. `member_invitation_id` is set when the sign-in accepts a staff invitation. The table holds pre-authentication data with no organization, so it has no RLS policy; the runtime role has `SELECT`, `INSERT` and `DELETE` only. Provider tokens are never stored.
+
+### 3.6b `member_invitations`
+
+Added by migration `0005_member_invites`. `id`, `organization_id`, `email`, `display_name`, `roles text[]`, `token_hash` unique, `invited_by`, `expires_at`, `used_at`, `accepted_user_id`, `revoked_at`, `created_at`. Forced RLS, organization-scoped. The raw token is shown once and never stored. `skillforge_lookup_member_invitation(hash)` and `skillforge_lookup_member_invitation_id(id)` are `SECURITY DEFINER` with a fixed `search_path`, executable only by `skillforge_app`, because acceptance happens before a tenant is set.
 
 ### 3.7 `job_positions`, `candidates`
 

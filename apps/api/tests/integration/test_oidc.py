@@ -27,9 +27,29 @@ def fake(monkeypatch):
     get_settings.cache_clear()
     identity.reset_provider()
     with get_migration_engine().begin() as connection:
+        # issuer and subject are immutable, so the fixture binds a new user row instead of rewriting identity.
+        previous = connection.execute(text("SELECT id, display_name FROM users WHERE email = 'recruiter@acme.test'")).mappings().one()
+        replacement = connection.execute(text("SELECT gen_random_uuid()")).scalar_one()
         connection.execute(
-            text("UPDATE users SET issuer = :issuer, subject = :subject WHERE email = 'recruiter@acme.test'"),
-            {"issuer": ISSUER, "subject": SUBJECT},
+            text(
+                """
+                INSERT INTO users (id, issuer, subject, email, display_name)
+                VALUES (:id, :issuer, :subject, 'recruiter@acme.test', :display_name)
+                """
+            ),
+            {"id": replacement, "issuer": ISSUER, "subject": SUBJECT, "display_name": previous["display_name"]},
+        )
+        connection.execute(
+            text("UPDATE organization_memberships SET user_id = :new WHERE user_id = :old"),
+            {"new": replacement, "old": previous["id"]},
+        )
+        connection.execute(
+            text("UPDATE sessions SET user_id = :new WHERE user_id = :old"),
+            {"new": replacement, "old": previous["id"]},
+        )
+        connection.execute(
+            text("UPDATE users SET email = NULL WHERE id = :id"),
+            {"id": previous["id"]},
         )
     yield provider
     get_settings.cache_clear()
