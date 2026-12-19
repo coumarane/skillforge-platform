@@ -272,7 +272,7 @@ Publishing copies the scores into `reports.snapshot` so a later rescore does not
 
 `outbox_messages(id, organization_id, event_type, payload jsonb, created_at, published_at, attempts integer)`.
 
-`idempotency_keys(key, organization_id, user_id, request_hash, status_code, response jsonb, created_at, expires_at)`, primary key `(organization_id, key)`.
+`idempotency_keys(key, organization_id, user_id, request_hash, status_code, response jsonb, created_at, expires_at)`, primary key `(organization_id, key)`. RLS limits each row to the current organization and the principal who created it, including a candidate session. Keys expire after 24 hours.
 
 `audit_events`:
 

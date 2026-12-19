@@ -81,6 +81,8 @@ Filters are explicit query parameters: `status`, `type`, `difficulty`, `q` for a
 
 `POST /attempts`, `POST /attempts/{id}:submit`, `POST /invitations`, `POST /invitations:batch`, `POST /reports`, `POST /workspaces`.
 
+When `Idempotency-Key` is present, the server stores `(organization, principal, key, request hash, status, response)` in `idempotency_keys` under RLS. The same key and the same request return the first status and body. The same key with a different request returns 422 `urn:skillforge:problem:idempotency-key-reuse`. A missing key is accepted and behaves as a non-idempotent POST. Keys expire after 24 hours.
+
 ## 2. Authentication endpoints
 
 | Method | Path | Permission | Notes |

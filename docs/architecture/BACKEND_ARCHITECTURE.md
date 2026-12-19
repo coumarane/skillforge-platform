@@ -96,7 +96,7 @@ A service method is one transaction by default. The repository does not commit. 
 
 Outbox inserts and audit inserts use the same session. A helper `after_commit` is not used for anything that must not be lost. Mail and evaluation are outbox events.
 
-Idempotency: for POST start, submit, invite, and publish, the service hashes the canonical request body, looks up `idempotency_keys`, and returns the stored response if the key and hash match. A key reused with a different hash returns 409.
+Idempotency: for the POSTs listed in `API_DESIGN.md`, the API hashes the canonical request, looks up `idempotency_keys`, and returns the stored response if the key and hash match. A key reused with a different hash returns 422 `urn:skillforge:problem:idempotency-key-reuse`. Keys expire after 24 hours.
 
 ## 4. Configuration
 
@@ -114,6 +114,7 @@ Unhandled exceptions become a problem document with status 500 and a correlation
 | `PermissionDenied` | 403 |
 | `Conflict` | 409 |
 | `ValidationFailed` | 422 |
+| `IdempotencyKeyReuse` | 422 `urn:skillforge:problem:idempotency-key-reuse` |
 | `DeadlinePassed` | 409 |
 | `PreconditionFailed` | 412 for stale `version` |
 
