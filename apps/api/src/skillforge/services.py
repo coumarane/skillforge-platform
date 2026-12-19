@@ -1682,11 +1682,13 @@ def recompute_scores(session: Session, attempt_id: UUID) -> None:
             "SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id",
             {"id": item["challenge_version_id"]},
         )
-        weight_sum = sum((Decimal(str(criterion["weight"])) for criterion in criteria), Decimal("0"))
+        official_criteria = [criterion for criterion in criteria if criterion["strategy_key"] != "ai_advisory"]
+        weight_sum = sum((Decimal(str(criterion["weight"])) for criterion in official_criteria), Decimal("0"))
         earned = Decimal("0")
         max_points = Decimal("0")
-        for criterion in criteria:
-            max_points += Decimal(str(criterion["max_score"]))
+        for criterion in official_criteria:
+            criterion_weight = Decimal(str(criterion["weight"]))
+            max_points += Decimal(str(criterion["max_score"])) * criterion_weight
             if criterion["strategy_key"] == "manual_rubric":
                 review = _one(
                     session,
@@ -1701,9 +1703,7 @@ def recompute_scores(session: Session, attempt_id: UUID) -> None:
                     if criterion["required"]:
                         complete = False
                     continue
-                earned += Decimal(str(review["score"]))
-                continue
-            if criterion["strategy_key"] == "ai_advisory":
+                earned += Decimal(str(review["score"])) * criterion_weight
                 continue
             official = _one(
                 session,
@@ -1719,7 +1719,7 @@ def recompute_scores(session: Session, attempt_id: UUID) -> None:
                 if criterion["required"]:
                     complete = False
                 continue
-            earned += Decimal(str(official["score"]))
+            earned += Decimal(str(official["score"])) * criterion_weight
         if weight_sum == 0:
             continue
         item_score = (earned * Decimal(str(item["weight"])) / weight_sum).quantize(Decimal("0.01"))

@@ -253,7 +253,7 @@ Unique `(event_id, candidate_id)`.
 | `snapshot` | `jsonb` with `schema_version` |
 | `snapshot_digest` | |
 | `server_started_at`, `server_deadline_at`, `submitted_at` | |
-| `score_total`, `score_max` | Nullable until complete |
+| `score_total`, `score_max` | Nullable until every required criterion is scored. The total is the weighted rollup of official criterion scores. |
 | timestamps | |
 
 `attempt_items(id, attempt_id, organization_id, challenge_version_id, position, weight, mandatory, state not_started|in_progress|submitted|evaluated, draft jsonb, draft_version integer, score nullable)`.
