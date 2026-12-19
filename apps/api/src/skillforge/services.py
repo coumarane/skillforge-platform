@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from skillforge.challenges.types import get as challenge_type
 from skillforge.challenges.types import public_projection
 from skillforge.config import get_settings
-from skillforge.db import apply_context
+from skillforge.db import apply_context, session_factory
 from skillforge.errors import (
     Conflict,
     DeadlinePassed,
@@ -1313,6 +1313,58 @@ def _expire_open_attempt(session: Session, attempt_id: UUID, assignment_id: UUID
     )
     # get_session rolls back on the DeadlinePassed exception, so the expiry must commit first.
     session.commit()
+
+
+def expire_due_attempts() -> int:
+    """Move due in-progress attempts to expired. A second run is a no-op."""
+    session = session_factory()()
+    expired = 0
+    try:
+        rows = session.execute(text("SELECT * FROM skillforge_due_attempts()")).mappings().all()
+        for row in rows:
+            apply_context(
+                session,
+                organization_id=str(row["organization_id"]),
+                user_id=None,
+                candidate_id=None,
+                platform_admin=False,
+            )
+            updated = (
+                session.execute(
+                    text(
+                        """
+                        UPDATE attempts
+                        SET state = 'expired', updated_at = now()
+                        WHERE id = :id AND state = 'in_progress' AND server_deadline_at < now()
+                        RETURNING assignment_id
+                        """
+                    ),
+                    {"id": row["id"]},
+                )
+                .mappings()
+                .first()
+            )
+            if updated is None:
+                session.rollback()
+                continue
+            session.execute(
+                text(
+                    """
+                    UPDATE assignments
+                    SET status = 'expired', updated_at = now()
+                    WHERE id = :id AND status = 'in_progress'
+                    """
+                ),
+                {"id": updated["assignment_id"]},
+            )
+            session.commit()
+            expired += 1
+        return expired
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
 
 
 def save_draft(

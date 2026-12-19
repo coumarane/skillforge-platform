@@ -226,6 +226,8 @@ Response 201 includes the assignment id and the invitation expiry. It does **not
 | GET | `/attempts/{id}` | owner candidate or `assessments.monitor` |
 | PUT | `/attempts/{id}/items/{itemId}/draft` | owner, body includes `draftVersion`. A stale `draftVersion` returns 409. |
 | POST | `/attempts/{id}:submit` | owner. The exam UI asks for confirmation before this call. A replay with the same `Idempotency-Key` returns the first body. Submit after `serverDeadlineAt` returns 409 `urn:skillforge:problem:deadline-passed` and moves an open attempt to `expired`. |
+
+The worker expiry sweep runs every 15 seconds. A due attempt that was not submitted becomes `expired` exactly once. A submitted attempt stays readable and is not expired.
 | GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor` |
 | POST | `/manual-reviews` | `assessments.score` |
 

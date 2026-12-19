@@ -12,7 +12,18 @@ celery_app.conf.beat_schedule = {
         "task": "skillforge.dispatch_invitation_mail",
         "schedule": 2.0,
     },
+    "expire-due-attempts": {
+        "task": "skillforge.expire_due_attempts",
+        "schedule": 15.0,
+    },
 }
+
+
+@celery_app.task(name="skillforge.expire_due_attempts")
+def expire_due_attempts_task() -> int:
+    from skillforge.services import expire_due_attempts
+
+    return expire_due_attempts()
 
 
 @celery_app.task(name="skillforge.dispatch_invitation_mail")

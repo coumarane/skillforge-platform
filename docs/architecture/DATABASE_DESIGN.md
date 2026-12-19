@@ -323,6 +323,8 @@ Additional indexes:
 | `sessions(token_hash)` unique | Login |
 | `invitations(token_hash)` unique | Redeem |
 | `attempts(organization_id, state, server_deadline_at)` | Expiry sweep |
+
+`skillforge_due_attempts()` (migration `0015_attempt_expiry`) returns due `in_progress` attempt ids to the worker. It is `SECURITY DEFINER` with a fixed `search_path`, executable only by `skillforge_app`, because the sweep has no tenant session. The worker then sets the organization and updates only rows that are still `in_progress` and past `server_deadline_at`. A second sweep finds nothing.
 | `assignments(organization_id, status)` | Monitor board |
 | `challenge_versions(organization_id, state)` | Library |
 | `audit_events(organization_id, occurred_at desc)` | Auditor list by time |
