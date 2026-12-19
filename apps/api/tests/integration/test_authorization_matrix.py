@@ -85,6 +85,10 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         "PATCH /api/v1/candidates/{candidate_id}": ("PATCH", f"/api/v1/candidates/{some()}", {"displayName": "Probe"}),
         "GET /api/v1/positions": ("GET", "/api/v1/positions", None),
         "POST /api/v1/positions": ("POST", "/api/v1/positions", {"title": "Probe role"}),
+        "GET /api/v1/teams": ("GET", "/api/v1/teams", None),
+        "POST /api/v1/teams": ("POST", "/api/v1/teams", {"name": f"Probe {uuid4().hex[:8]}"}),
+        "GET /api/v1/teams/{team_id}": ("GET", f"/api/v1/teams/{some()}", None),
+        "POST /api/v1/teams/{team_id}/members": ("POST", f"/api/v1/teams/{some()}/members", {"membershipId": some()}),
     }
 
 

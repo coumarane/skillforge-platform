@@ -125,8 +125,14 @@ When `Idempotency-Key` is present, the server stores `(organization, principal, 
 `PATCH /organizations/{id}` requires the current `version`. The body may set `retentionDays` (1–3650), `region` (a recorded label), `invitationTtlHours` (null or 1–720), `quotas` (`members`, `activeAttempts`, `workspaceSlots`) and `branding` (`logoAssetId`, `accentColor` as `#RRGGBB` or empty, `candidateFacingName`). Branding cannot store HTML and is size-bounded. A stale `version` returns 409. Cross-tenant ids return 404. Changing retention does not rewrite existing `retention_delete_at` values.
 
 Staff members join by invitation only. The contract, including how the invitation is bound to an OIDC identity, is [specs/001-staff-members-and-invitations](../../specs/001-staff-members-and-invitations/spec.md).
+
+| Method | Path | Permission |
+| --- | --- | --- |
 | GET, POST | `/teams` | `org.teams.manage` |
+| GET | `/teams/{id}` | `org.teams.manage` |
 | POST | `/teams/{id}/members` | `org.teams.manage` |
+
+`POST /teams` body: `{ "name" }`. Duplicate names in the same organization return 409. `POST /teams/{id}/members` body: `{ "membershipId" }`. The membership must be active in the caller's organization; a membership from another organization is 404. `GET /teams/{id}` returns the team and its members.
 
 Staff list DTOs do not include candidate emails. Candidate endpoints are separate.
 

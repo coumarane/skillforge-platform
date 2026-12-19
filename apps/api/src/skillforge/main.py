@@ -29,6 +29,7 @@ from skillforge.organizations import (
     update_organization,
 )
 from skillforge.organizations.api import router as organizations_router
+from skillforge.organizations.teams_api import router as teams_router
 from skillforge.rate_limit import client_ip, hit
 from skillforge.schemas import (
     CandidateHoldResponse,
@@ -113,6 +114,7 @@ def create_app() -> FastAPI:
 
 app = create_app()
 app.include_router(organizations_router)
+app.include_router(teams_router)
 app.include_router(candidates_router)
 app.include_router(audit_router)
 
