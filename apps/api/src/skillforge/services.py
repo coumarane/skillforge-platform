@@ -821,11 +821,13 @@ def invite_candidate(
     candidate = _one(
         session,
         """
-        SELECT id, user_id FROM candidates
+        SELECT id, user_id, status FROM candidates
         WHERE organization_id = :organization_id AND email = :email AND status <> 'deleted'
         """,
         {"organization_id": organization_id, "email": email},
     )
+    if candidate is not None and candidate["status"] in {"withdrawn", "archived", "deletion_pending"}:
+        raise Conflict("candidate cannot be invited in the current status")
     if candidate is None:
         candidate_id = uuid7()
         user_id = uuid7()
@@ -990,7 +992,7 @@ def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict
         {"id": assignment["id"]},
     )
     session.execute(
-        text("UPDATE candidates SET status = 'active', updated_at = now() WHERE id = :id"),
+        text("UPDATE candidates SET status = 'active', updated_at = now() WHERE id = :id AND status = 'invited'"),
         {"id": candidate["id"]},
     )
     issued = issue_session(
@@ -1041,6 +1043,9 @@ def start_attempt(
     existing = _one(session, "SELECT id, state FROM attempts WHERE assignment_id = :id", {"id": assignment_id})
     if existing is not None:
         return {"attemptId": str(existing["id"]), "state": existing["state"], "replayed": True}
+    candidate = _one(session, "SELECT status FROM candidates WHERE id = :id", {"id": assignment["candidate_id"]})
+    if candidate is None or candidate["status"] in {"withdrawn", "archived", "deletion_pending", "deleted"}:
+        raise Conflict("candidate cannot start a new attempt")
     assessment = _one(session, "SELECT * FROM assessments WHERE id = :id", {"id": event["assessment_id"]})
     items = _all(
         session,

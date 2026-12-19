@@ -142,6 +142,8 @@ Staff list DTOs do not include candidate emails. Candidate endpoints are separat
 | --- | --- | --- |
 | GET, POST | `/candidates` | `candidates.read`, `candidates.write` |
 | GET, PATCH | `/candidates/{id}` | `candidates.read`, `candidates.write` |
+| POST | `/candidates/{id}:withdraw` | `candidates.write` |
+| POST | `/candidates/{id}:archive` | `candidates.write` |
 | POST | `/candidates/{id}:export` | `candidates.export` and the row is self or the actor has org-level export |
 | POST | `/candidates/{id}:delete` | `candidates.delete` |
 | POST | `/candidates/{id}:hold` | `candidates.delete` |
@@ -152,7 +154,9 @@ Delete is asynchronous. The response is 202 with a job id once the job model exi
 
 `POST /candidates/{id}:hold` and `POST /candidates/{id}:release-hold` set or clear `legalHold` and return `{ candidateId, legalHold }`. A held candidate cannot be deleted. Cross-tenant ids return 404. The retention job is a later issue.
 
-`GET /candidates` and `GET /positions` require `candidates.read`. `POST /candidates`, `PATCH /candidates/{id}` and `POST /positions` require `candidates.write`. Create stores email in lowercase. A duplicate live email in the same organization is 409. Cross-tenant candidate ids return 404. Candidate sessions do not receive `candidates.read`. Status transitions stay with `#31`.
+`GET /candidates` and `GET /positions` require `candidates.read`. `POST /candidates`, `PATCH /candidates/{id}` and `POST /positions` require `candidates.write`. Create stores email in lowercase. A duplicate live email in the same organization is 409. Cross-tenant candidate ids return 404. Candidate sessions do not receive `candidates.read`.
+
+Status transitions: `invited → active | withdrawn`, `active → withdrawn | archived`, `withdrawn → archived`. `POST /candidates/{id}:withdraw` and `POST /candidates/{id}:archive` require `candidates.write`. An illegal transition is 409. A withdrawn or archived candidate cannot start a new attempt.
 
 ### Challenges
 
