@@ -38,7 +38,7 @@ export const NAVIGATION: readonly NavItem[] = [
   {
     id: "candidates",
     label: "Candidates",
-    description: "Find candidates, export or delete their data.",
+    description: "Find candidates, withdraw, archive or export their data.",
     path: "/candidates",
     section: "workspace",
     anyOf: ["candidates.read"],
