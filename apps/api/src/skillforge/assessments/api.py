@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session
 from skillforge.assessments import service
 from skillforge.authorization import requires
 from skillforge.db import get_session
-from skillforge.schemas import AddAssessmentItemRequest, CreateAssessmentRequest, PatchAssessmentRequest
+from skillforge.schemas import (
+    AddAssessmentItemRequest,
+    CreateAssessmentRequest,
+    CreateEventRequest,
+    PatchAssessmentRequest,
+)
 
 router = APIRouter()
 
@@ -92,3 +97,33 @@ def post_assessment_item(
         mandatory=body.mandatory,
         correlation_id=cid(request),
     )
+
+
+@router.post("/api/v1/events")
+def post_event(
+    body: CreateEventRequest,
+    request: Request,
+    actor: dict = requires("assessments.schedule"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.create_event(
+        session,
+        actor,
+        challenge_version_id=body.challenge_version_id,
+        assessment_id=body.assessment_id,
+        title=body.title,
+        duration_seconds=body.duration_seconds,
+        mode=body.mode,
+        window_start=body.window_start,
+        window_end=body.window_end,
+        correlation_id=cid(request),
+    )
+
+
+@router.get("/api/v1/events/{event_id}")
+def get_event_route(
+    event_id: UUID,
+    actor: dict = requires("assessments.read"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.get_event(session, actor, event_id)

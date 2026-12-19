@@ -193,8 +193,6 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 | GET, POST | `/assessments` | `assessments.read`, `assessments.write` |
 | GET, PATCH | `/assessments/{id}` | same, PATCH requires `version` |
 | POST | `/assessments/{id}/items` | `assessments.write` |
-
-`POST /assessments` creates a draft template with title, duration, optional pass threshold, and `randomizeOrder`. An unset threshold stores scores later without a pass flag. `POST /assessments/{id}/items` accepts only a published challenge version and a weight greater than 0. Cross-tenant ids return 404.
 | POST | `/events` | `assessments.schedule` |
 | GET | `/events/{id}` | `assessments.read` |
 | POST | `/events/{id}:cancel` | `assessments.schedule` |
@@ -202,6 +200,10 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 | GET | `/events/{id}/assignments` | `assessments.monitor` |
 | POST | `/invitations` | `assessments.invite` |
 | POST | `/invitations:batch` | `assessments.invite` |
+
+`POST /assessments` creates a draft template with title, duration, optional pass threshold, and `randomizeOrder`. An unset threshold stores scores later without a pass flag. `POST /assessments/{id}/items` accepts only a published challenge version and a weight greater than 0. Cross-tenant ids return 404.
+
+`POST /events` accepts either `assessmentId` for a template with at least one item, or the prototype `challengeVersionId` plus `title`. `mode` is `asynchronous` or `live`. Live records the mode and does not enable observation. `windowEnd` must be after `windowStart`. A candidate start before `windowStart` or after `windowEnd` returns 409. `GET /events/{id}` returns the stored mode and window. Cross-tenant ids return 404.
 
 Invitation create body:
 
