@@ -4,7 +4,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from tests.helpers import login
+from tests.helpers import drain_evaluations, login
 
 from skillforge.db import get_engine, get_migration_engine
 
@@ -86,7 +86,9 @@ def test_objective_attempt_scores_on_the_server_and_hides_the_key(client: TestCl
     assert stale.status_code == 409
     submitted = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert submitted.status_code == 200, submitted.text
-    assert submitted.json()["scoreTotal"] == 1.0
+    assert submitted.json()["state"] == "submitted"
+    assert "scoreTotal" not in submitted.json()
+    drain_evaluations()
     again = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert again.json()["replayed"] is True
 
@@ -137,6 +139,7 @@ def test_manual_score_blocks_publication(client: TestClient) -> None:
         json={"draft": {"text": "I would check recent deploys and error rates."}, "draftVersion": 1},
     )
     assert client.post(f"/api/v1/attempts/{attempt_id}:submit").status_code == 200
+    drain_evaluations()
     login(client, "recruiter@acme.test")
     blocked = client.post(f"/api/v1/attempts/{attempt_id}/report:publish")
     assert blocked.status_code == 409

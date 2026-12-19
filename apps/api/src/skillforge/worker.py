@@ -1,4 +1,4 @@
-"""Celery entrypoint. Phase 1 knowledge scoring also runs in the submit transaction."""
+"""Celery entrypoint. Submit writes the evaluation outbox; the worker scores."""
 
 from celery import Celery
 
@@ -16,6 +16,10 @@ celery_app.conf.beat_schedule = {
         "task": "skillforge.expire_due_attempts",
         "schedule": 15.0,
     },
+    "dispatch-evaluations": {
+        "task": "skillforge.dispatch_evaluations",
+        "schedule": 2.0,
+    },
 }
 
 
@@ -31,6 +35,13 @@ def dispatch_invitation_mail_task() -> int:
     from skillforge.notifications.dispatch import dispatch_invitation_mail
 
     return dispatch_invitation_mail()
+
+
+@celery_app.task(name="skillforge.dispatch_evaluations")
+def dispatch_evaluations_task() -> int:
+    from skillforge.evaluation.dispatch import dispatch_evaluations
+
+    return dispatch_evaluations()
 
 
 @celery_app.task(name="skillforge.evaluate_attempt")

@@ -282,7 +282,7 @@ Publishing copies the scores into `reports.snapshot` so a later rescore does not
 
 `workspace_events(id, workspace_id, organization_id, from_state, to_state, occurred_at, detail jsonb)` append-only.
 
-`outbox_messages(id, organization_id, event_type, payload jsonb, created_at, published_at, attempts integer)`.
+`outbox_messages(id, organization_id, event_type, payload jsonb, created_at, published_at, attempts integer, dead_lettered_at)`.
 
 Invitation mail uses `event_type = notification.invitation`. The payload holds an encrypted token until send succeeds, then the worker replaces it with recipient and template fields. `skillforge_unpublished_invitation_mail()` returns unpublished invitation rows to the worker.
 
@@ -333,6 +333,8 @@ Additional indexes:
 | `evaluations(state, lease_expires_at)` where `state = 'running'` | Lease recovery |
 
 `skillforge_due_attempts()` (migration `0015_attempt_expiry`) returns due `in_progress` attempt ids to the worker. It is `SECURITY DEFINER` with a fixed `search_path`, executable only by `skillforge_app`, because the sweep has no tenant session. The worker then sets the organization and updates only rows that are still `in_progress` and past `server_deadline_at`. A second sweep finds nothing.
+
+`skillforge_unpublished_evaluations()` (migration `0016_evaluation_outbox`) returns unpublished `evaluation.requested` rows to the worker. It is `SECURITY DEFINER` with a fixed `search_path`, executable only by `skillforge_app`. The worker sets the organization from the outbox row, scores the attempt, and then sets `published_at`. After five failures it sets `dead_lettered_at`.
 
 Foreign keys are indexed on the referencing column. PostgreSQL does not do that automatically.
 

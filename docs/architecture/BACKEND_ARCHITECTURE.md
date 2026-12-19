@@ -136,7 +136,7 @@ Task payloads contain ids, never a submission body and never a token. The worker
 A beat schedule runs:
 
 - Attempt expiry, every 15 seconds. The task lists due `in_progress` attempts and expires each one once.
-- Outbox dispatch, every 2 seconds, in addition to a `NOTIFY` wakeup if we add it. Polling is acceptable at Phase 1 volume.
+- Outbox dispatch, every 2 seconds, in addition to a `NOTIFY` wakeup if we add it. Polling is acceptable at Phase 1 volume. Invitation mail and evaluation scoring both leave unpublished outbox rows until the worker succeeds.
 - Retention, hourly.
 - Workspace reconcile, Phase 2, every minute, plus the five-minute orphan scan.
 

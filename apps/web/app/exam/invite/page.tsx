@@ -64,7 +64,7 @@ export default function ExamPage() {
   const [receivedAt, setReceivedAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [choice, setChoice] = useState("");
-  const [result, setResult] = useState<{ state: string; scoreTotal: string } | null>(null);
+  const [result, setResult] = useState<{ state: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [submitError, setSubmitError] = useState<unknown>(null);
 
@@ -130,7 +130,7 @@ export default function ExamPage() {
         method: "PUT",
         body: JSON.stringify({ draft: { optionId: choice }, draftVersion: item.draftVersion }),
       });
-      setResult(await api<{ state: string; scoreTotal: string }>(`/api/v1/attempts/${attempt.id}:submit`, { method: "POST" }));
+      setResult(await api<{ state: string }>(`/api/v1/attempts/${attempt.id}:submit`, { method: "POST" }));
     } catch (caught) {
       setSubmitError(caught);
       throw caught;
@@ -180,7 +180,7 @@ export default function ExamPage() {
         ) : result ? (
           <Callout tone="success" title="Your answers were submitted">
             <p>
-              Status: {result.state}. Score {result.scoreTotal}.
+              Status: {result.state}. Scoring runs after submit.
             </p>
             <p className="mt-2 text-muted">
               Attempt id <code className="font-mono text-xs">{attempt.id}</code>. You can close this page.

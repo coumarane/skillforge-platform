@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
-from tests.helpers import login
+from tests.helpers import drain_evaluations, login
 
 
 def _window() -> dict[str, str]:
@@ -64,6 +64,7 @@ def _submitted_attempt(client: TestClient, version_id: str, email: str) -> tuple
     assert saved.status_code == 200, saved.text
     submitted = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert submitted.status_code == 200, submitted.text
+    drain_evaluations()
     return attempt_id, item_id
 
 

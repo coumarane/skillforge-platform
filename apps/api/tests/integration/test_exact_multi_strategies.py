@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from tests.helpers import login
+from tests.helpers import drain_evaluations, login
 
 from skillforge.db import get_migration_engine
 
@@ -86,7 +86,8 @@ def test_exact_match_score_is_server_side_and_visible_to_the_interviewer(client:
     assert view["items"][0]["draft"] == {"optionId": "b"}
     submitted = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert submitted.status_code == 200, submitted.text
-    assert submitted.json()["scoreTotal"] == 0.0
+    assert submitted.json()["state"] == "submitted"
+    drain_evaluations()
     denied = client.get(f"/api/v1/attempts/{attempt_id}/items/{item_id}/evaluations")
     assert denied.status_code == 403
 
@@ -136,7 +137,7 @@ def test_multiple_answer_modes_follow_the_criterion_config(client: TestClient) -
     assert saved.status_code == 200, saved.text
     submitted = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert submitted.status_code == 200, submitted.text
-    assert submitted.json()["scoreTotal"] == 0.0
+    drain_evaluations()
     login(client, "interviewer@acme.test")
     listed = client.get(f"/api/v1/attempts/{attempt_id}/items/{item_id}/evaluations")
     assert listed.status_code == 200, listed.text
@@ -155,7 +156,7 @@ def test_multiple_answer_modes_follow_the_criterion_config(client: TestClient) -
     assert saved.status_code == 200, saved.text
     submitted = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert submitted.status_code == 200, submitted.text
-    assert submitted.json()["scoreTotal"] == 0.5
+    drain_evaluations()
     login(client, "interviewer@acme.test")
     listed = client.get(f"/api/v1/attempts/{attempt_id}/items/{item_id}/evaluations")
     assert listed.status_code == 200, listed.text
@@ -176,6 +177,7 @@ def test_cross_tenant_evaluations_are_hidden(client: TestClient) -> None:
         json={"draft": {"optionId": "a"}, "draftVersion": 1},
     )
     assert client.post(f"/api/v1/attempts/{attempt_id}:submit").status_code == 200
+    drain_evaluations()
 
     with get_migration_engine().begin() as connection:
         org_id = connection.execute(text("SELECT gen_random_uuid()")).scalar_one()

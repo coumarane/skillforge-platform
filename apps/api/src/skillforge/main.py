@@ -1,5 +1,4 @@
 import json
-from decimal import Decimal
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -443,8 +442,6 @@ def put_draft(
 def post_submit(attempt_id: UUID, request: Request, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> JSONResponse:
     def compute():
         result = submit_attempt(session, actor, attempt_id, correlation_id=cid(request))
-        if isinstance(result.get("scoreTotal"), Decimal):
-            result["scoreTotal"] = float(result["scoreTotal"])
         return json.loads(json.dumps(result, default=str))
 
     return _idempotent(request, session, actor, {"attemptId": str(attempt_id)}, compute)

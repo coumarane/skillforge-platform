@@ -111,11 +111,11 @@ If every criterion weight equals its max score, this is equivalent to a weighted
 | Manual strategy | Does not run in the worker |
 | Practical strategy timeout | Declared by the strategy, default 60 seconds, hard cap 5 minutes |
 | Lease | 2 × timeout |
-| Outbox retries | Exponential backoff, dead-letter after 8 attempts into `evaluations.state = failed` with the last error class, not the raw stderr if it might contain secrets |
+| Outbox retries | After 5 handler failures the outbox row gets `dead_lettered_at` and the attempt stays `evaluating`. The last error class may be logged; raw stderr is not stored if it might contain secrets |
 
 The worker updates `lease_expires_at` at start. A reconciler selects `running` rows whose lease expired and marks them `timed_out` or requeues if the strategy is marked idempotent. `exact_match` is idempotent. A script strategy must declare idempotency; otherwise the reconciler stores `timed_out` and waits for a human retry.
 
-The outbox handler key is `attempt_id`. A second delivery of `evaluation.requested` sees existing evaluation rows and does not double-score.
+The outbox handler key is `attempt_id`. Submit commits the attempt and an unpublished `evaluation.requested` row. The worker scores after that commit. A second delivery of `evaluation.requested` sees existing evaluation rows and does not double-score.
 
 ## 6. Evidence
 
