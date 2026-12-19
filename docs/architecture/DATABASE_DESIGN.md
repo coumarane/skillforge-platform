@@ -219,6 +219,8 @@ Confidential kinds `test`, `policy`, and `solution` cannot be inserted with `vis
 | `required` | `boolean` |
 | `configuration` | `jsonb`. Confidential for objective answer keys. |
 
+A `BEFORE INSERT OR UPDATE OR DELETE` trigger rejects criteria changes when the parent `challenge_versions.state` is `published` or `archived`.
+
 ### 3.9 Assessments
 
 `assessments(id, organization_id, title, status draft|published|archived, duration_seconds, passing_threshold_percent nullable, randomize_order boolean, tools_policy text, documentation_policy text, version, timestamps)`.
