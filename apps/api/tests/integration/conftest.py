@@ -33,14 +33,14 @@ def disposable_database() -> Iterator[Target]:
     valkey.with_bind_ports(6379, ("127.0.0.1", None))
     minio_user = "sf" + secrets.token_hex(4)
     minio_password = secrets.token_hex(16)
-    # The compose tag is preferred when present. This digest is the local image already recorded
-    # when that tag cannot be pulled (`docs/project/STATUS_HANDOVER_2026-12-19.md`).
+    # Official minio/minio tags are no longer anonymously pullable. Chainguard rebuilds MinIO
+    # from source; the digest pins the image used by this suite.
     minio_image = os.environ.get(
         "SKILLFORGE_DEV_MINIO_IMAGE",
-        "minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e",
+        "cgr.dev/chainguard/minio@sha256:a9e0dbb756a51d4fdbf529f1b8918ef497578517cb964d9a1c57ab7978dacd4a",
     )
     minio = DockerContainer(minio_image)
-    minio.with_kwargs(labels={"skillforge.test-session": session_id})
+    minio.with_kwargs(labels={"skillforge.test-session": session_id}, tmpfs={"/data": "rw,mode=1777"})
     minio.with_env("MINIO_ROOT_USER", minio_user)
     minio.with_env("MINIO_ROOT_PASSWORD", minio_password)
     minio.with_command("server /data")
