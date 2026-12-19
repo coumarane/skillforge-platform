@@ -78,6 +78,8 @@ EXPECTED_ROUTES = {
     "POST /api/v1/candidates": "candidates.write",
     "GET /api/v1/candidates/{candidate_id}": "candidates.read",
     "PATCH /api/v1/candidates/{candidate_id}": "candidates.write",
+    "POST /api/v1/candidates/{candidate_id}:withdraw": "candidates.write",
+    "POST /api/v1/candidates/{candidate_id}:archive": "candidates.write",
     "GET /api/v1/positions": "candidates.read",
     "POST /api/v1/positions": "candidates.write",
     "GET /api/v1/teams": "org.teams.manage",

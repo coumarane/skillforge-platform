@@ -84,6 +84,8 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         ),
         "GET /api/v1/candidates/{candidate_id}": ("GET", f"/api/v1/candidates/{some()}", None),
         "PATCH /api/v1/candidates/{candidate_id}": ("PATCH", f"/api/v1/candidates/{some()}", {"displayName": "Probe"}),
+        "POST /api/v1/candidates/{candidate_id}:withdraw": ("POST", f"/api/v1/candidates/{some()}:withdraw", None),
+        "POST /api/v1/candidates/{candidate_id}:archive": ("POST", f"/api/v1/candidates/{some()}:archive", None),
         "GET /api/v1/positions": ("GET", "/api/v1/positions", None),
         "POST /api/v1/positions": ("POST", "/api/v1/positions", {"title": "Probe role"}),
         "GET /api/v1/teams": ("GET", "/api/v1/teams", None),
