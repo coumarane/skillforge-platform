@@ -157,7 +157,7 @@ A Kubernetes `NetworkPolicy` is required and not sufficient. The runtime and the
 | SSRF | The API does not fetch URLs supplied by candidates in Phase 1. Phase 2 egress is on the workspace, default deny. |
 | Upload | Size, type allowlist, no extraction on the API host, generated object keys |
 | Regex | Not used on author patterns with Python `re`. Deferred to a linear-time engine. |
-| Rate limit | Login, redeem, submit, public tests |
+| Rate limit | Login, callback and redeem are enforced with Valkey counters. Submit and public tests follow in later issues. |
 | Dependency | Lockfiles, image digests, CI scanning, SBOM |
 | Audit | Append-only grants, hash chain, break-glass logged first |
 

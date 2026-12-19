@@ -62,3 +62,19 @@ class Unauthenticated(SkillForgeError):
     status = 401
     type = "urn:skillforge:problem:unauthenticated"
     title = "Authentication required"
+
+
+class RateLimited(SkillForgeError):
+    status = 429
+    type = "urn:skillforge:problem:rate-limited"
+    title = "Too many requests"
+
+    def __init__(self, detail: str, *, retry_after: int) -> None:
+        super().__init__(detail)
+        self.retry_after = retry_after
+
+
+class Unavailable(SkillForgeError):
+    status = 503
+    type = "urn:skillforge:problem:unavailable"
+    title = "Service unavailable"
