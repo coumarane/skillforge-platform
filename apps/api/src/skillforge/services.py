@@ -840,6 +840,8 @@ def invite_candidate(
     event = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
     if event is None:
         raise NotFound("event not found")
+    if event["status"] != "open":
+        raise Conflict("the event is not open")
     organization_id = principal["organization_id"]
     email = email.strip().lower()
     candidate = _one(

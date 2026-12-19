@@ -195,7 +195,8 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 | POST | `/assessments/{id}/items` | `assessments.write` |
 | POST | `/events` | `assessments.schedule` |
 | GET | `/events/{id}` | `assessments.read` |
-| POST | `/events/{id}:cancel` | `assessments.schedule` |
+| POST | `/events/{id}:cancel` | `assessments.schedule`. Body `{ "cancelInProgress": false }`. In-progress attempts stay open unless `cancelInProgress` is true. Submitted attempts stay readable. |
+| POST | `/events/{id}:reschedule` | `assessments.schedule`. Body `{ "windowStart", "windowEnd" }`. |
 | POST | `/events/{id}:open` | `assessments.schedule` |
 | GET | `/events/{id}/assignments` | `assessments.monitor` |
 | POST | `/invitations` | `assessments.invite` |
@@ -205,6 +206,8 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 `POST /assessments` creates a draft template with title, duration, optional pass threshold, and `randomizeOrder`. An unset threshold stores scores later without a pass flag. `POST /assessments/{id}/items` accepts only a published challenge version and a weight greater than 0. Cross-tenant ids return 404.
 
 `POST /events` accepts either `assessmentId` for a template with at least one item, or the prototype `challengeVersionId` plus `title`. `mode` is `asynchronous` or `live`. Live records the mode and does not enable observation. `windowEnd` must be after `windowStart`. A candidate start before `windowStart` or after `windowEnd` returns 409. `GET /events/{id}` returns the stored mode and window. Cross-tenant ids return 404.
+
+Cancel is audited. A cancelled event rejects new starts and invitations. Cancel does not delete submitted attempts. If any attempt is in progress, cancel returns 409 unless `cancelInProgress` is true. Reschedule updates the window and does not rewrite an in-progress deadline.
 
 Invitation create body:
 
