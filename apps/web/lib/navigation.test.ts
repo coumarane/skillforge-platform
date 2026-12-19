@@ -26,7 +26,7 @@ describe("visibleNavigation", () => {
   });
 
   it.each([
-    ["organization_administrator", ["overview", "challenges", "events", "candidates", "reports", "members", "settings", "audit"]],
+    ["organization_administrator", ["overview", "challenges", "events", "candidates", "reports", "members", "teams", "settings", "audit"]],
     ["challenge_author", ["overview", "challenges"]],
     ["recruiter", ["overview", "challenges", "events", "candidates", "reports"]],
     ["interviewer", ["overview", "challenges", "events", "candidates", "reports"]],
@@ -53,6 +53,7 @@ describe("itemForPath", () => {
     ["/settings", "settings"],
     ["/settings/members", "members"],
     ["/settings/members/42", "members"],
+    ["/settings/teams", "teams"],
   ])("maps %j to %s", (path, id) => {
     expect(itemForPath(path)?.id).toBe(id);
   });
