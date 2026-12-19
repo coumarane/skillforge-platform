@@ -1,7 +1,8 @@
-"""Challenge version reads. Confidential fields stay with authors and solution readers."""
+"""Challenge version reads and lifecycle. Confidential fields stay with authors and solution readers."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from uuid import UUID
 
@@ -9,8 +10,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from skillforge.challenges.types import public_projection
-from skillforge.errors import NotFound
-from skillforge.services import require
+from skillforge.errors import Conflict, NotFound
+from skillforge.ids import uuid7
+from skillforge.services import audit, require
 
 
 def _confidential(principal: dict[str, Any]) -> bool:
@@ -119,3 +121,172 @@ def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -
         body["configuration"] = confidential
         body["criteria"] = described
     return body
+
+
+def _version(session: Session, version_id: UUID) -> dict[str, Any]:
+    row = session.execute(text("SELECT * FROM challenge_versions WHERE id = :id"), {"id": version_id}).mappings().first()
+    if row is None:
+        raise NotFound("challenge version not found")
+    return dict(row)
+
+
+def submit_review(session: Session, principal: dict[str, Any], version_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "challenges.write")
+    version = _version(session, version_id)
+    if version["state"] != "draft":
+        raise Conflict("only a draft can be submitted for review")
+    session.execute(
+        text("UPDATE challenge_versions SET state = 'in_review', updated_at = now() WHERE id = :id AND state = 'draft'"),
+        {"id": version_id},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="challenge.submit_review",
+        resource_type="challenge_version",
+        resource_id=str(version_id),
+        correlation_id=correlation_id,
+    )
+    return {"versionId": str(version_id), "state": "in_review"}
+
+
+def archive_version(session: Session, principal: dict[str, Any], version_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "challenges.publish")
+    version = _version(session, version_id)
+    if version["state"] != "published":
+        raise Conflict("only a published version can be archived")
+    session.execute(
+        text("UPDATE challenge_versions SET state = 'archived', updated_at = now() WHERE id = :id AND state = 'published'"),
+        {"id": version_id},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="challenge.archive",
+        resource_type="challenge_version",
+        resource_id=str(version_id),
+        correlation_id=correlation_id,
+    )
+    return {"versionId": str(version_id), "state": "archived"}
+
+
+def draft_new_version(session: Session, principal: dict[str, Any], challenge_id: UUID, correlation_id: str) -> dict[str, Any]:
+    require(principal, "challenges.write")
+    challenge = session.execute(text("SELECT * FROM challenges WHERE id = :id"), {"id": challenge_id}).mappings().first()
+    if challenge is None:
+        raise NotFound("challenge not found")
+    open_draft = session.execute(
+        text("SELECT id FROM challenge_versions WHERE challenge_id = :id AND state IN ('draft', 'in_review')"),
+        {"id": challenge_id},
+    ).first()
+    if open_draft is not None:
+        raise Conflict("a draft or in-review version already exists")
+    source = (
+        session.execute(
+            text(
+                """
+            SELECT * FROM challenge_versions
+            WHERE challenge_id = :id AND state IN ('published', 'archived')
+            ORDER BY version_number DESC
+            LIMIT 1
+            """
+            ),
+            {"id": challenge_id},
+        )
+        .mappings()
+        .first()
+    )
+    if source is None:
+        raise Conflict("a published version is required before drafting a new one")
+    version_id = uuid7()
+    session.execute(
+        text(
+            """
+            INSERT INTO challenge_versions (
+              id, challenge_id, organization_id, version_number, state, type_key, type_version, title,
+              difficulty, estimated_duration_seconds, max_score, instructions_markdown, configuration
+            ) VALUES (
+              :id, :challenge_id, :organization_id, :version_number, 'draft', :type_key, :type_version, :title,
+              :difficulty, :duration, :max_score, :instructions, CAST(:configuration AS jsonb)
+            )
+            """
+        ),
+        {
+            "id": version_id,
+            "challenge_id": challenge_id,
+            "organization_id": principal["organization_id"],
+            "version_number": int(source["version_number"]) + 1,
+            "type_key": source["type_key"],
+            "type_version": source["type_version"],
+            "title": source["title"],
+            "difficulty": source["difficulty"],
+            "duration": source["estimated_duration_seconds"],
+            "max_score": source["max_score"],
+            "instructions": source["instructions_markdown"],
+            "configuration": json.dumps(source["configuration"] or {}),
+        },
+    )
+    criteria = (
+        session.execute(
+            text("SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id"),
+            {"id": source["id"]},
+        )
+        .mappings()
+        .all()
+    )
+    for criterion in criteria:
+        session.execute(
+            text(
+                """
+                INSERT INTO evaluation_criteria (
+                  id, challenge_version_id, organization_id, key, name, weight, max_score,
+                  strategy_key, required, configuration
+                ) VALUES (
+                  :id, :version_id, :organization_id, :key, :name, :weight, :max_score,
+                  :strategy_key, :required, CAST(:configuration AS jsonb)
+                )
+                """
+            ),
+            {
+                "id": uuid7(),
+                "version_id": version_id,
+                "organization_id": principal["organization_id"],
+                "key": criterion["key"],
+                "name": criterion["name"],
+                "weight": criterion["weight"],
+                "max_score": criterion["max_score"],
+                "strategy_key": criterion["strategy_key"],
+                "required": criterion["required"],
+                "configuration": json.dumps(criterion["configuration"] or {}),
+            },
+        )
+    session.execute(
+        text(
+            """
+            INSERT INTO challenge_version_skills (challenge_version_id, skill_id, organization_id)
+            SELECT :new_id, skill_id, organization_id FROM challenge_version_skills WHERE challenge_version_id = :old_id
+            """
+        ),
+        {"new_id": version_id, "old_id": source["id"]},
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO challenge_version_tags (challenge_version_id, tag_id, organization_id)
+            SELECT :new_id, tag_id, organization_id FROM challenge_version_tags WHERE challenge_version_id = :old_id
+            """
+        ),
+        {"new_id": version_id, "old_id": source["id"]},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="challenge.draft",
+        resource_type="challenge_version",
+        resource_id=str(version_id),
+        correlation_id=correlation_id,
+    )
+    return {"challengeId": str(challenge_id), "versionId": str(version_id), "state": "draft"}
