@@ -1,7 +1,11 @@
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from tests.helpers import join_organization, login
+
+from skillforge.db import get_migration_engine
 
 
 def _publish_choice(client: TestClient, slug: str) -> str:
@@ -71,6 +75,11 @@ def test_template_accepts_published_versions_and_stores_weights(client: TestClie
     listed = client.get("/api/v1/assessments")
     assert listed.status_code == 200
     assert any(row["id"] == body["id"] for row in listed.json()["data"])
+    with get_migration_engine().begin() as connection:
+        connection.execute(text("UPDATE assessments SET status = 'published' WHERE id = :id"), {"id": body["id"]})
+    with get_migration_engine().begin() as connection:
+        with pytest.raises(Exception, match="immutable"):
+            connection.execute(text("DELETE FROM assessment_items WHERE assessment_id = :id"), {"id": body["id"]})
 
 
 def test_another_organization_cannot_read_a_template(client: TestClient) -> None:
@@ -86,9 +95,5 @@ def test_another_organization_cannot_read_a_template(client: TestClient) -> None
 
 
 def _globex_id() -> str:
-    from sqlalchemy import text
-
-    from skillforge.db import get_migration_engine
-
     with get_migration_engine().begin() as connection:
         return str(connection.execute(text("SELECT id FROM organizations WHERE slug = 'globex'")).scalar_one())
