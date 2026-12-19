@@ -1888,7 +1888,19 @@ def _require_complete_manual_scores(session: Session, attempt_id: UUID) -> dict[
 def _report_snapshot(session: Session, attempt: dict[str, Any]) -> dict[str, Any]:
     items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id ORDER BY position", {"id": attempt["id"]})
     projected = []
+    skill_groups: dict[str, dict[str, Any]] = {}
     for item in items:
+        skills = _all(
+            session,
+            """
+            SELECT s.key, s.name
+            FROM challenge_version_skills cvs
+            JOIN skills s ON s.id = cvs.skill_id
+            WHERE cvs.challenge_version_id = :id
+            ORDER BY s.key
+            """,
+            {"id": item["challenge_version_id"]},
+        )
         criteria = _all(
             session,
             """
@@ -1921,14 +1933,33 @@ def _report_snapshot(session: Session, attempt: dict[str, Any]) -> dict[str, Any
                     """,
                     {"item_id": item["id"], "criterion_id": criterion["id"]},
                 )
+            criterion_score = None if scored is None or scored["score"] is None else float(scored["score"])
+            criterion_max = float(criterion["max_score"])
             rows.append(
                 {
                     "criterionKey": criterion["key"],
-                    "score": None if scored is None or scored["score"] is None else float(scored["score"]),
-                    "maxScore": float(criterion["max_score"]),
+                    "score": criterion_score,
+                    "maxScore": criterion_max,
                     "strategyKey": criterion["strategy_key"],
+                    "skills": [skill["key"] for skill in skills],
                 }
             )
+            for skill in skills:
+                group = skill_groups.setdefault(
+                    skill["key"],
+                    {"skillKey": skill["key"], "skillName": skill["name"], "score": 0.0, "maxScore": 0.0, "criteria": []},
+                )
+                if criterion_score is not None:
+                    group["score"] += criterion_score
+                group["maxScore"] += criterion_max
+                group["criteria"].append(
+                    {
+                        "itemId": str(item["id"]),
+                        "criterionKey": criterion["key"],
+                        "score": criterion_score,
+                        "maxScore": criterion_max,
+                    }
+                )
         projected.append(
             {
                 "itemId": str(item["id"]),
@@ -1941,6 +1972,7 @@ def _report_snapshot(session: Session, attempt: dict[str, Any]) -> dict[str, Any
         "scoreMax": float(attempt["score_max"]),
         "statement": REPORT_STATEMENT,
         "items": projected,
+        "skillGroups": [skill_groups[key] for key in sorted(skill_groups)],
     }
     encoded = json.dumps(snapshot)
     if "correctOptionIds" in encoded:
