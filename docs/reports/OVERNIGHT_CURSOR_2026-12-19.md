@@ -28,6 +28,7 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #67 | Merged | https://github.com/coumarane/skillforge-platform/pull/84 | `b0cc8feef9e5d9c1984cb5a1d750ac1b2ecb741d` | `885c404d-504e-4ac3-90a1-3146ef732589` |
 | #85 | Merged | https://github.com/coumarane/skillforge-platform/pull/86 | `82ab39d5f52bff4fe6759340909ff2df924fdfce` | `4877c236-8a8c-4f4e-a498-cf1d4c065e01` |
 | #87 | Merged | https://github.com/coumarane/skillforge-platform/pull/88 | `935f56b7a65be45c7e2694befd6c400de5996694` | `da677891-9b34-4543-8014-5d181381c080` |
+| #89 | Merged | https://github.com/coumarane/skillforge-platform/pull/91 | `77b41ce6c2549185f0869f68e0b2703b8b6da605` | `6b30a63a-b1c6-4f7f-8399-2e80f9336b95` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request and on `main` after each merge. One `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. After #85, `main` checks `api`, `web` and `quality` succeeded.
 
@@ -63,6 +64,10 @@ No accepted ADR was overridden.
 - Validation errors name the field and do not echo tokens or drafts.
 - CI still shows a Node.js 20 deprecation annotation on pinned Actions.
 - Continuation left the seven active `claude-code` reservations untouched and did not delete leftover worktrees from other sessions.
+
+## Specifications
+
+S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 are marked approved against the owner decisions already recorded. S3–S6, S8 and S10–S15 are written under `specs/004` through `specs/014`. `#12` and `#53` stay unmerged after implementation until independent review.
 
 ## Remaining blockers
 

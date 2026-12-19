@@ -4,7 +4,7 @@
 - Issues: #14 (E3-01, US-010); used by #15 (teams), #17 (suspend organization), #55 (member screens)
 - Phase: 1
 - Backlog id: E3-01
-- Status of this document: draft for owner approval. Task status lives on the GitHub issues.
+- Status of this document: approved 2026-12-19. Task status lives on the GitHub issues.
 
 Owner direction (2026-12-19): staff join through verified invitations bound to an immutable OIDC issuer and subject. Email matching alone never grants access.
 

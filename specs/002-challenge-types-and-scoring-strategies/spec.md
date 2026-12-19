@@ -5,7 +5,7 @@
 - Phase: 1
 - Backlog ids: E4-01, E7-01
 - Requirements: FR-CHAL-017, FR-CHAL-018, FR-EVAL-001 to FR-EVAL-007; ADR 0010; ADR 0006 (retained by the owner on 2026-12-19)
-- Status of this document: draft for review. Task status lives on the GitHub issues.
+- Status of this document: approved 2026-12-19. Task status lives on the GitHub issues.
 
 ## Outcome
 

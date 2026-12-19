@@ -5,7 +5,7 @@
 - Phase: 1
 - Backlog id: E9-01
 - Requirements: FR-IAM-007, FR-AUD-001, FR-IAM-027
-- Status of this document: draft for review. Task status lives on the GitHub issues.
+- Status of this document: approved 2026-12-19. Task status lives on the GitHub issues.
 
 ## Outcome
 
