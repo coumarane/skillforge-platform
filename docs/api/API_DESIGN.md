@@ -280,7 +280,7 @@ Authorization is checked on ticket issuance and on upgrade. A valid ticket for c
 
 ## 5. Rate limits
 
-Proposed defaults, enforced at the API:
+Approved defaults (S4), enforced at the API:
 
 | Route | Limit |
 | --- | --- |

@@ -18,25 +18,27 @@ This plan orders the open Phase 1 issues and says who implements and who reviews
 
 Temporary exception, 2026-12-19: while [autonomous mode](../agents/AUTONOMOUS_MODE_2026-12-19.md) is active, Cursor may specify, assign through `scripts/worktrees/assign.py`, implement and squash-merge. Independent Claude Code review stays deferred. The five steps above resume when the owner ends that mode.
 
-## Specification tasks for Claude Code
+## Specification tasks
+
+During temporary autonomous mode, Cursor writes and maintains these specifications. Claude Code reviews them later.
 
 | Task | What it settles | Issues it unblocks | Owner approval |
 | --- | --- | --- | --- |
 | S1 | API conventions for new and rebuilt routes: Pydantic request and response models, 422 problem body with `errors[]`, where new domain code lives (a module package per `AGENTS.md` module name instead of growing `services.py`), and the access declaration from `authorization.py`. | Every issue that adds or changes an API route | Approved 2026-12-19. Written in `docs/api/API_DESIGN.md` §1. |
 | S2 | Members and sessions: member states, invite flow and how an invited staff member's OIDC identity is linked on first sign-in, role assignment rules, a single session-revocation primitive reused by organization suspend, audit actions, routes. | #14, #15, #17, #55 | Approved 2026-12-19: verified invitation, immutable issuer and subject link, and a mandatory verified-email match; invitations last 7 days by default, configurable. Written in `specs/001-staff-members-and-invitations/`. |
-| S3 | Platform administration and break-glass: how a platform administrator without a membership signs in, break-glass reason, duration and audit, what it opens (threat T-20). | #12 | Direction approved 2026-12-19: dedicated platform administration, MFA, least privilege, audited emergency access. The specification needs owner approval. |
-| S4 | Rate limits: Valkey-backed counters, keys (hashed IP, account, invitation), limits and windows, `429` problem body with `Retry-After`. | #13 | No |
-| S5 | Organization settings: retention period (default 180 days), legal hold, data region, quota document, branding fields; who may change each. | #16, #18, #53 | No |
-| S6 | Candidates: profile and job position fields, candidate status transitions, how invitations attach to profiles. | #28, #29, #30, #31 | No |
-| S7 | Challenge type registry and scoring strategy registry (ADR 0010): per-type config models, candidate projection, strategy interface, timeout, evidence row; removal of the `if type_key` chain. Written in `specs/002-challenge-types-and-scoring-strategies/`. | #19, #20, #21, #22, #42, #43, #44 | No |
-| S8 | Asynchronous evaluation under ADR 0006, retained by the owner on 2026-12-19: scoring runs only in background workers. Defines retry, idempotency and failure handling, the submit response the exam shell relies on, and idempotent submit. | #37, #45, #46, #58 | No (within ADR 0006) |
-| S9 | Audit: chain verification method and the paginated, organization-scoped audit read API. Written in `specs/003-audit-trail-integrity/`. | #51, #60 | No |
-| S10 | Issue refinement: rescope #61, verify-or-close #63, and mark prototype-backed issues (#23, #35, #36, #47) as "verify, then fill gaps". | #23, #35, #36, #47, #61, #63 | No |
-| S11 | Notifications and mail: outbox-driven sending, Mailpit locally, template ownership between #29 and #54. | #29, #54 | No |
-| S12 | Object storage layout (ADR 0011): public and confidential prefixes, presigned access, scanning. | #24 | No |
-| S13 | Assessment templates, events and assignments contract, including the live/async mode flag and cancel/reschedule. | #32, #33, #34, #39, #40, #41, #57 | No |
-| S14 | Report draft, publish and candidate view contract; CSV and grouping fields. | #47, #48, #49, #50, #59 | No |
-| S15 | Candidate export format and an asynchronous, idempotent deletion workflow driven by retention, with legal hold, audit and privacy safeguards (direction approved 2026-12-19). | #52, #53 | **Yes**: deletion is destructive |
+| S3 | Platform administration and break-glass. Written in `specs/004-platform-administration-and-break-glass/`. | #12 | Approved 2026-12-19 against the owner direction. Implementation of #12 stays unmerged until independent review. |
+| S4 | Rate limits. Written in `specs/005-rate-limits/`. | #13 | Approved 2026-12-19. |
+| S5 | Organization settings. Written in `specs/006-organization-settings/`. | #16, #18, #53 | Approved 2026-12-19. Uses existing PD-05 default of 180 days. |
+| S6 | Candidates. Written in `specs/007-candidates-and-positions/`. | #28, #29, #30, #31 | Approved 2026-12-19. |
+| S7 | Challenge type registry and scoring strategy registry (ADR 0010). Written in `specs/002-challenge-types-and-scoring-strategies/`. | #19, #20, #21, #22, #42, #43, #44 | Approved 2026-12-19. |
+| S8 | Asynchronous evaluation under ADR 0006. Written in `specs/008-asynchronous-evaluation/`. | #37, #45, #46, #58 | Approved 2026-12-19 within ADR 0006. |
+| S9 | Audit chain verification and read API. Written in `specs/003-audit-trail-integrity/`. | #51, #60 | Approved 2026-12-19. |
+| S10 | Prototype verification and authorization rescope. Written in `specs/009-prototype-verification/`. #63 is closed. | #23, #35, #36, #47, #61 | Approved 2026-12-19. |
+| S11 | Notifications and mail. Written in `specs/010-notifications-and-mail/`. | #29, #54 | Approved 2026-12-19. |
+| S12 | Object storage layout (ADR 0011). Written in `specs/011-object-storage-layout/`. | #24 | Approved 2026-12-19. |
+| S13 | Assessment templates, events and assignments. Written in `specs/012-assessments-events-assignments/`. | #32, #33, #34, #39, #40, #41, #57 | Approved 2026-12-19. |
+| S14 | Reports. Written in `specs/013-reports/`. | #47, #48, #49, #50, #59 | Approved 2026-12-19. |
+| S15 | Candidate export and deletion. Written in `specs/014-export-and-deletion/`. | #52, #53 | Approved 2026-12-19 against the owner direction. Implementation of #53 stays unmerged until independent review. |
 
 Owner decisions not tied to one issue (2026-12-19):
 
