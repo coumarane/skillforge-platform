@@ -12,6 +12,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from skillforge.challenges.types import get as challenge_type
+from skillforge.challenges.types import public_projection
 from skillforge.config import get_settings
 from skillforge.db import apply_context
 from skillforge.errors import (
@@ -27,10 +29,8 @@ from skillforge.errors import (
 )
 from skillforge.ids import canonical_hash, hash_secret, uuid7
 from skillforge.logic import (
-    CHALLENGE_TYPES,
     STRATEGY_VERSIONS,
     advisory_suggestion,
-    public_projection,
     score_exact,
     score_multi,
     score_trusted_result,
@@ -438,24 +438,22 @@ def create_challenge(
     correlation_id: str,
 ) -> dict[str, Any]:
     require(principal, "challenges.write")
-    if type_key not in CHALLENGE_TYPES:
-        raise ValidationFailed("unknown challenge type")
-    if CHALLENGE_TYPES[type_key]["workspace"] and not get_settings().execution_enabled:
+    spec = challenge_type(type_key)
+    if spec.needs_workspace and not get_settings().execution_enabled:
         raise ValidationFailed("this challenge type requires execution, which is disabled")
     challenge_id = uuid7()
     version_id = uuid7()
     organization_id = principal["organization_id"]
-    public_config: dict[str, Any] = {"options": options} if options else {}
-    strategy = next(iter(CHALLENGE_TYPES[type_key]["strategies"] - {"ai_advisory", "manual_rubric"}), None)
-    if type_key in {"free_text", "scenario", "system_design", "architecture_diagram", "incident_response", "finops", "code_review"}:
-        strategy = "manual_rubric"
-    if type_key == "multiple_choice":
-        strategy = "multi_match"
-    if type_key in {"single_choice", "true_false"}:
-        strategy = "exact_match"
-    if strategy is None:
-        strategy = "manual_rubric"
-    maximum = rubric_max if strategy == "manual_rubric" else Decimal("1")
+    configuration = spec.authoring_payload(options=options, correct_option_ids=correct_option_ids, scoring=scoring)
+    parsed = spec.parse_config(configuration)
+    stored = parsed.model_dump(mode="json", by_alias=True)
+    public_config = spec.public_projection(stored)
+    drafts = spec.default_criteria(stored, rubric_max)
+    if not drafts:
+        raise ValidationFailed("at least one criterion is required")
+    strategy = drafts[0].strategy_key
+    maximum = drafts[0].max_score
+    confidential = drafts[0].configuration
     session.execute(
         text(
             """
@@ -489,7 +487,6 @@ def create_challenge(
             "configuration": json.dumps(public_config),
         },
     )
-    confidential = {"correctOptionIds": correct_option_ids, "scoring": scoring}
     session.execute(
         text(
             """
@@ -535,9 +532,10 @@ def publish_version(session: Session, principal: dict[str, Any], version_id: UUI
         raise NotFound("challenge version not found")
     if version["state"] not in {"draft", "in_review"}:
         raise Conflict("only a draft or in-review version can be published")
-    spec = CHALLENGE_TYPES[version["type_key"]]
-    if spec["workspace"] and not get_settings().execution_enabled:
+    spec = challenge_type(version["type_key"])
+    if spec.needs_workspace and not get_settings().execution_enabled:
         raise ValidationFailed("execution is disabled")
+    spec.parse_config(version["configuration"] or {})
     criteria = _all(
         session,
         "SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id",
@@ -545,10 +543,12 @@ def publish_version(session: Session, principal: dict[str, Any], version_id: UUI
     )
     if not criteria:
         raise ValidationFailed("at least one criterion is required")
-    allowed = spec["strategies"]
+    allowed = spec.allowed_strategies
     for criterion in criteria:
         if criterion["strategy_key"] not in allowed:
             raise ValidationFailed("criterion strategy is not allowed for this type")
+        if Decimal(str(criterion["weight"])) <= 0:
+            raise ValidationFailed("criterion weights must be positive")
     maximum = sum((Decimal(str(item["max_score"])) for item in criteria), Decimal("0"))
     digest = canonical_hash(version["instructions_markdown"] + json.dumps(version["configuration"], sort_keys=True, default=str))
     session.execute(
