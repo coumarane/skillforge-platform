@@ -516,8 +516,13 @@ def get_report_csv(attempt_id: UUID, actor: dict = requires("reports.read"), ses
 
 
 @app.post("/api/v1/candidates/{candidate_id}:export")
-def post_export(candidate_id: UUID, actor: dict = requires("candidates.export"), session: Session = Depends(get_session)) -> dict:
-    return export_candidate(session, actor, candidate_id)
+def post_export(
+    candidate_id: UUID,
+    request: Request,
+    actor: dict = requires("candidates.export"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return export_candidate(session, actor, candidate_id, cid(request))
 
 
 @app.post("/api/v1/candidates/{candidate_id}:delete")
