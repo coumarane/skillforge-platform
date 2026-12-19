@@ -38,6 +38,7 @@ EXPECTED_ROUTES = {
     "GET /api/v1/auth/callback": "public",
     "POST /api/v1/auth/dev-login": "public",
     "POST /api/v1/invitations:redeem": "public",
+    "POST /api/v1/auth/login:invitation": "public",
     "POST /api/v1/auth/logout": "signed_in",
     "GET /api/v1/me": "signed_in",
     "POST /api/v1/me/organization": "signed_in",
@@ -62,15 +63,34 @@ EXPECTED_ROUTES = {
     "POST /api/v1/attempts/{attempt_id}:observe": "workspaces.observe",
     "POST /api/v1/attempts/{attempt_id}/workspace": "attempts.take",
     "GET /api/v1/audit-events": "org.audit.read",
+    "GET /api/v1/members": "signed_in",
+    "GET /api/v1/members/{membership_id}": "org.members.manage",
+    "PUT /api/v1/members/{membership_id}/roles": "org.members.manage",
+    "POST /api/v1/members/{membership_id}:suspend": "org.members.manage",
+    "POST /api/v1/members/{membership_id}:reactivate": "org.members.manage",
+    "DELETE /api/v1/members/{membership_id}": "org.members.manage",
+    "GET /api/v1/member-invitations": "org.members.manage",
+    "POST /api/v1/member-invitations": "org.members.manage",
+    "POST /api/v1/member-invitations/{invitation_id}:revoke": "org.members.manage",
 }
+
+
+def _api_routes() -> list[APIRoute]:
+    found: list[APIRoute] = []
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            found.append(route)
+        original = getattr(route, "original_router", None)
+        if original is not None:
+            found.extend(item for item in original.routes if isinstance(item, APIRoute))
+    return found
 
 
 def _routes() -> dict[str, list]:
     routes = {}
-    for route in app.routes:
-        if isinstance(route, APIRoute):
-            for method in route.methods - {"HEAD", "OPTIONS"}:
-                routes[f"{method} {route.path}"] = declared_access(route.dependant)
+    for route in _api_routes():
+        for method in route.methods - {"HEAD", "OPTIONS"}:
+            routes[f"{method} {route.path}"] = declared_access(route.dependant)
     return routes
 
 

@@ -62,6 +62,18 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
         "POST /api/v1/attempts/{attempt_id}:observe": ("POST", f"/api/v1/attempts/{some()}:observe", None),
         "POST /api/v1/attempts/{attempt_id}/workspace": ("POST", f"/api/v1/attempts/{some()}/workspace", {}),
         "GET /api/v1/audit-events": ("GET", "/api/v1/audit-events", None),
+        "GET /api/v1/members/{membership_id}": ("GET", f"/api/v1/members/{some()}", None),
+        "PUT /api/v1/members/{membership_id}/roles": ("PUT", f"/api/v1/members/{some()}/roles", {"roles": ["recruiter"]}),
+        "POST /api/v1/members/{membership_id}:suspend": ("POST", f"/api/v1/members/{some()}:suspend", {}),
+        "POST /api/v1/members/{membership_id}:reactivate": ("POST", f"/api/v1/members/{some()}:reactivate", None),
+        "DELETE /api/v1/members/{membership_id}": ("DELETE", f"/api/v1/members/{some()}", None),
+        "GET /api/v1/member-invitations": ("GET", "/api/v1/member-invitations", None),
+        "POST /api/v1/member-invitations": (
+            "POST",
+            "/api/v1/member-invitations",
+            {"email": "probe-member@example.test", "roles": ["recruiter"]},
+        ),
+        "POST /api/v1/member-invitations/{invitation_id}:revoke": ("POST", f"/api/v1/member-invitations/{some()}:revoke", None),
     }
 
 
@@ -69,12 +81,18 @@ def _declared() -> dict[str, tuple[str, ...]]:
     from skillforge.main import app
 
     routes = {}
+    found = []
     for route in app.routes:
         if isinstance(route, APIRoute):
-            access = declared_access(route.dependant)[0]
-            if access.kind == "permission":
-                for method in route.methods:
-                    routes[f"{method} {route.path}"] = access.permissions
+            found.append(route)
+        original = getattr(route, "original_router", None)
+        if original is not None:
+            found.extend(item for item in original.routes if isinstance(item, APIRoute))
+    for route in found:
+        access = declared_access(route.dependant)[0]
+        if access.kind == "permission":
+            for method in route.methods:
+                routes[f"{method} {route.path}"] = access.permissions
     return routes
 
 

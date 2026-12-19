@@ -16,7 +16,7 @@ from skillforge.config import get_settings
 from skillforge.db import get_engine, get_session
 from skillforge.errors import SkillForgeError
 from skillforge.idempotency import replay_or_store, request_hash
-from skillforge.identity import LoginFailed, begin_login, complete_login, describe_user, logout_url
+from skillforge.identity import LoginFailed, begin_invitation_login, begin_login, complete_login, describe_user, logout_url
 from skillforge.ids import hash_secret, uuid7
 from skillforge.organizations import (
     describe_membership,
@@ -26,6 +26,7 @@ from skillforge.organizations import (
     staff_memberships,
     update_organization,
 )
+from skillforge.organizations.api import router as organizations_router
 from skillforge.rate_limit import client_ip, hit
 from skillforge.schemas import (
     CandidateHoldResponse,
@@ -40,6 +41,7 @@ from skillforge.schemas import (
     PatchOrganizationRequest,
     RedeemInvitationRequest,
     SaveDraftRequest,
+    StaffInvitationLoginRequest,
     StartAttemptRequest,
     WorkspaceRequest,
 )
@@ -71,6 +73,7 @@ CSRF_EXEMPT = {
     "/api/v1/auth/login",
     "/api/v1/auth/callback",
     "/api/v1/invitations:redeem",
+    "/api/v1/auth/login:invitation",
     "/health",
     "/ready",
 }
@@ -107,6 +110,7 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+app.include_router(organizations_router)
 
 
 @app.middleware("http")
@@ -281,6 +285,12 @@ def hold_candidate(candidate_id: UUID, request: Request, actor: dict = requires(
 @app.post("/api/v1/candidates/{candidate_id}:release-hold", response_model=CandidateHoldResponse)
 def release_candidate_hold(candidate_id: UUID, request: Request, actor: dict = requires("candidates.delete"), session: Session = Depends(get_session)) -> dict:
     return set_legal_hold(session, actor, candidate_id, False, cid(request))
+
+
+@app.post("/api/v1/auth/login:invitation", dependencies=[public("protected by the single-use staff invitation token")])
+def oidc_invitation_login(body: StaffInvitationLoginRequest, request: Request, session: Session = Depends(get_session)) -> dict:
+    hit("login", client_ip(request.client.host if request.client else None), get_settings().rate_limit_login_per_minute)
+    return {"authorizationUrl": begin_invitation_login(session, body.token)}
 
 
 @app.post("/api/v1/invitations:redeem", dependencies=[public("protected by the single-use invitation token")])

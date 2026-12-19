@@ -95,7 +95,7 @@ When `Idempotency-Key` is present, the server stores `(organization, principal, 
 | POST | `/me/organization` | session, CSRF | Body `{ "organizationId" }`. Sets the session's active organization and returns `{ "activeOrganization" }`. Anything other than an active staff membership in an active organization returns 404, as does any candidate session. The first choice after sign-in is audited as `auth.login`, later ones as `auth.organization_switched`, in the chosen organization. |
 | POST | `/invitations:redeem` | public, rate limited | Body `{ "token" }`. Sets a candidate session. |
 
-`login_error` codes are fixed strings, never provider text: `cancelled`, `expired`, `invalid_token`, `token_exchange_failed`, `no_account`, `no_membership`, `provider_unavailable`, `provider_error`, `provider_misconfigured`. Sign-in never creates an account: an identity with no matching `users(issuer, subject)` row gets `no_account`. Provider tokens are not stored and never reach the browser.
+`login_error` codes are fixed strings, never provider text: `cancelled`, `expired`, `invalid_token`, `token_exchange_failed`, `no_account`, `no_membership`, `invitation_invalid`, `invitation_email_mismatch`, `provider_unavailable`, `provider_error`, `provider_misconfigured`. Sign-in never creates an account: an identity with no matching `users(issuer, subject)` row gets `no_account`. A staff invitation is the exception: `POST /auth/login:invitation` starts sign-in that may create the user after a verified email match. Provider tokens are not stored and never reach the browser.
 
 `GET /health` and `GET /ready` are on the API origin and are not under business authorization. `/ready` checks PostgreSQL. Neither returns dependency hostnames beyond a status.
 
@@ -118,7 +118,7 @@ When `Idempotency-Key` is present, the server stores `(organization, principal, 
 | DELETE | `/members/{id}` | `org.members.manage` (status `removed`; the row stays for audit) |
 | GET, POST | `/member-invitations` | `org.members.manage` |
 | POST | `/member-invitations/{id}:revoke` | `org.members.manage` |
-| POST | `/auth/login:invitation` | public; body `{ "token" }`; starts sign-in that accepts a staff invitation |
+| POST | `/auth/login:invitation` | public, rate limited; body `{ "token" }`; 200 `{ "authorizationUrl" }`; unknown, expired, used or revoked tokens return 404 `invitation-invalid` |
 
 `GET /organizations/{id}` returns `{ id, slug, name, status, region, retentionDays, invitationTtlHours, branding, quotas, version }`. A new organization has `retentionDays = 180` and `region = local`. A staff session reads only its active organization; any other id is 404. A platform administrator with `platform.organizations.manage` may read any organization. A candidate session gets 404.
 
@@ -292,7 +292,7 @@ Approved defaults (S4), enforced at the API:
 
 | Route | Limit |
 | --- | --- |
-| `/auth/login` and callback | 20 per minute per IP hash |
+| `/auth/login`, callback and `/auth/login:invitation` | 20 per minute per IP hash |
 | `/invitations:redeem` | 10 per minute per IP hash and 10 per minute per invitation hash |
 | draft PUT | 120 per minute per attempt |
 | submit | 10 per minute per attempt |

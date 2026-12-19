@@ -78,3 +78,23 @@ class Unavailable(SkillForgeError):
     status = 503
     type = "urn:skillforge:problem:unavailable"
     title = "Service unavailable"
+
+
+class LastAdministrator(Conflict):
+    type = "urn:skillforge:problem:last-administrator"
+    title = "Last administrator"
+
+
+class SelfChange(Conflict):
+    type = "urn:skillforge:problem:self-change"
+    title = "Self change refused"
+
+
+class AlreadyMember(Conflict):
+    type = "urn:skillforge:problem:already-member"
+    title = "Already a member"
+
+
+class InvitationInvalid(NotFound):
+    type = "urn:skillforge:problem:invitation-invalid"
+    title = "Invitation invalid"

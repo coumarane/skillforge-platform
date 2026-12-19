@@ -327,6 +327,23 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
         text("SELECT 1 FROM platform_administrators WHERE user_id = :user_id"),
         {"user_id": row["user_id"]},
     ).first()
+    if row["candidate_id"] is None and row["organization_id"] is not None:
+        membership = session.execute(
+            text(
+                """
+                SELECT status FROM organization_memberships
+                WHERE user_id = :user_id AND organization_id = :organization_id
+                """
+            ),
+            {"user_id": row["user_id"], "organization_id": row["organization_id"]},
+        ).scalar()
+        if membership != "active":
+            session.execute(
+                text("UPDATE sessions SET revoked_at = now() WHERE id = :id AND revoked_at IS NULL"),
+                {"id": row["id"]},
+            )
+            session.commit()
+            raise Unauthenticated("session is missing or expired")
     permissions = _permissions(session, row["user_id"], row["organization_id"])
     if row["candidate_id"] is not None:
         permissions |= ROLE_PERMISSIONS["candidate"]
