@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -2080,30 +2082,37 @@ def read_report(session: Session, principal: dict[str, Any], attempt_id: UUID) -
     }
 
 
+def _csv_figure(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
 def report_csv(session: Session, principal: dict[str, Any], attempt_id: UUID) -> str:
     report = read_report(session, principal, attempt_id)
     if report["state"] != "published":
         raise NotFound("report not found")
     snapshot = report["snapshot"]
-    lines = ["attemptId,scoreTotal,scoreMax,itemId,criterionKey,score,maxScore"]
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["attemptId", "scoreTotal", "scoreMax", "itemId", "itemScore", "criterionKey", "score", "maxScore", "skills"])
     for item in snapshot.get("items") or []:
         criteria = item.get("criteria") or [{}]
         for criterion in criteria:
-            lines.append(
-                ",".join(
-                    [
-                        str(report["attemptId"]),
-                        str(snapshot.get("scoreTotal", "")),
-                        str(snapshot.get("scoreMax", "")),
-                        str(item.get("itemId", "")),
-                        str(criterion.get("criterionKey", "")),
-                        "" if criterion.get("score") is None else str(criterion.get("score")),
-                        "" if criterion.get("maxScore") is None else str(criterion.get("maxScore")),
-                    ]
-                )
+            skills = criterion.get("skills") or []
+            writer.writerow(
+                [
+                    str(report["attemptId"]),
+                    _csv_figure(snapshot.get("scoreTotal")),
+                    _csv_figure(snapshot.get("scoreMax")),
+                    str(item.get("itemId", "")),
+                    _csv_figure(item.get("score")),
+                    str(criterion.get("criterionKey", "")),
+                    _csv_figure(criterion.get("score")),
+                    _csv_figure(criterion.get("maxScore")),
+                    ";".join(str(skill) for skill in skills),
+                ]
             )
-    body = "\n".join(lines) + "\n"
-    if "correctOptionIds" in body:
+    body = buffer.getvalue()
+    if "correctOptionIds" in body or "hiddenTests" in body:
         raise RuntimeError("report csv leaked an answer key")
     return body
 

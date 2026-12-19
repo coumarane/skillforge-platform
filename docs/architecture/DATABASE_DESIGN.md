@@ -272,7 +272,7 @@ The latest manual review for a criterion is official. Earlier rows stay. Each in
 
 `reports(id, attempt_id unique, organization_id, candidate_id, state draft|published, snapshot jsonb, published_at, published_by)`.
 
-When every required criterion is scored, the worker or the last manual review writes a `draft` report. Publishing copies the scores into `reports.snapshot` so a later rescore does not rewrite a report the candidate already received. Candidate sessions see only their own `published` row (`0017_report_drafts`). A rescore creates a new publication only through an explicit new report action; Phase 1 allows one published report. Reopening is a later story.
+When every required criterion is scored, the worker or the last manual review writes a `draft` report. Publishing copies the scores into `reports.snapshot` so a later rescore does not rewrite a report the candidate already received. Candidate sessions see only their own `published` row (`0017_report_drafts`). CSV export reads that published snapshot and does not store a second copy. A rescore creates a new publication only through an explicit new report action; Phase 1 allows one published report. Reopening is a later story.
 
 ### 3.11 Workspaces, outbox, idempotency, audit
 
