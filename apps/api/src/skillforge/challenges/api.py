@@ -42,6 +42,15 @@ def post_category(
     )
 
 
+@router.get("/api/v1/challenge-versions/{version_id}:preview")
+def get_preview(
+    version_id: UUID,
+    actor: dict = requires("challenges.write"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return challenge_service.preview_version(session, actor, version_id)
+
+
 @router.post("/api/v1/challenge-versions/{version_id}:submit-review")
 def post_submit_review(
     version_id: UUID,

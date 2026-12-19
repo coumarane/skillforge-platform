@@ -186,6 +186,8 @@ The candidate attempt DTO does not use these challenge routes. It uses the attem
 
 `POST /challenges` for `free_text` and `scenario` may include named `criteria` with `key`, `name`, `weight`, `maxScore` and confidential `notes`, plus `authorNotes`. Weights persist on `evaluation_criteria`. Candidate attempt JSON omits criteria notes and author notes.
 
+`GET /challenge-versions/{id}:preview` requires `challenges.write`. It returns the candidate projection: title, instructions, public configuration and public assets. It omits answer keys and confidential assets. Preview creates no attempt and writes no report. Cross-tenant ids return 404.
+
 ### Assessments
 
 | Method | Path | Permission |

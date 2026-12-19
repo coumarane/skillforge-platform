@@ -20,6 +20,45 @@ def _confidential(principal: dict[str, Any]) -> bool:
     return "challenges.write" in held or "challenges.solutions.read" in held
 
 
+def preview_version(session: Session, principal: dict[str, Any], version_id: UUID) -> dict[str, Any]:
+    require(principal, "challenges.write")
+    version = session.execute(text("SELECT * FROM challenge_versions WHERE id = :id"), {"id": version_id}).mappings().first()
+    if version is None:
+        raise NotFound("challenge version not found")
+    assets = [
+        {
+            "id": str(row["id"]),
+            "kind": row["kind"],
+            "visibility": row["visibility"],
+            "mediaType": row["media_type"],
+            "byteSize": row["byte_size"],
+        }
+        for row in session.execute(
+            text(
+                """
+                SELECT id, kind, visibility, media_type, byte_size
+                FROM challenge_assets
+                WHERE challenge_version_id = :id AND visibility = 'public'
+                ORDER BY created_at, id
+                """
+            ),
+            {"id": version_id},
+        ).mappings()
+    ]
+    body = {
+        "id": str(version["id"]),
+        "type": version["type_key"],
+        "title": version["title"],
+        "instructionsMarkdown": version["instructions_markdown"],
+        "publicConfig": public_projection(version["type_key"], version["configuration"] or {}),
+        "assets": assets,
+    }
+    encoded = json.dumps(body)
+    if "correctOptionIds" in encoded:
+        raise RuntimeError("preview leaked an answer key")
+    return body
+
+
 def get_version(session: Session, principal: dict[str, Any], version_id: UUID) -> dict[str, Any]:
     require(principal, "challenges.read")
     version = session.execute(text("SELECT * FROM challenge_versions WHERE id = :id"), {"id": version_id}).mappings().first()
