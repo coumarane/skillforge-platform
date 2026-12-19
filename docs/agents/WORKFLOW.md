@@ -1,6 +1,6 @@
 # Git workflow
 
-Trunk-based development uses short-lived `feat/ISSUE-description`, `fix/ISSUE-description`, `docs/ISSUE-description`, `chore/ISSUE-description`, or `refactor/ISSUE-description` branches. Conventional Commits apply. Humans merge. Agents commit or push only on owner instruction. Branch protection and required checks remain proposed remote settings, not verified or enabled by this remediation.
+Trunk-based development uses short-lived `feat/ISSUE-description`, `fix/ISSUE-description`, `docs/ISSUE-description`, `chore/ISSUE-description`, or `refactor/ISSUE-description` branches. Conventional Commits apply. Humans merge. Agents commit or push only on owner instruction. Merges are squash only. The required checks and the ruleset for `main` are in `docs/operations/REPOSITORY_GOVERNANCE.md`.
 
 ## Assignment before a worktree
 
@@ -25,6 +25,27 @@ The scripts verify origin, repository-specific API endpoint, issue identity, ope
 An OS `flock` and persistent reservation in the current user's private `skillforge-coordination-UID` temporary directory serialize issue claims across clones/worktrees for that OS user on one machine. Different branch descriptions cannot bypass the issue reservation. Existing local/remote-tracking issue branches also block creation. Locks do not coordinate other machines or OS users. The human must serialize cross-machine assignment and wait for the prior session to stop. No comment-based read/write operation is represented as atomic.
 
 Creation uses local `main`, never silently fetches or resets it. Verify its approved commit before starting. Git failures retain reservations so another session cannot take over an uncertain operation. Stale reservations require human inspection of Git worktrees and the issue; never delete a lock inode with live waiters. Temporary-directory cleanup/reboot does not authorize reassignment: Git branch checks and human assignment remain required.
+
+### Recording an assignment (owner only)
+
+`scripts/worktrees/assign.py` writes the block where `check-ownership.sh` reads it. Agents never run it for their own issues.
+
+```sh
+scripts/worktrees/assign.py 42 --agent cursor --dry-run              # show the change, write nothing
+scripts/worktrees/assign.py 42 --agent cursor --replace              # supersede a stopped session
+scripts/worktrees/assign.py 42 --agent claude-code --session UUID    # use a given session id
+scripts/worktrees/assign.py 42 --agent cursor --release              # before remove-worktree.sh
+```
+
+It works only on `coumarane/skillforge-platform`, and checks the local origin. It refuses:
+
+- a closed issue, a pull request or a foreign assignee;
+- more than one block;
+- replacing an active session without `--replace`;
+- replacing while that session still has a worktree reserved on this machine;
+- a body that changed between reading and writing.
+
+It prints the previous block, this machine's reservation and any issue branches. It cannot see other machines: confirm that the previous session has stopped. A superseded block moves to a `skillforge-assignment-history` block, which the checker ignores, and a comment records the change. After writing, it re-reads the issue and validates it with the checker's own function. A session id is generated unless `--session` is given; hand it to the agent.
 
 ## Cleanup
 
