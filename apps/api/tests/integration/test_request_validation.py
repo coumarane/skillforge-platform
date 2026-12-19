@@ -71,6 +71,8 @@ def test_malformed_bodies_return_422_for_every_body_taking_route(client: TestCli
         ("POST", "/api/v1/invitations", "recruiter@acme.test", {"eventId": "not-a-uuid"}),
         ("POST", "/api/v1/candidates", "recruiter@acme.test", {"email": 1}),
         ("POST", "/api/v1/positions", "recruiter@acme.test", {"title": 1}),
+        ("POST", "/api/v1/organizations", "admin@acme.test", {"slug": 1, "name": "x"}),
+        ("POST", "/api/v1/break-glass", "admin@acme.test", {"organizationId": "not-a-uuid", "reason": "short", "durationMinutes": 15}),
         ("POST", "/api/v1/manual-reviews", "admin@acme.test", {"score": "nope"}),
         ("POST", f"/api/v1/attempts/{uuid4()}:observation", "interviewer@acme.test", {"enabled": "maybe"}),
     )

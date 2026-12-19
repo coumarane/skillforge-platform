@@ -43,6 +43,12 @@ EXPECTED_ROUTES = {
     "GET /api/v1/me": "signed_in",
     "POST /api/v1/me/organization": "signed_in",
     "GET /api/v1/organizations/{organization_id}": "signed_in",
+    "POST /api/v1/organizations": "platform.organizations.manage",
+    "GET /api/v1/organizations": "platform.organizations.manage",
+    "POST /api/v1/organizations/{organization_id}:suspend": "platform.organizations.manage",
+    "POST /api/v1/break-glass": "platform.organizations.manage",
+    "GET /api/v1/platform/audit-events": "platform.audit.read",
+    "GET /api/v1/attempts/{attempt_id}/submissions": "assessments.score | platform.organizations.manage",
     "PATCH /api/v1/organizations/{organization_id}": "org.settings.manage",
     "POST /api/v1/candidates/{candidate_id}:hold": "candidates.delete",
     "POST /api/v1/candidates/{candidate_id}:release-hold": "candidates.delete",
@@ -199,3 +205,7 @@ def test_organization_permissions_need_an_active_organization() -> None:
     with pytest.raises(OrganizationRequired):
         require_any(_principal({"org.audit.read"}, organization=False), ("org.audit.read",))
     require_any(_principal({"platform.audit.read"}, organization=False), ("platform.audit.read",))
+    require_any(
+        _principal({"platform.organizations.manage"}, organization=False),
+        ("assessments.score", "platform.organizations.manage"),
+    )

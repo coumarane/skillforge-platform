@@ -4,6 +4,11 @@ from __future__ import annotations
 
 ACTIONS: dict[str, frozenset[str]] = {
     "assessment.schedule": frozenset(),
+    "authz.break_glass_required": frozenset(),
+    "break_glass.opened": frozenset({"organizationId", "reason", "durationMinutes"}),
+    "break_glass.submission_read": frozenset({"grantId"}),
+    "organization.created": frozenset({"slug"}),
+    "organization.suspended": frozenset(),
     "attempt.scored": frozenset(),
     "attempt.started": frozenset(),
     "attempt.submitted": frozenset(),

@@ -205,6 +205,7 @@ Response 201 includes the assignment id and the invitation expiry. It does **not
 | PUT | `/attempts/{id}/items/{itemId}/draft` | owner, body includes `draftVersion` |
 | POST | `/attempts/{id}:submit` | owner |
 | GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor` |
+| GET | `/attempts/{id}/submissions` | `assessments.score` in the active organization, or platform administrator with an unexpired break-glass grant |
 | POST | `/manual-reviews` | `assessments.score` |
 
 Attempt response, candidate view:
@@ -241,6 +242,7 @@ Staff monitor view adds candidate display name, item state, and scores when eval
 | POST | `/attempts/{id}/report:publish` | `reports.publish` |
 | GET | `/attempts/{id}/report.csv` | `reports.read` |
 | GET | `/audit-events` | `org.audit.read` |
+| GET | `/platform/audit-events` | `platform.audit.read` |
 | POST | `/audit-events:verify` | `org.audit.read`; checks the organization's hash chain ([specs/003-audit-trail-integrity](../../specs/003-audit-trail-integrity/spec.md)) |
 
 `GET /audit-events` returns the active organization's events newest first, with cursor pagination and filters `action`, `resourceType`, `actorUserId`, `from` and `to`. `POST /audit-events:verify` returns `{ verified, checked, legacy, firstFailure }`. Version 1 rows report as `legacy` rather than failing.
@@ -264,6 +266,8 @@ While `execution_enabled` is false, workspace routes return 404.
 | POST | `/break-glass` | platform administrator, body `{ "organizationId", "reason", "durationMinutes" }` |
 
 Maximum duration 60 minutes. The session gains `app.break_glass=on` for that organization only. The insert into `audit_events` commits before the elevated session is returned.
+
+A platform administrator may sign in with no organization membership. `POST /organizations`, `GET /organizations` and `POST /organizations/{id}:suspend` require `platform.organizations.manage`. `GET /organizations` returns `{ data, page }`. `GET /platform/audit-events` requires `platform.audit.read`. `GET /attempts/{id}/submissions` is available to a scorer in the active organization. A platform administrator without an unexpired grant receives 403 and the denial is audited as `authz.break_glass_required`. An unknown attempt id is 404.
 
 ## 4. Realtime
 
