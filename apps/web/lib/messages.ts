@@ -293,6 +293,33 @@ export const auditMessages = {
   notFound: "This audit log is not available.",
 } as const;
 
+export const settingsMessages = {
+  title: "Settings",
+  description: "Retention, region, invitation lifetime and quotas for this organization.",
+  retentionDays: "Retention days",
+  retentionHint: "Counted after an assessment event closes. Default is 180.",
+  region: "Data region",
+  regionHint: "A recorded label. Cross-region routing is out of scope.",
+  invitationTtlHours: "Invitation lifetime override (hours)",
+  invitationHint: "Leave empty to use the installation default.",
+  quotasTitle: "Quotas",
+  quotasDescription: "Phase 1 stores these values. Compute quotas are enforced from Phase 2.",
+  quotaMembers: "Members",
+  quotaAttempts: "Active attempts",
+  quotaWorkspaces: "Workspace slots",
+  quotaHint: "Leave empty to store no limit.",
+  save: "Save settings",
+  saved: "Settings saved",
+  conflict: "These settings changed while you were editing. Reload and try again.",
+  brandingDeferred: "Branding stays unused by the Phase 1 candidate interface.",
+  notFound: "These settings are not available.",
+  required: "Enter a value.",
+  retentionRange: "Retention must be between 1 and 3650 days.",
+  invitationRange: "Invitation lifetime must be between 1 and 720 hours.",
+  quotaRange: "A quota must be a whole number from 0 to 1000000.",
+  regionInvalid: "Region must be a recorded label.",
+} as const;
+
 export const candidateMessages = {
   title: "Candidates",
   description: "Find candidates and export their data.",
