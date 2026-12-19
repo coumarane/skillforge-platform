@@ -26,6 +26,7 @@ type Attempt = {
   state: string;
   serverNow: string;
   serverDeadlineAt: string;
+  policy: { tools: string; documentation: string };
   items: Item[];
 };
 
@@ -190,6 +191,14 @@ export default function ExamPage() {
             <p className="text-xs font-medium tracking-wide text-muted uppercase">Question 1 of {attempt.items.length}</p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">{item.title}</h1>
             <p className="mt-3 text-foreground">{item.instructionsMarkdown}</p>
+            <Card className="mt-6">
+              <CardBody>
+                <h2 className="text-sm font-semibold">Assessment rules</h2>
+                <p className="mt-2 text-sm text-foreground">{attempt.policy.tools}</p>
+                <p className="mt-1 text-sm text-foreground">{attempt.policy.documentation}</p>
+                <p className="mt-2 text-xs text-muted">Phase 1 records these rules. It does not block external websites.</p>
+              </CardBody>
+            </Card>
 
             <Card className="mt-6">
               <CardBody>

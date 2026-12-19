@@ -257,7 +257,7 @@ Attempt response, candidate view:
 }
 ```
 
-The attempt snapshot stores challenge version ids, weights, criteria, duration, and content hashes. Reload returns the last acknowledged draft. `serverNow` and `serverDeadlineAt` come from the server. The deadline equals start plus duration plus accommodation. The exam page recomputes remaining time from those two server timestamps and resyncs on poll. Staff monitor view adds candidate display name, item state, and scores when evaluations exist. It still omits answer keys unless the caller has `challenges.solutions.read`.
+The attempt snapshot stores challenge version ids, weights, criteria, duration, tools and documentation policy, and content hashes. Reload returns the last acknowledged draft and the frozen policy text. `serverNow` and `serverDeadlineAt` come from the server. The deadline equals start plus duration plus accommodation. The exam page recomputes remaining time from those two server timestamps and resyncs on poll. Phase 1 shows the policy and does not block external websites. Staff monitor view adds candidate display name, item state, and scores when evaluations exist. It still omits answer keys unless the caller has `challenges.solutions.read`.
 
 Submit requires the candidate confirmation in the exam UI. A second submit is idempotent and does not create another attempt or submission. Submit scores through the strategy registry. Each evaluation row records strategy key, strategy version, attempt number, state, score, maximum, timestamps and evidence. A strategy that exceeds `timeout_seconds` is stored as `timed_out`. The attempt then leaves `evaluating`. Evidence never contains `correctOptionIds`.
 

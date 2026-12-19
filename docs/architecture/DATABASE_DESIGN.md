@@ -234,7 +234,7 @@ The item's `challenge_version_id` must reference a `published` version. Enforced
 
 `assessment_events(id, organization_id, assessment_id, mode asynchronous|live, window_start, window_end, status draft|scheduled|open|closed|cancelled, timestamps)`.
 
-`assignments(id, organization_id, event_id, candidate_id, accommodation_seconds default 0, status pending|invited|accepted|in_progress|submitted|expired|cancelled, timestamps)`. Staff with `assessments.invite` may raise `accommodation_seconds`. If the attempt is in progress and the new deadline is later, `attempts.server_deadline_at` moves to `server_started_at` plus snapshot duration plus the new accommodation. Candidate sessions cannot change the deadline.
+`assignments(id, organization_id, event_id, candidate_id, accommodation_seconds default 0, status pending|invited|accepted|in_progress|submitted|expired|cancelled, timestamps)`. The attempt snapshot copies `tools_policy` and `documentation_policy` at start. Later template edits do not change that frozen text. Staff with `assessments.invite` may raise `accommodation_seconds`. If the attempt is in progress and the new deadline is later, `attempts.server_deadline_at` moves to `server_started_at` plus snapshot duration plus the new accommodation. Candidate sessions cannot change the deadline.
 
 Unique `(event_id, candidate_id)`.
 
