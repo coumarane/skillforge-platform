@@ -1,10 +1,13 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryProvider } from "@/components/query-provider";
 import { StaffSessionContext, type Me } from "@/lib/session";
 
-vi.mock("next/navigation", () => ({ useParams: () => ({ challengeId: "c-1" }) }));
+const push = vi.fn();
+
+vi.mock("next/navigation", () => ({ useParams: () => ({ challengeId: "c-1" }), useRouter: () => ({ push }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
     <a href={href} {...props}>
@@ -28,55 +31,71 @@ const me: Me = {
   permissions: ["challenges.read", "challenges.write", "challenges.publish", "challenges.solutions.read"],
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  push.mockReset();
+});
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
+const draftVersion = {
+  id: "v-1",
+  challengeId: "c-1",
+  state: "draft",
+  type: "single_choice",
+  title: "Primary key",
+  instructionsMarkdown: "Choose one.",
+  publicConfig: { options: [{ id: "a", markdown: "A column" }, { id: "b", markdown: "A table" }] },
+  configuration: { correctOptionIds: ["a"] },
+  version: 1,
+};
+
+const publishedVersion = { ...draftVersion, state: "published" };
+
+function mockChallenge(state: "draft" | "published", extra?: (path: string, init?: RequestInit) => Response | null) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const path = String(input);
+    const handled = extra?.(path, init);
+    if (handled) return handled;
+    if (path === "/api/v1/challenges/c-1") {
+      return json({
+        id: "c-1",
+        slug: "primary-key",
+        versions: [{ id: "v-1", versionNumber: 1, state, type: "single_choice", title: "Primary key" }],
+      });
+    }
+    if (path === "/api/v1/challenge-versions/v-1") {
+      return json(state === "draft" ? draftVersion : publishedVersion);
+    }
+    if (path === "/api/v1/challenge-versions/v-1:preview") {
+      return json({
+        id: "v-1",
+        type: "single_choice",
+        title: "Primary key",
+        instructionsMarkdown: "Choose one.",
+        publicConfig: { options: [{ id: "a", markdown: "A column" }, { id: "b", markdown: "A table" }] },
+      });
+    }
+    return json({ detail: "not found" }, 404);
+  });
+}
+
+function renderEditor() {
+  render(
+    <QueryProvider>
+      <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+        <ChallengeEditorScreen />
+      </StaffSessionContext.Provider>
+    </QueryProvider>,
+  );
+}
+
 describe("ChallengeEditorScreen", () => {
   it("keeps the answer key out of the candidate preview", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const path = String(input);
-      if (path === "/api/v1/challenges/c-1") {
-        return json({
-          id: "c-1",
-          slug: "primary-key",
-          versions: [{ id: "v-1", versionNumber: 1, state: "draft", type: "single_choice", title: "Primary key" }],
-        });
-      }
-      if (path === "/api/v1/challenge-versions/v-1") {
-        return json({
-          id: "v-1",
-          challengeId: "c-1",
-          state: "draft",
-          type: "single_choice",
-          title: "Primary key",
-          instructionsMarkdown: "Choose one.",
-          publicConfig: { options: [{ id: "a", markdown: "A column" }, { id: "b", markdown: "A table" }] },
-          configuration: { correctOptionIds: ["a"] },
-          version: 1,
-        });
-      }
-      if (path === "/api/v1/challenge-versions/v-1:preview") {
-        return json({
-          id: "v-1",
-          type: "single_choice",
-          title: "Primary key",
-          instructionsMarkdown: "Choose one.",
-          publicConfig: { options: [{ id: "a", markdown: "A column" }, { id: "b", markdown: "A table" }] },
-        });
-      }
-      return json({ detail: "not found" }, 404);
-    });
-
-    render(
-      <QueryProvider>
-        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
-          <ChallengeEditorScreen />
-        </StaffSessionContext.Provider>
-      </QueryProvider>,
-    );
+    mockChallenge("draft");
+    renderEditor();
 
     const preview = await screen.findByRole("region", { name: "Candidate preview" });
     expect(within(preview).getByText("A column")).toBeTruthy();
@@ -84,5 +103,57 @@ describe("ChallengeEditorScreen", () => {
     expect(within(preview).queryByText("Answer key")).toBeNull();
     expect(screen.getByText("Answer key")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Publish" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Submit for review" })).toBeTruthy();
+  });
+
+  it("submits a draft for review", async () => {
+    const fetchMock = mockChallenge("draft", (path, init) => {
+      if (path === "/api/v1/challenge-versions/v-1:submit-review" && init?.method === "POST") {
+        return json({ versionId: "v-1", state: "in_review" });
+      }
+      return null;
+    });
+    renderEditor();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Submit for review" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/challenge-versions/v-1:submit-review")).toBe(true);
+    });
+  });
+
+  it("archives a published version and keeps preview free of the answer key", async () => {
+    const fetchMock = mockChallenge("published", (path, init) => {
+      if (path === "/api/v1/challenge-versions/v-1:archive" && init?.method === "POST") {
+        return json({ versionId: "v-1", state: "archived" });
+      }
+      return null;
+    });
+    renderEditor();
+    const preview = await screen.findByRole("region", { name: "Candidate preview" });
+    expect(within(preview).queryByText("correctOptionIds")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Archive" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/challenge-versions/v-1:archive")).toBe(true);
+    });
+  });
+
+  it("duplicates a published challenge into a new draft", async () => {
+    const fetchMock = mockChallenge("published", (path, init) => {
+      if (path === "/api/v1/challenges/c-1:duplicate" && init?.method === "POST") {
+        return json({ challengeId: "c-2", versionId: "v-2", state: "draft" });
+      }
+      return null;
+    });
+    renderEditor();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Duplicate" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Duplicate" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/challenges/c-1:duplicate")).toBe(true);
+      expect(push).toHaveBeenCalledWith("/orgs/acme/challenges/c-2");
+    });
   });
 });
