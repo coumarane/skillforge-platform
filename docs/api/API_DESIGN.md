@@ -124,7 +124,7 @@ When `Idempotency-Key` is present, the server stores `(organization, principal, 
 
 `PATCH /organizations/{id}` requires the current `version`. The body may set `retentionDays` (1–3650), `region` (a recorded label), `invitationTtlHours` (null or 1–720), `quotas` (`members`, `activeAttempts`, `workspaceSlots`) and `branding` (`logoAssetId`, `accentColor` as `#RRGGBB` or empty, `candidateFacingName`). Branding cannot store HTML and is size-bounded. A stale `version` returns 409. Cross-tenant ids return 404. Changing retention does not rewrite existing `retention_delete_at` values.
 
-Staff members join by invitation only. The contract, including how the invitation is bound to an OIDC identity, is [specs/001-staff-members-and-invitations](../../specs/001-staff-members-and-invitations/spec.md).
+Staff members join by invitation only. The contract, including how the invitation is bound to an OIDC identity, is [specs/001-staff-members-and-invitations](../../specs/001-staff-members-and-invitations/spec.md). The Members screen calls these routes. `POST /member-invitations` returns `acceptUrl` once; the browser shows that link and does not store the token. `/staff/invite` posts the token to `/auth/login:invitation`.
 
 | Method | Path | Permission |
 | --- | --- | --- |

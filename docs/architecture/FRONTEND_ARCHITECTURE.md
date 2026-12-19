@@ -2,9 +2,9 @@
 
 | | |
 | --- | --- |
-| Status | Phase 1 in progress. Sign-in (E2-03), the design system (E10-01) and the staff shell (E10-02) are implemented. |
-| Version | 0.3.0 |
-| Date | 2026-12-18 |
+| Status | Phase 1 in progress. Sign-in (E2-03), the design system (E10-01), the staff shell (E10-02) and the member screens (E10-03) are implemented. |
+| Version | 0.4.0 |
+| Date | 2026-12-19 |
 
 The web application is Next.js App Router, React 19, TypeScript strict, Tailwind CSS, and shadcn/ui. It is a client of the API, not a place where authorization decisions are made.
 
@@ -76,7 +76,7 @@ Navigation comes from `NAVIGATION` in `lib/navigation.ts`. An item is shown when
 
 Opening an item's path without its permission renders "Page not found" inside the shell. `lib/navigation.test.ts` reads the role table from `apps/api/src/skillforge/permissions.py`, so changing a role's permissions without reviewing this table fails a test.
 
-Only the overview has content today. It links to the user's areas and, for a role holding every permission the steps need, shows the quick assessment (question, event, invitation, report). The other items are placeholders until their screens land (E10-03 to E10-08). The platform group (`/platform`) is not built.
+The overview links to the user's areas and, for a role holding every permission the steps need, shows the quick assessment (question, event, invitation, report). Members (`/orgs/[slug]/settings/members`) lists staff, sends invitations, changes roles, suspends, reactivates and removes members. The accept link is shown once. `/staff/invite` reads the token from the query, posts it to `POST /auth/login:invitation`, and strips it from the address bar. Challenges, Assessments, Candidates, Reports, Settings and Audit log remain placeholders until E10-04 to E10-08. The platform group (`/platform`) is not built.
 
 ## 3. Design system
 
@@ -117,8 +117,7 @@ Components live in `apps/web/components/ui/`. They follow shadcn/ui: copied into
 | `Dialog`, `ConfirmDialog` | Radix Dialog. Focus moves in, Tab is trapped, Escape closes, focus returns to the opener. `ConfirmDialog` is for final submit, publish and cancel event; it stays open while the action runs and when it fails. |
 | `Toaster`, `notify` | Sonner. Error toasts show the problem's correlation id. |
 | `EmptyState`, `ErrorState`, `Skeleton` | One action at most; the error state shows the correlation id and an optional retry. Mark a loading region `aria-busy`. |
-
-Still to come: a data table with keyboard row activation, with the first list screen.
+| `DataTable` | First list-screen table. Caption is screen-reader only. When `onRowActivate` is set, a row is reachable with Tab and activates with Enter or Space. Status stays in text. |
 
 Typography and spacing use Tailwind's scale only. No one-off pixel margins unless a component's alignment requires it.
 
@@ -145,7 +144,7 @@ The deadline component reads `serverDeadlineAt` and `serverNow` from the attempt
 | --- | --- |
 | Sign in | OIDC redirect and error state |
 | Organization picker | Shown only when the user has two or more memberships |
-| Members | List, invite, suspend |
+| Members | List, invite, suspend. Implemented: invite, role change, suspend, reactivate, remove, revoke invitation, and `/staff/invite`. |
 | Challenge list and editor | Draft and publish a single-choice and a free-text item |
 | Template builder | Add published versions, set weights and duration |
 | Event board | Window, invitations, status |
@@ -177,7 +176,7 @@ Strings live in a message module even though Phase 1 has only English. Dates and
 
 ## 8. Testing
 
-- Vitest and Testing Library for components that contain logic: dialog focus handling, field wiring, theme persistence and token contrast today; deadline interpolation, autosave conflict and publish-button disabled state as those screens land. Run `npm test` in `apps/web`.
+- Vitest and Testing Library for components that contain logic: dialog focus handling, field wiring, theme persistence, token contrast, data table row activation, the Members screen and the staff invitation landing today; deadline interpolation, autosave conflict and publish-button disabled state as those screens land. Run `npm test` in `apps/web`.
 - Playwright for US-032 through US-062's browser path, as backlog E11-02.
 - Visual regression is optional and not a Phase 1 exit criterion.
 

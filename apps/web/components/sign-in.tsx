@@ -14,6 +14,8 @@ const LOGIN_ERRORS: Record<string, string> = {
   provider_unavailable: "The identity provider is unavailable. Please try again shortly.",
   provider_error: "The identity provider reported an error. Please try again.",
   provider_misconfigured: "Sign-in is misconfigured. Contact your administrator.",
+  invitation_invalid: "This staff invitation is invalid, expired, used or revoked.",
+  invitation_email_mismatch: "Sign in with the invited email address. The verified email must match the invitation.",
 };
 
 export function SignIn({ error, returnTo = "/" }: { error?: string | null; returnTo?: string }) {
