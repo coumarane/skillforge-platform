@@ -281,3 +281,23 @@ Independent Claude Code review of the autonomous-mode merges is still pending.
 8. #45, because evaluation moved to the worker outbox.
 9. #47, because draft reports became staff-only.
 10. Remaining autonomous-mode merges, all pending independent Claude Code review.
+
+## End of the Cursor session
+
+Cursor stopped on 2026-12-20 when it reached its usage limit. `main` was at `b650b3e25227e9fd74afc85a7835dac5dc730a3b`. The owner then made Claude Code the primary engineering agent.
+
+Claude Code took over #223, #12 and #53, under session `6f1c19c5-feab-4766-b034-45f295d3f765`. Before taking over, it checked that:
+
+- the Cursor worktrees were clean and pushed;
+- no Cursor process was working in them;
+- no file in them had changed in the previous six hours.
+
+`scripts/worktrees/assign.py` recorded the new assignments and moved Cursor's blocks into each issue's history. The machine-local reservations moved to the new session, under their locks. Cursor's branches and commits are unchanged.
+
+Claude Code checked this report against GitHub on 2026-12-20:
+
+- All 103 issue rows match their pull request state and squash SHA.
+- Every listed session appears in its squash commit message. #19 records its session in the handover text, not as a trailer.
+- The 108 closed issues are these rows plus seven closed before this report began: #2, #3, #4, #7, #10, #66 and #74.
+
+The retrospective review of this report's merges is recorded in `docs/reports/SKILLFORGE_PHASE1_COMPLETION.md`.
