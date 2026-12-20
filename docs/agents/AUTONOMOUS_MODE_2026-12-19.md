@@ -1,5 +1,7 @@
 # Temporary autonomous Cursor mode — 2026-12-19
 
+> Superseded on 2026-12-20 by [SOLE_AGENT_MODE_2026-12-20.md](SOLE_AGENT_MODE_2026-12-20.md). Kept as the record of that session.
+
 The owner authorized this temporary mode on 2026-12-19. It lasts until the owner ends it. It does not replace the operating model in `docs/agents/COLLABORATION.md`.
 
 ## What changes
