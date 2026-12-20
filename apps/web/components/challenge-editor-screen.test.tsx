@@ -127,6 +127,7 @@ describe("ChallengeEditorScreen", () => {
 
     const preview = await screen.findByRole("region", { name: "Candidate preview" });
     expect(within(preview).getByText("A column")).toBeTruthy();
+    expect(within(preview).getByText("Choose one.")).toBeTruthy();
     expect(within(preview).queryByText("correctOptionIds")).toBeNull();
     expect(within(preview).queryByText("Answer key")).toBeNull();
     expect(screen.getByText("Answer key")).toBeTruthy();
@@ -134,6 +135,60 @@ describe("ChallengeEditorScreen", () => {
     expect(screen.getByRole("button", { name: "Submit for review" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New version" })).toBeNull();
     expect(await screen.findByRole("button", { name: "Save prerequisites" })).toBeTruthy();
+  });
+
+  it("renders sanitized Markdown in the candidate preview", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/v1/challenges/c-1") {
+        return json({
+          id: "c-1",
+          slug: "primary-key",
+          categoryId: null,
+          versions: [
+            {
+              id: "v-1",
+              versionNumber: 1,
+              state: "draft",
+              type: "single_choice",
+              title: "Primary key",
+              instructionsMarkdown: "## Read first\n\n- Check **nulls**",
+              difficulty: "intermediate",
+              estimatedDurationSeconds: 600,
+              skills: [],
+              tags: [],
+              prerequisites: [],
+            },
+          ],
+        });
+      }
+      if (path === "/api/v1/challenge-versions/v-1") {
+        return json({
+          ...draftVersion,
+          instructionsMarkdown: "## Read first\n\n- Check **nulls**",
+        });
+      }
+      if (path === "/api/v1/challenge-versions/v-1:preview") {
+        return json({
+          id: "v-1",
+          type: "single_choice",
+          title: "Primary key",
+          instructionsMarkdown: "## Read first\n\n- Check **nulls**\n\n<script>alert(1)</script>",
+          publicConfig: { options: [{ id: "a", markdown: "Use `IS NULL`" }, { id: "b", markdown: "A table" }] },
+          assets: [],
+        });
+      }
+      if (path.startsWith("/api/v1/challenges?")) return json({ data: [] });
+      if (path === "/api/v1/challenge-categories") return json({ data: [] });
+      return json({ detail: "not found" }, 404);
+    });
+    renderEditor();
+    const preview = await screen.findByRole("region", { name: "Candidate preview" });
+    expect(await within(preview).findByRole("heading", { level: 2, name: "Read first" })).toBeTruthy();
+    expect(within(preview).getByText("nulls")).toBeTruthy();
+    expect(within(preview).getByText("IS NULL")).toBeTruthy();
+    expect(preview.querySelector("script")).toBeNull();
+    expect(within(preview).queryByText("correctOptionIds")).toBeNull();
   });
 
   it("submits a draft for review", async () => {

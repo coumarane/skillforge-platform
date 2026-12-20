@@ -114,6 +114,34 @@ describe("ExamShell", () => {
     await waitFor(() => expect(screen.getByText("Your answers were submitted")).toBeTruthy());
   });
 
+  it("renders sanitized Markdown instructions and options", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input) === "/api/v1/attempts/att-1") {
+        return json({
+          ...attempt,
+          items: [
+            {
+              ...attempt.items[0],
+              instructionsMarkdown: "## Read first\n\n- Check **nulls**\n\n<script>alert(1)</script>",
+              publicConfig: { options: [{ id: "a", markdown: "Use `IS NULL`" }, { id: "b", markdown: "name" }] },
+            },
+          ],
+        });
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    const { container } = render(
+      <QueryProvider>
+        <ExamShell />
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("heading", { level: 2, name: "Read first" })).toBeTruthy();
+    expect(screen.getByText("nulls")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Use IS NULL" })).toBeTruthy();
+    expect(container.querySelector("script")).toBeNull();
+    expect(document.body.textContent).not.toContain("correctOptionIds");
+  });
+
   it("does not offer submit after the server deadline", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       json({ ...attempt, state: "expired", serverDeadlineAt: "2026-12-19T11:00:00Z" }),

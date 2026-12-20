@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "@/components/brand";
+import { Markdown } from "@/components/markdown";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
@@ -232,7 +233,7 @@ export function ExamShell() {
             {examMessages.question} {index + 1} {examMessages.of} {attempt.items.length}
           </p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{item.title}</h1>
-          <p className="mt-3 text-foreground">{item.instructionsMarkdown}</p>
+          <Markdown source={item.instructionsMarkdown} className="mt-3 text-foreground" />
           {(item.assets ?? []).length > 0 ? (
             <Card className="mt-6">
               <CardBody>
@@ -395,7 +396,7 @@ function ItemAnswer({ item, draft, onChange }: { item: Item; draft: Draft; onCha
                 onChange({ optionIds: [...next] });
               }}
             />
-            <span>{option.markdown}</span>
+            <Markdown inline source={option.markdown} />
           </label>
         ))}
       </fieldset>
@@ -415,7 +416,7 @@ function ItemAnswer({ item, draft, onChange }: { item: Item; draft: Draft; onCha
             checked={draft.optionId === option.id}
             onChange={() => onChange({ optionId: option.id })}
           />
-          <span>{option.markdown}</span>
+          <Markdown inline source={option.markdown} />
         </label>
       ))}
     </fieldset>
