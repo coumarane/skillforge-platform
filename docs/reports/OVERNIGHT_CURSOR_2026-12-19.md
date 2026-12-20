@@ -9,10 +9,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
 | `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
-| `main` at this snapshot | `f48a9a61527dc17a5308a15100d1aeaf4be725c8` |
+| `main` at this snapshot | `781bdc0a577c3b4c90d8aa2dcf54255702adb712` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
-| Open product issues at this snapshot | 4: unmerged #12, unmerged #53, #183 and #184 |
+| Open product issues at this snapshot | 4: unmerged #12, unmerged #53, #190 and #191 |
 | Independent review | Not done. Every overnight and autonomous-mode merge needs retrospective Claude Code review. Cursor self-review is not independent review. |
 | Operating mode | Temporary autonomous Cursor mode, `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. |
 
@@ -103,6 +103,9 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #176 | Merged | https://github.com/coumarane/skillforge-platform/pull/180 | `cd251f683eaaa73e922bdf36fdf7a82dba37c333` | `84503468-f1ce-4ed3-9561-41d0d0105bc6` |
 | #177 | Merged | https://github.com/coumarane/skillforge-platform/pull/181 | `bb62d180a7d329c7c0ba9b20f68f616969e4830e` | `9949bf83-35cc-4719-ab0c-7cdfd793a5cf` |
 | #178 | Merged | https://github.com/coumarane/skillforge-platform/pull/182 | `f48a9a61527dc17a5308a15100d1aeaf4be725c8` | `e5902148-4555-48b0-960d-22b9a31da0bb` |
+| #185 | Merged | https://github.com/coumarane/skillforge-platform/pull/186 | `4028eeb9336ef858fef46b8de395d3591f666c14` | `cfcafb19-1b1a-4640-807e-5384f058d255` |
+| #183 | Merged | https://github.com/coumarane/skillforge-platform/pull/187 | `fdba823a1d784ca19b3d0fee0cc5bf999c2d7735` | `d36d8d9e-ba1c-4ef5-9381-49cd99461aa1` |
+| #184 | Merged | https://github.com/coumarane/skillforge-platform/pull/188 | `781bdc0a577c3b4c90d8aa2dcf54255702adb712` | `0f8fed08-2cc1-434b-b165-d0e456e36db8` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request listed above and on `main` after each of those merges. One earlier `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. PR #99 for #12 and PR #146 for #53 are open and unmerged.
 
@@ -177,6 +180,9 @@ The owner asked Cursor to continue the remaining 51 open issues after #64. That 
 - #176: Vitest 186. Recruiter listed and created Backend engineer. Interviewer listed the position and could not create. A second organization did not see the Acme title. Candidate `GET /positions` returned 403. axe reported 0 violations in light and dark.
 - #177: Vitest 190. Author created category Databases, drafted metadata, saved the draft as expert, and published. Metadata stayed read-only; PATCH returned 409. Preview omitted the answer key. axe reported 0 violations in light and dark.
 - #178: Vitest 192. Author uploaded a public starter and a confidential solution. Preview listed the starter and omitted the solution and the answer key. Recruiter version read omitted the confidential asset. Candidate confidential download returned 404. axe reported 0 violations in light and dark.
+- #185: overnight report snapshot through #178. Doc links and gitleaks passed.
+- #183: Vitest 193. Author published a public starter and a confidential solution. Candidate exam listed and downloaded the starter. Confidential download returned 404. Attempt JSON omitted the confidential id and `correctOptionIds`. axe reported 0 violations in light and dark.
+- #184: Vitest 194, API unit 84, integration 170, foundation 44. Recruiter created Ada Lovelace with a position, then edited the display name and cleared the position. Interviewer listed the candidate without create or edit controls. Duplicate email returned 409. Candidate `GET /candidates` and `POST /candidates` returned 403. axe reported 0 violations in light and dark.
 
 ## Architectural decisions
 
@@ -214,8 +220,8 @@ S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 were finalized ag
 | --- | --- |
 | #12 | Implemented on PR #99. Unmerged until independent review. Migration `0008_break_glass` collides with later heads and must be rebased before any future merge. |
 | #53 | Implemented on PR #146. Unmerged until independent review because it performs irreversible deletion. |
-| #183 | Open. The examination shell still cannot list or download public assets. |
-| #184 | Open. The candidates screen still cannot create a profile or edit display name and position. |
+| #190 | Open. The candidates screen cannot place or release a legal hold. |
+| #191 | Open. The template editor cannot change a draft template after create. |
 
 Independent Claude Code review of the autonomous-mode merges is still pending.
 
@@ -228,8 +234,8 @@ Independent Claude Code review of the autonomous-mode merges is still pending.
 - The license is unset.
 - The Candidates screen has no deletion control.
 - There is no platform administration screen.
-- The examination shell does not yet list or download public assets.
-- The Candidates screen does not yet create a profile or edit display name and position.
+- The Candidates screen does not yet place or release a legal hold.
+- The template editor does not yet change a draft template after create.
 - No committed OpenAPI document.
 
 ## Retrospective review priorities
