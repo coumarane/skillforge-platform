@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Phase 0 design targets. No metrics have been collected. |
+| Status | Structured JSON logs implemented (#228). Traces and metrics are design targets; none are collected yet. |
 | Version | 0.1.0 |
 | Date | 2026-12-17 |
 
@@ -44,6 +44,16 @@ Every line is one JSON object.
 Forbidden in logs: invitation tokens, session cookies, `Authorization` headers, OIDC codes, answer keys, submission bodies, hidden tests, object pre-signed URLs, and raw SQL with binds.
 
 A unit test in Phase 1 logs a request that contains a known secret marker and asserts the marker is absent from the captured log.
+
+### 2.1 Implemented (#228)
+
+`skillforge.logs` is a stdlib formatter. The API and the Celery worker and beat (through the `setup_logging` signal) write one JSON object per line to stdout. Only allow-listed fields are emitted:
+
+- `correlation_id`, `organization_id`, `user_id`;
+- `method`, `route`, `status`, `duration_ms`;
+- `task`, `event_type`, `message_id`, `attempts`, `dead_lettered`, `error_type`.
+
+The API writes one `request` line per request. The line carries the route template, never the raw path or query string. Requests refused by the CSRF check are logged too. Uvicorn's own access log is disabled because it prints the query string, which can carry an OIDC code. Library messages keep their template, but their arguments are not rendered: Celery would otherwise print task results. Outbox consumer failures log the event type, message id, attempt count and exception class; the exception text is never logged. Not yet implemented: `trace_id`/`span_id` (section 3) and a `task` line with `duration_ms` per Celery task.
 
 ## 3. Traces
 

@@ -90,3 +90,34 @@ def test_expired_invitation_creates_no_session(client: TestClient) -> None:
     failed = client.post("/api/v1/invitations:redeem", json={"token": invited["token"]})
     assert failed.status_code == 404
     assert "sf_session" not in failed.cookies
+
+
+def test_a_failed_invitation_mail_logs_no_recipient_or_token(client: TestClient, monkeypatch) -> None:
+    import io
+    import logging
+
+    from skillforge.logs import JsonFormatter
+    from skillforge.notifications import dispatch
+
+    invited = _invite(client, "log.candidate@example.test")
+    token = invited["token"]
+
+    def refuse(**kwargs: object) -> None:
+        raise ConnectionError(f"smtp refused {kwargs.get('recipient')} {kwargs.get('link')}")
+
+    monkeypatch.setattr(dispatch, "send_invitation", refuse)
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter("worker"))
+    logging.getLogger().addHandler(handler)
+    try:
+        assert dispatch_invitation_mail() == 0
+    finally:
+        logging.getLogger().removeHandler(handler)
+    lines = [json.loads(line) for line in stream.getvalue().splitlines()]
+    failure = next(line for line in lines if line["message"] == "outbox message failed")
+    assert failure["event_type"] == "notification.invitation"
+    assert failure["attempts"] == 1
+    assert failure["error_type"] == "ConnectionError"
+    assert "log.candidate@example.test" not in stream.getvalue()
+    assert token not in stream.getvalue()
