@@ -135,4 +135,54 @@ describe("ChallengeCreateScreen", () => {
       expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ name: "Security" });
     });
   });
+
+  it("posts named rubric criteria and confidential notes", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/challenge-categories" && init?.method !== "POST") return json({ data: [] });
+      if (path === "/api/v1/challenges" && init?.method === "POST") return json({ challengeId: "c-9", versionId: "v-9", state: "draft" });
+      return json({ detail: "not found" }, 404);
+    });
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+          <ChallengeCreateScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    await user.type(screen.getByLabelText("Slug"), "incident-write-up");
+    await user.type(screen.getByLabelText("Title"), "Incident write-up");
+    await user.type(screen.getByLabelText("Instructions"), "Describe the failure.");
+    await user.selectOptions(screen.getByLabelText("Type"), "scenario");
+    await user.clear(screen.getByLabelText("Criterion key 1"));
+    await user.type(screen.getByLabelText("Criterion key 1"), "clarity");
+    await user.clear(screen.getByLabelText("Criterion name 1"));
+    await user.type(screen.getByLabelText("Criterion name 1"), "Clarity");
+    await user.clear(screen.getByLabelText("Weight 1"));
+    await user.type(screen.getByLabelText("Weight 1"), "2");
+    await user.clear(screen.getByLabelText("Maximum score 1"));
+    await user.type(screen.getByLabelText("Maximum score 1"), "5");
+    await user.type(screen.getByLabelText("Confidential notes 1"), "Look for structure.");
+    await user.click(screen.getByRole("button", { name: "Add criterion" }));
+    await user.clear(screen.getByLabelText("Criterion key 2"));
+    await user.type(screen.getByLabelText("Criterion key 2"), "depth");
+    await user.type(screen.getByLabelText("Criterion name 2"), "Depth");
+    await user.clear(screen.getByLabelText("Weight 2"));
+    await user.type(screen.getByLabelText("Weight 2"), "3");
+    await user.clear(screen.getByLabelText("Maximum score 2"));
+    await user.type(screen.getByLabelText("Maximum score 2"), "5");
+    await user.type(screen.getByLabelText("Author notes"), "Score the reasoning.");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/orgs/acme/challenges/c-9"));
+    const posted = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenges" && call[1]?.method === "POST");
+    expect(JSON.parse(String(posted?.[1]?.body))).toMatchObject({
+      type: "scenario",
+      authorNotes: "Score the reasoning.",
+      criteria: [
+        { key: "clarity", name: "Clarity", weight: 2, maxScore: 5, notes: "Look for structure." },
+        { key: "depth", name: "Depth", weight: 3, maxScore: 5, notes: "" },
+      ],
+    });
+  });
 });

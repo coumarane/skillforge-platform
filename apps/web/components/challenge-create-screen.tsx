@@ -4,9 +4,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useFieldArray, useForm } from "react-hook-form";
 import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
+import { RubricFields } from "@/components/rubric-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
@@ -16,6 +17,7 @@ import { api } from "@/lib/api";
 import { DIFFICULTIES, splitList } from "@/lib/challenge-metadata";
 import { challengeMessages } from "@/lib/messages";
 import { organizationHref } from "@/lib/navigation";
+import { DEFAULT_RUBRIC, isRubricType, rubricPayload, rubricRowsValid } from "@/lib/rubric";
 import { useStaffSession } from "@/lib/session";
 
 const TYPES = ["single_choice", "multiple_choice", "true_false", "free_text", "scenario"] as const;
@@ -37,7 +39,16 @@ const schema = z
     optionB: z.string().trim().max(4000),
     optionC: z.string().trim().max(4000),
     correct: z.string(),
-    rubricMax: z.string(),
+    criteria: z.array(
+      z.object({
+        key: z.string(),
+        name: z.string(),
+        weight: z.string(),
+        maxScore: z.string(),
+        notes: z.string().max(4000),
+      }),
+    ),
+    authorNotes: z.string().max(8000),
     difficulty: z.enum(DIFFICULTIES),
     estimatedDurationSeconds: z.string(),
     skills: z.string().max(800),
@@ -54,8 +65,8 @@ const schema = z
     if (value.type === "true_false" && value.correct !== "true" && value.correct !== "false") {
       ctx.addIssue({ code: "custom", path: ["correct"], message: challengeMessages.required });
     }
-    if ((value.type === "free_text" || value.type === "scenario") && !(Number(value.rubricMax) > 0)) {
-      ctx.addIssue({ code: "custom", path: ["rubricMax"], message: challengeMessages.required });
+    if (isRubricType(value.type) && !rubricRowsValid(value.criteria)) {
+      ctx.addIssue({ code: "custom", path: ["criteria"], message: challengeMessages.rubricInvalid });
     }
     const duration = Number(value.estimatedDurationSeconds);
     if (!Number.isInteger(duration) || duration < 60 || duration > 86400) {
@@ -87,7 +98,10 @@ function payload(values: Values) {
     body.correctOptionIds = values.type === "multiple_choice" ? values.correct.split(",").map((item) => item.trim()) : [values.correct];
   }
   if (values.type === "true_false") body.correctOptionIds = [values.correct];
-  if (values.type === "free_text" || values.type === "scenario") body.rubricMax = Number(values.rubricMax);
+  if (isRubricType(values.type)) {
+    body.criteria = rubricPayload(values.criteria);
+    body.authorNotes = values.authorNotes.trim();
+  }
   return body;
 }
 
@@ -112,7 +126,8 @@ export function ChallengeCreateScreen() {
       optionB: "",
       optionC: "",
       correct: "a",
-      rubricMax: "1",
+      criteria: DEFAULT_RUBRIC.map((row) => ({ ...row })),
+      authorNotes: "",
       difficulty: "intermediate",
       estimatedDurationSeconds: "600",
       skills: "",
@@ -122,6 +137,7 @@ export function ChallengeCreateScreen() {
     },
   });
   const type = form.watch("type");
+  const criteria = useFieldArray({ control: form.control, name: "criteria" });
   const create = useMutation({
     mutationFn: (values: Values) =>
       api<{ challengeId: string; versionId: string }>("/api/v1/challenges", { method: "POST", body: JSON.stringify(payload(values)) }),
@@ -213,10 +229,21 @@ export function ChallengeCreateScreen() {
                 </Select>
               </Field>
             ) : null}
-            {type === "free_text" || type === "scenario" ? (
-              <Field label={challengeMessages.rubricMax} error={form.formState.errors.rubricMax?.message}>
-                <Input inputMode="decimal" {...form.register("rubricMax")} />
-              </Field>
+            {isRubricType(type) ? (
+              <>
+                {form.formState.errors.criteria?.message || form.formState.errors.criteria?.root?.message ? (
+                  <p className="text-sm text-danger" role="alert">
+                    {form.formState.errors.criteria.message ?? form.formState.errors.criteria.root?.message}
+                  </p>
+                ) : null}
+                <RubricFields
+                  fields={criteria.fields}
+                  register={form.register}
+                  errors={form.formState.errors}
+                  append={criteria.append}
+                  remove={criteria.remove}
+                />
+              </>
             ) : null}
             <Field label={challengeMessages.difficulty} error={form.formState.errors.difficulty?.message}>
               <Select {...form.register("difficulty")}>
