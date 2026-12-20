@@ -25,12 +25,38 @@ export type ManualReview = {
   official: boolean;
 };
 
+export type EvaluationRow = {
+  id: string;
+  criterionId: string;
+  criterionKey: string;
+  score: number | null;
+  maxScore: number | null;
+  strategyKey: string;
+  strategyVersion: string;
+  state: string;
+  official: boolean;
+  advisory: boolean;
+  attemptNumber: number;
+  evidence: Record<string, unknown>;
+};
+
 export type ItemEvaluations = {
   attemptId: string;
   itemId: string;
   criteria: Criterion[];
+  evaluations: EvaluationRow[];
   manualReviews: ManualReview[];
 };
+
+export function automatedEvaluations(item: ItemEvaluations): EvaluationRow[] {
+  return (item.evaluations ?? []).filter((row) => row.strategyKey !== "manual_rubric" && !row.advisory);
+}
+
+export function evidenceText(evidence: Record<string, unknown>): string {
+  return Object.entries(evidence)
+    .map(([key, value]) => `${key}: ${typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : JSON.stringify(value)}`)
+    .join(" · ");
+}
 
 export function officialReview(evaluations: ItemEvaluations, criterionId: string): ManualReview | undefined {
   return evaluations.manualReviews.find((row) => row.criterionId === criterionId && row.official);
