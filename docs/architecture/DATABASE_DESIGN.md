@@ -94,7 +94,7 @@ Invitation-only candidates may have a user row with `issuer = 'urn:skillforge:in
 
 ### 3.2 `organizations`
 
-`id`, `slug` unique, `name`, `status` in `active | suspended | archived`, `region`, `retention_days` default 180, `invitation_ttl_hours` nullable, `branding jsonb`, `quotas jsonb`, `settings jsonb`, `version`, timestamps.
+`id`, `slug` unique, `name`, `status` in `active | suspended | archived`, `region`, `retention_days` nullable with no default, `retention_auto_delete` default false (a CHECK requires a period while it is true; migration 0024), `invitation_ttl_hours` nullable, `branding jsonb`, `quotas jsonb`, `settings jsonb`, `version`, timestamps.
 
 `settings.privacyNoticeUrl` and `settings.lawfulBasisNote` are the recorded privacy notice URL and the staff-only purpose note. Empty values are allowed. The note is not mailed and is not legal advice.
 
@@ -413,7 +413,7 @@ Seeded permission keys and role keys are the catalog in the requirements specifi
 
 ## 8. Retention execution
 
-A scheduled job selects candidates where `legal_hold = false` and `status` is not `deleted` or `deletion_pending`, and either `retention_delete_at < now()` or `retention_delete_at` is null, the candidate has an assignment, no event window is open, and the last event `window_end` plus `organizations.retention_days` is in the past. A candidate never assigned is not swept. `outbox_messages.available_at` delays a retried deletion job. `skillforge_erase_candidate_residue(candidate, email)` is a `SECURITY DEFINER` function that removes insert-only follow-up notes and creator-scoped idempotency responses, and refuses unless the candidate is already `deleted` in the current organization. The job queues the same outbox deletion used by `POST /candidates/{id}:delete`.
+A scheduled job selects candidates of organizations with `retention_auto_delete` true and a `retention_days` value, where `legal_hold = false` and `status` is not `deleted` or `deletion_pending`, and either `retention_delete_at < now()` or `retention_delete_at` is null, the candidate has an assignment, no event window is open, and the last event `window_end` plus `organizations.retention_days` is in the past. A candidate never assigned is not swept. `outbox_messages.available_at` delays a retried deletion job. `skillforge_erase_candidate_residue(candidate, email)` is a `SECURITY DEFINER` function that removes insert-only follow-up notes and creator-scoped idempotency responses, and refuses unless the candidate is already `deleted` in the current organization. The job queues the same outbox deletion used by `POST /candidates/{id}:delete`.
 
 For each candidate, in one transaction:
 

@@ -14,7 +14,7 @@ An Organization Administrator reads and writes retention days, recorded data reg
 
 ## Functional requirements
 
-- Default `retention_days` is 180, counted after the assessment event closes.
+- `retention_days` has no default (Owner decision 2026-12-20, issue #232). It is counted after the assessment event closes and applies only when the organization activates `retention_auto_delete`.
 - `region` is a recorded label. Cross-region routing is out of scope.
 - Quotas store members, active attempts, and a Phase 2 workspace slot. Phase 1 stores them and does not enforce compute quotas.
 - Branding stores logo asset id, accent color, and candidate-facing name. Phase 1 candidate UI may ignore branding.
@@ -22,7 +22,7 @@ An Organization Administrator reads and writes retention days, recorded data reg
 
 ## Technical design
 
-`PATCH /organizations/{id}` accepts a typed settings body. `org.settings.manage` covers region, invitation lifetime, quotas, branding, `privacyNoticeUrl` and `lawfulBasisNote`. `org.retention.manage` covers `retentionDays`. Both permissions belong to Organization Administrator.
+`PATCH /organizations/{id}` accepts a typed settings body. `org.settings.manage` covers region, invitation lifetime, quotas, branding, `privacyNoticeUrl` and `lawfulBasisNote`. `org.retention.manage` covers `retentionDays` and `retentionAutoDelete`. Activation needs a period in the same request. Both permissions belong to Organization Administrator.
 
 Legal hold is `candidates.legal_hold`, changed by `candidates.write` or `candidates.delete`. The retention job (#53) skips held candidates.
 
@@ -31,7 +31,7 @@ Legal hold is `candidates.legal_hold`, changed by `candidates.write` or `candida
 | Method | Path | Permission |
 | --- | --- | --- |
 | GET | `/organizations/{id}` | member or platform manage |
-| PATCH | `/organizations/{id}` | `org.settings.manage` and, when `retentionDays` is present, `org.retention.manage` |
+| PATCH | `/organizations/{id}` | `org.settings.manage` and, when `retentionDays` or `retentionAutoDelete` is present, `org.retention.manage` |
 | POST | `/candidates/{id}:hold` | `candidates.delete` |
 | POST | `/candidates/{id}:release-hold` | `candidates.delete` |
 
@@ -51,9 +51,9 @@ Settings are organization-scoped. Cross-tenant ids return 404. Branding JSON is 
 
 ## Acceptance criteria
 
-- A new organization has `retentionDays = 180`.
+- A new organization has `retentionDays = null` and `retentionAutoDelete = false`.
 - GET and PATCH round-trip retention, region, quotas, branding, the privacy notice URL and the purpose note.
-- Invitation mail includes organization name, assessment title, retention period and the privacy notice URL when stored, and omits the purpose note.
+- Invitation mail includes organization name, assessment title, the retention period only when automatic deletion is active, and the privacy notice URL when stored, and omits the purpose note.
 - A legal hold can be set and released; the candidate row remains organization-scoped.
 - `#16` does not run deletion. The job is #53.
 

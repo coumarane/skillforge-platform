@@ -31,6 +31,17 @@ def test_invitation_template_includes_organization_name_and_link() -> None:
     assert "Privacy notice:" not in omitted_body
 
 
+def test_invitation_states_no_retention_period_unless_automatic_deletion_is_active() -> None:
+    _subject, body = invitation(
+        organization_name="Acme Engineering",
+        assessment_title="Screening",
+        link="http://127.0.0.1/exam/invite?token=example",
+        retention_days=None,
+    )
+    assert "Retention period" not in body
+    assert "days" not in body
+
+
 def test_report_template_includes_organization_name_and_omits_scores() -> None:
     subject, body = report_published(organization_name="Acme Engineering", assessment_title="Screening")
     assert "Acme Engineering" in subject
