@@ -2,8 +2,8 @@
 
 from alembic import op
 
-revision = "0021_break_glass"
-down_revision = "0020_follow_up_notes"
+revision = "0022_break_glass"
+down_revision = "0021_candidate_deletion"
 branch_labels = None
 depends_on = None
 
@@ -119,4 +119,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise RuntimeError("downgrade of 0021_break_glass is irreversible")
+    raise RuntimeError("downgrade of 0022_break_glass is irreversible")

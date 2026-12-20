@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import text
 
 from skillforge.db import apply_context, session_factory
+from skillforge.logs import outbox_failure
 from skillforge.services import evaluate_attempt
 
 MAX_ATTEMPTS = 5
@@ -31,7 +32,7 @@ def dispatch_evaluations() -> int:
             )
             try:
                 evaluate_attempt(session, UUID(str(row["organization_id"])), UUID(str(payload["attemptId"])))
-            except Exception:
+            except Exception as error:
                 session.rollback()
                 apply_context(
                     session,
@@ -41,6 +42,14 @@ def dispatch_evaluations() -> int:
                     platform_admin=False,
                 )
                 attempts = int(row["attempts"]) + 1
+                outbox_failure(
+                    event_type="evaluation.requested",
+                    message_id=row["id"],
+                    organization_id=row["organization_id"],
+                    attempts=attempts,
+                    error=error,
+                    dead_lettered=attempts >= MAX_ATTEMPTS,
+                )
                 if attempts >= MAX_ATTEMPTS:
                     session.execute(
                         text(

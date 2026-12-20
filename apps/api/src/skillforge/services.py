@@ -1149,7 +1149,7 @@ def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict
     if assignment is None:
         raise NotFound("invitation not found")
     candidate = _one(session, "SELECT * FROM candidates WHERE id = :id", {"id": assignment["candidate_id"]})
-    if candidate is None or candidate["user_id"] is None:
+    if candidate is None or candidate["user_id"] is None or candidate["status"] in {"deletion_pending", "deleted"}:
         raise NotFound("invitation not found")
     locked = _one(
         session,
@@ -2506,42 +2506,10 @@ def report_csv(session: Session, principal: dict[str, Any], attempt_id: UUID) ->
 
 
 def erase_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID, correlation_id: str) -> dict[str, Any]:
-    require(principal, "candidates.delete")
-    candidate = _one(session, "SELECT * FROM candidates WHERE id = :id", {"id": candidate_id})
-    if candidate is None:
-        raise NotFound("candidate not found")
-    if candidate["legal_hold"]:
-        raise Conflict("legal hold prevents deletion")
-    session.execute(
-        text(
-            """
-            UPDATE candidates
-            SET email = NULL, display_name = NULL, status = 'deleted', updated_at = now()
-            WHERE id = :id
-            """
-        ),
-        {"id": candidate_id},
-    )
-    session.execute(
-        text(
-            """
-            INSERT INTO erasure_events (id, organization_id, subject_id)
-            VALUES (:id, :organization_id, :subject_id)
-            """
-        ),
-        {"id": uuid7(), "organization_id": candidate["organization_id"], "subject_id": candidate_id},
-    )
-    audit(
-        session,
-        organization_id=candidate["organization_id"],
-        actor_user_id=principal["user_id"],
-        action="candidate.erased",
-        resource_type="candidate",
-        resource_id=str(candidate_id),
-        correlation_id=correlation_id,
-        metadata={},
-    )
-    return {"candidateId": str(candidate_id), "status": "deleted"}
+    from skillforge.candidates.deletion import request_deletion
+
+    body, _status = request_deletion(session, principal, candidate_id, correlation_id)
+    return body
 
 
 def export_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID, correlation_id: str) -> dict[str, Any]:

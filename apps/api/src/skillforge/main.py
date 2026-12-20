@@ -1,4 +1,5 @@
 import json
+import time
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -22,6 +23,8 @@ from skillforge.errors import SkillForgeError
 from skillforge.idempotency import replay_or_store, request_hash
 from skillforge.identity import LoginFailed, begin_invitation_login, begin_login, complete_login, describe_user, logout_url
 from skillforge.ids import hash_secret, uuid7
+from skillforge.logs import configure as configure_logs
+from skillforge.logs import logger
 from skillforge.organizations import (
     describe_membership,
     get_organization,
@@ -60,7 +63,6 @@ from skillforge.services import (
     candidate_view,
     create_challenge,
     dev_login,
-    erase_candidate,
     export_candidate,
     invite_candidate,
     invite_candidates_batch,
@@ -106,6 +108,7 @@ def cors_origins(raw: str) -> list[str]:
 def create_app() -> FastAPI:
     settings = get_settings()
     local = settings.env == "local"
+    configure_logs("api")
     application = FastAPI(
         title="SkillForge",
         version="0.1.0",
@@ -135,19 +138,46 @@ app.include_router(administration_router)
 
 @app.middleware("http")
 async def correlation_and_csrf(request: Request, call_next):
+    started = time.perf_counter()
     correlation_id = request.headers.get("x-correlation-id") or str(uuid7())
     request.state.correlation_id = correlation_id
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in CSRF_EXEMPT:
         token = request.cookies.get(SESSION_COOKIE)
         header = request.headers.get("x-csrf-token")
         if not token or not header or not _csrf_matches(token, header):
-            return JSONResponse(
+            refused = JSONResponse(
                 status_code=403,
                 content=_problem(403, "urn:skillforge:problem:forbidden", "Forbidden", "CSRF token is missing", request),
             )
-    response = await call_next(request)
+            _access_line(request, refused.status_code, started)
+            return refused
+    try:
+        response = await call_next(request)
+    except Exception:
+        _access_line(request, 500, started)
+        raise
     response.headers["X-Correlation-Id"] = correlation_id
+    _access_line(request, response.status_code, started)
     return response
+
+
+def _access_line(request: Request, status: int, started: float) -> None:
+    # The route template, never the raw path or query string: those can carry
+    # an OIDC code, state, or an identifier the caller should not see logged.
+    route = getattr(request.scope.get("route"), "path", None) or "unmatched"
+    principal = getattr(request.state, "principal", None) or {}
+    logger().info(
+        "request",
+        extra={
+            "correlation_id": request.state.correlation_id,
+            "organization_id": principal.get("organization_id"),
+            "user_id": principal.get("user_id"),
+            "method": request.method,
+            "route": route,
+            "status": status,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+        },
+    )
 
 
 def _csrf_matches(token: str, header: str) -> bool:
@@ -560,8 +590,11 @@ def post_export(
 
 
 @app.post("/api/v1/candidates/{candidate_id}:delete")
-def post_delete(candidate_id: UUID, request: Request, actor: dict = requires("candidates.delete"), session: Session = Depends(get_session)) -> dict:
-    return erase_candidate(session, actor, candidate_id, cid(request))
+def post_delete(candidate_id: UUID, request: Request, actor: dict = requires("candidates.delete"), session: Session = Depends(get_session)) -> JSONResponse:
+    from skillforge.candidates.deletion import request_deletion
+
+    body, status = request_deletion(session, actor, candidate_id, cid(request))
+    return JSONResponse(body, status_code=status)
 
 
 @app.post("/api/v1/attempts/{attempt_id}:observation")

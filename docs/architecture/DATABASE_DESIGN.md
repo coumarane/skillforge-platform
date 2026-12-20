@@ -315,7 +315,7 @@ Report-published mail uses `event_type = notification.report_published`. The pay
 
 The application role's grants on `audit_events` are `SELECT` only. Appends go through `skillforge_append_audit`. Triggers refuse `UPDATE` and `DELETE`.
 
-`erasure_events(id, organization_id, subject_id, erased_at)` records that a candidate was erased, without name or email. Restore procedure replays this list so a backup cannot quietly undo a deletion. See the disaster-recovery design. The application role may `INSERT` and `SELECT` it and may not update or delete it.
+`erasure_events(id, organization_id, subject_id, erased_at)` records that a candidate was erased, without name or email. `(organization_id, subject_id)` is unique so a second deletion run is a no-op. Restore procedure replays this list so a backup cannot quietly undo a deletion. See the disaster-recovery design. The application role may `INSERT` and `SELECT` it and may not update or delete it.
 
 `notifications(id, organization_id, recipient, channel, template_key, payload jsonb, state pending|sent|failed, created_at, sent_at)`.
 
@@ -411,7 +411,7 @@ Seeded permission keys and role keys are the catalog in the requirements specifi
 
 ## 8. Retention execution
 
-A scheduled job selects candidates where `retention_delete_at < now()` and `legal_hold = false` and `status <> 'deleted'`.
+A scheduled job selects candidates where `legal_hold = false` and `status` is not `deleted` or `deletion_pending`, and either `retention_delete_at < now()` or `retention_delete_at` is null, the candidate has an assignment, no event window is open, and the last event `window_end` plus `organizations.retention_days` is in the past. A candidate never assigned is not swept. `outbox_messages.available_at` delays a retried deletion job. `skillforge_erase_candidate_residue(candidate, email)` is a `SECURITY DEFINER` function that removes insert-only follow-up notes and creator-scoped idempotency responses, and refuses unless the candidate is already `deleted` in the current organization. The job queues the same outbox deletion used by `POST /candidates/{id}:delete`.
 
 For each candidate, in one transaction:
 

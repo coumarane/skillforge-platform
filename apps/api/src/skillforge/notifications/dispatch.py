@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from skillforge.config import get_settings
 from skillforge.db import apply_context, session_factory
+from skillforge.logs import outbox_failure
 from skillforge.notifications.crypto import decrypt_token
 from skillforge.notifications.mail import send_invitation, send_report_published
 
@@ -40,10 +41,17 @@ def dispatch_invitation_mail() -> int:
                     retention_days=int(payload.get("retentionDays") or 180),
                     privacy_notice_url=str(payload.get("privacyNoticeUrl") or ""),
                 )
-            except Exception:
-                session.execute(
-                    text("UPDATE outbox_messages SET attempts = attempts + 1 WHERE id = :id"),
+            except Exception as error:
+                attempts = session.execute(
+                    text("UPDATE outbox_messages SET attempts = attempts + 1 WHERE id = :id RETURNING attempts"),
                     {"id": row["id"]},
+                ).scalar_one()
+                outbox_failure(
+                    event_type="notification.invitation",
+                    message_id=row["id"],
+                    organization_id=row["organization_id"],
+                    attempts=int(attempts),
+                    error=error,
                 )
                 session.execute(
                     text("UPDATE notifications SET state = 'failed' WHERE id = :id"),
@@ -116,10 +124,17 @@ def dispatch_report_mail() -> int:
                     organization_name=payload["organizationName"],
                     assessment_title=payload["assessmentTitle"],
                 )
-            except Exception:
-                session.execute(
-                    text("UPDATE outbox_messages SET attempts = attempts + 1 WHERE id = :id"),
+            except Exception as error:
+                attempts = session.execute(
+                    text("UPDATE outbox_messages SET attempts = attempts + 1 WHERE id = :id RETURNING attempts"),
                     {"id": row["id"]},
+                ).scalar_one()
+                outbox_failure(
+                    event_type="notification.report_published",
+                    message_id=row["id"],
+                    organization_id=row["organization_id"],
+                    attempts=int(attempts),
+                    error=error,
                 )
                 session.execute(
                     text("UPDATE notifications SET state = 'failed' WHERE id = :id"),

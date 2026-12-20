@@ -1,10 +1,21 @@
 """Celery entrypoint. Submit writes the evaluation outbox; the worker scores."""
 
+from typing import Any
+
 from celery import Celery
+from celery.signals import setup_logging
 
 from skillforge.config import get_settings
 from skillforge.db import session_factory
+from skillforge.logs import configure as configure_logs
 from skillforge.services import evaluate_attempt
+
+
+@setup_logging.connect
+def _json_logs(**_: Any) -> None:
+    # Connecting this signal stops Celery from installing its own text logging.
+    configure_logs("worker")
+
 
 celery_app = Celery("skillforge", broker=get_settings().redis_url, backend=get_settings().redis_url)
 celery_app.conf.beat_schedule = {
@@ -23,6 +34,14 @@ celery_app.conf.beat_schedule = {
     "dispatch-evaluations": {
         "task": "skillforge.dispatch_evaluations",
         "schedule": 2.0,
+    },
+    "dispatch-deletions": {
+        "task": "skillforge.dispatch_deletions",
+        "schedule": 2.0,
+    },
+    "sweep-retention": {
+        "task": "skillforge.sweep_retention",
+        "schedule": 60.0,
     },
 }
 
@@ -53,6 +72,20 @@ def dispatch_evaluations_task() -> int:
     from skillforge.evaluation.dispatch import dispatch_evaluations
 
     return dispatch_evaluations()
+
+
+@celery_app.task(name="skillforge.dispatch_deletions")
+def dispatch_deletions_task() -> int:
+    from skillforge.candidates.deletion import dispatch_deletions
+
+    return dispatch_deletions()
+
+
+@celery_app.task(name="skillforge.sweep_retention")
+def sweep_retention_task() -> int:
+    from skillforge.candidates.deletion import sweep_retention
+
+    return sweep_retention()
 
 
 @celery_app.task(name="skillforge.evaluate_attempt")
