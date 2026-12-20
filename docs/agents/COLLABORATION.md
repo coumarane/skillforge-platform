@@ -14,6 +14,8 @@ A future ADR is required before any centralized multi-agent orchestrator is intr
 
 ## Operating model
 
+**Current (2026-12-20):** Claude Code is the sole active engineering agent until the owner ends it; see [SOLE_AGENT_MODE_2026-12-20.md](SOLE_AGENT_MODE_2026-12-20.md). The table below is the 2026-12-19 model, kept for when several agents are active again.
+
 Approved by the owner on 2026-12-19. It assigns responsibilities; it is not an orchestrator, and GitHub Issues remain the task status.
 
 | Role | Who | Responsible for |
@@ -28,7 +30,7 @@ Implementation and review are always different agents: Cursor implements, Claude
 
 ## Temporary autonomous mode
 
-On 2026-12-19 the owner authorized a temporary exception: Cursor may specify and implement, and may squash-merge validated pull requests. Independent Claude Code review is deferred. The exception is recorded in [AUTONOMOUS_MODE_2026-12-19.md](AUTONOMOUS_MODE_2026-12-19.md). The table above remains the normal model and resumes when the owner ends autonomous mode.
+On 2026-12-19 the owner authorized a temporary exception: Cursor may specify and implement, and may squash-merge validated pull requests. Independent Claude Code review is deferred. The exception is recorded in [AUTONOMOUS_MODE_2026-12-19.md](AUTONOMOUS_MODE_2026-12-19.md). It was superseded on 2026-12-20 by the sole-agent model.
 
 ## Task discovery
 
@@ -67,7 +69,7 @@ Do not edit files on `main` directly. Do not reuse another agent's worktree.
 
 ## Cross-agent review
 
-The reviewer is never the implementation owner; under the operating model the reviewer is Claude Code. Changes touching authentication, authorization, invitations, evaluation, tenant isolation, migrations, or execution also get the `security-audit` skill. Review uses the `review-code` skill and the pull request template. The reviewer records the result on the pull request.
+The reviewer is never the implementation owner; under the 2026-12-19 model the reviewer is Claude Code. Under the 2026-12-20 sole-agent model the independent review is waived and Claude Code self-reviews, labelled as self-review. Changes touching authentication, authorization, invitations, evaluation, tenant isolation, migrations, or execution also get the `security-audit` skill. Review uses the `review-code` skill and the pull request template. The reviewer records the result on the pull request.
 
 ## Escalation
 
