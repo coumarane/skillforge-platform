@@ -47,6 +47,8 @@ EXPECTED_ROUTES = {
     "GET /api/v1/organizations": "platform.organizations.manage",
     "POST /api/v1/organizations/{organization_id}:suspend": "platform.organizations.manage",
     "POST /api/v1/break-glass": "platform.organizations.manage",
+    "GET /api/v1/break-glass": "platform.organizations.manage",
+    "POST /api/v1/break-glass/{grant_id}:revoke": "platform.organizations.manage",
     "GET /api/v1/platform/audit-events": "platform.audit.read",
     "GET /api/v1/attempts/{attempt_id}/submissions": "assessments.score | platform.organizations.manage",
     "PATCH /api/v1/organizations/{organization_id}": "org.settings.manage",

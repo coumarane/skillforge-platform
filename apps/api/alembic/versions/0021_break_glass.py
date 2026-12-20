@@ -29,19 +29,38 @@ def upgrade() -> None:
 
         ALTER TABLE break_glass_grants ENABLE ROW LEVEL SECURITY;
         ALTER TABLE break_glass_grants FORCE ROW LEVEL SECURITY;
-        CREATE POLICY break_glass_grants_scope ON break_glass_grants
+        CREATE POLICY break_glass_grants_read ON break_glass_grants FOR SELECT
           USING (
             user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
             OR current_setting('app.platform_admin', true) = 'on'
-          )
+          );
+        -- A platform administrator opens a grant only for themselves.
+        CREATE POLICY break_glass_grants_open ON break_glass_grants FOR INSERT
           WITH CHECK (
             user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
             AND current_setting('app.platform_admin', true) = 'on'
           );
-        -- A grant can be revoked, never extended or re-pointed.
+        -- Any platform administrator can end a grant early, including another administrator's.
+        CREATE POLICY break_glass_grants_revoke ON break_glass_grants FOR UPDATE
+          USING (current_setting('app.platform_admin', true) = 'on')
+          WITH CHECK (current_setting('app.platform_admin', true) = 'on');
+        -- A grant can be revoked, never extended, re-pointed or un-revoked.
         GRANT SELECT, INSERT ON break_glass_grants TO skillforge_app;
         GRANT UPDATE (revoked_at) ON break_glass_grants TO skillforge_app;
         REVOKE DELETE ON break_glass_grants FROM skillforge_app;
+        CREATE FUNCTION skillforge_break_glass_revoke_only() RETURNS trigger
+        LANGUAGE plpgsql
+        SET search_path = public
+        AS $$
+        BEGIN
+          IF OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL THEN
+            RAISE EXCEPTION 'a break-glass grant can only be revoked once';
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER break_glass_grants_revoke_only
+          BEFORE UPDATE ON break_glass_grants
+          FOR EACH ROW EXECUTE FUNCTION skillforge_break_glass_revoke_only();
 
         -- Set at sign-in from the ID token's amr claim. Platform permissions require it.
         ALTER TABLE sessions ADD COLUMN mfa boolean NOT NULL DEFAULT false;

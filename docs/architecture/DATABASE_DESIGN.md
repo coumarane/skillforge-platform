@@ -377,7 +377,7 @@ CREATE POLICY t_tenant ON t
 
 Platform break-glass keeps the organization predicate and additionally requires `app.break_glass = 'on'` when `app.platform_admin = 'on'` and the caller has no active membership in that organization. A platform administrator who is also staff in the organization still reads through membership. `break_glass_grants` checks a reason of 8–500 characters and `expires_at <= created_at + 60 minutes`; the application role may update only `revoked_at`. `sessions.mfa` records whether the sign-in's `amr` claim named a second factor; platform permissions require it. Ordinary platform administration of the `organizations` table uses a dedicated policy on that table only, not a global bypass.
 
-`break_glass_grants(id, user_id, organization_id, reason, expires_at, revoked_at, created_at)` stores the reason and expiry. It does not store submission bodies.
+`break_glass_grants(id, user_id, organization_id, reason, expires_at, revoked_at, created_at)` stores the reason and expiry. It does not store submission bodies. Policies: a platform administrator reads all grants and inserts only their own; any platform administrator may update, and only the `revoked_at` column is granted. Trigger `break_glass_grants_revoke_only` refuses any update unless `revoked_at` goes from null to a value.
 
 Candidate sessions set `app.current_candidate_id`. Policies on `assignments`, `attempts`, `attempt_items`, `submissions`, and `reports` add:
 

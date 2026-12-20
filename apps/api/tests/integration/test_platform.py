@@ -210,3 +210,67 @@ def test_the_database_refuses_to_extend_or_lengthen_a_grant(client: TestClient) 
                     ),
                     {"user_id": user_id, "organization_id": organization_id},
                 )
+
+
+def _acme_id():
+    with get_migration_engine().begin() as connection:
+        return connection.execute(text("SELECT id FROM organizations WHERE slug = 'acme'")).scalar_one()
+
+
+def test_a_grant_can_be_revoked_early_and_never_reinstated(client: TestClient) -> None:
+    attempt_id = _publish_and_submit(client)
+    organization_id = _acme_id()
+    login(client, "platform@skillforge.test")
+    opened = client.post(
+        "/api/v1/break-glass",
+        json={"organizationId": str(organization_id), "reason": "Incident review for support", "durationMinutes": 30},
+    )
+    grant_id = opened.json()["id"]
+    assert client.get(f"/api/v1/attempts/{attempt_id}/submissions").status_code == 200
+    active = client.get("/api/v1/break-glass", params={"active": "true"}).json()["data"]
+    assert [row["id"] for row in active] == [grant_id]
+    revoked = client.post(f"/api/v1/break-glass/{grant_id}:revoke")
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["active"] is False and revoked.json()["revokedAt"]
+    again = client.post(f"/api/v1/break-glass/{grant_id}:revoke")
+    assert again.status_code == 200
+    assert again.json()["revokedAt"] == revoked.json()["revokedAt"]
+    assert client.get("/api/v1/break-glass", params={"active": "true"}).json()["data"] == []
+    assert client.get(f"/api/v1/attempts/{attempt_id}/submissions").status_code == 403
+    assert client.post(f"/api/v1/break-glass/{uuid4()}:revoke").status_code == 404
+
+    with get_migration_engine().begin() as connection:
+        user_id = connection.execute(text("SELECT id FROM users WHERE email = 'platform@skillforge.test'")).scalar_one()
+    app_engine = create_engine(get_settings().database_url)
+    with app_engine.connect() as connection:
+        with pytest.raises(ProgrammingError, match="can only be revoked once"):
+            with connection.begin():
+                connection.execute(text("SELECT set_config('app.current_user_id', :id, true)"), {"id": str(user_id)})
+                connection.execute(text("SELECT set_config('app.platform_admin', 'on', true)"))
+                connection.execute(text("UPDATE break_glass_grants SET revoked_at = NULL WHERE id = :id"), {"id": grant_id})
+    app_engine.dispose()
+    assert client.get(f"/api/v1/attempts/{attempt_id}/submissions").status_code == 403
+
+    revocations = [row for row in client.get("/api/v1/platform/audit-events").json()["data"] if row["action"] == "break_glass.revoked"]
+    assert len(revocations) == 1
+
+
+def test_the_organization_sees_break_glass_access_in_its_own_audit_trail(client: TestClient) -> None:
+    attempt_id = _publish_and_submit(client)
+    organization_id = _acme_id()
+    login(client, "platform@skillforge.test")
+    grant_id = client.post(
+        "/api/v1/break-glass",
+        json={"organizationId": str(organization_id), "reason": "Incident review for support", "durationMinutes": 15},
+    ).json()["id"]
+    assert client.get(f"/api/v1/attempts/{attempt_id}/submissions").status_code == 200
+    assert client.post(f"/api/v1/break-glass/{grant_id}:revoke").status_code == 200
+    login(client, "auditor@acme.test")
+    trail = client.get("/api/v1/audit-events", params={"limit": 100})
+    assert trail.status_code == 200, trail.text
+    actions = [row["action"] for row in trail.json()["data"]]
+    assert {"break_glass.opened", "break_glass.submission_read", "break_glass.revoked"} <= set(actions)
+    assert "payload" not in trail.text
+    verified = client.post("/api/v1/audit-events:verify")
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["verified"] is True

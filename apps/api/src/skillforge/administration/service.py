@@ -17,6 +17,49 @@ from skillforge.services import audit, require
 MAX_BREAK_GLASS_MINUTES = 60
 
 
+def _audit_platform_and_tenant(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    organization_id: Any,
+    action: str,
+    resource_type: str,
+    resource_id: str,
+    correlation_id: str,
+    metadata: dict[str, Any],
+) -> None:
+    """Record elevated access in the platform chain and in the affected organization's own chain.
+
+    The organization is the controller of its candidates' data, so its auditors see platform access to it.
+    """
+    common = {
+        "actor_user_id": principal["user_id"],
+        "action": action,
+        "resource_type": resource_type,
+        "resource_id": resource_id,
+        "correlation_id": correlation_id,
+        "metadata": metadata,
+    }
+    apply_context(session, organization_id=None, user_id=str(principal["user_id"]), candidate_id=None, platform_admin=True)
+    audit(session, organization_id=None, **common)
+    apply_context(session, organization_id=str(organization_id), user_id=str(principal["user_id"]), candidate_id=None, platform_admin=True)
+    audit(session, organization_id=organization_id, **common)
+    apply_context(session, organization_id=None, user_id=str(principal["user_id"]), candidate_id=None, platform_admin=True)
+
+
+def _describe_grant(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "userId": str(row["user_id"]),
+        "organizationId": str(row["organization_id"]),
+        "reason": row["reason"],
+        "createdAt": row["created_at"].isoformat(),
+        "expiresAt": row["expires_at"].isoformat(),
+        "revokedAt": row["revoked_at"].isoformat() if row["revoked_at"] else None,
+        "active": bool(row["active"]),
+    }
+
+
 def create_organization(session: Session, principal: dict[str, Any], *, slug: str, name: str, correlation_id: str) -> dict[str, Any]:
     require(principal, "platform.organizations.manage")
     organization_id = uuid7()
@@ -101,10 +144,10 @@ def open_break_glass(
             "minutes": duration_minutes,
         },
     ).scalar_one()
-    audit(
+    _audit_platform_and_tenant(
         session,
-        organization_id=None,
-        actor_user_id=principal["user_id"],
+        principal,
+        organization_id=organization_id,
         action="break_glass.opened",
         resource_type="break_glass_grant",
         resource_id=str(grant_id),
@@ -112,6 +155,52 @@ def open_break_glass(
         metadata={"organizationId": str(organization_id), "reason": reason.strip(), "durationMinutes": duration_minutes},
     )
     return {"id": str(grant_id), "organizationId": str(organization_id), "expiresAt": expires_at.isoformat()}
+
+
+def list_break_glass(session: Session, principal: dict[str, Any], *, active_only: bool) -> dict[str, Any]:
+    require(principal, "platform.organizations.manage")
+    apply_context(session, organization_id=None, user_id=str(principal["user_id"]), candidate_id=None, platform_admin=True)
+    rows = (
+        session.execute(
+            text(
+                """
+                SELECT *, (revoked_at IS NULL AND expires_at > now()) AS active
+                FROM break_glass_grants
+                WHERE NOT :active_only OR (revoked_at IS NULL AND expires_at > now())
+                ORDER BY created_at DESC
+                LIMIT 50
+                """
+            ),
+            {"active_only": active_only},
+        )
+        .mappings()
+        .all()
+    )
+    return {"data": [_describe_grant(dict(row)) for row in rows], "page": {"nextCursor": None, "limit": 50}}
+
+
+def revoke_break_glass(session: Session, principal: dict[str, Any], grant_id: UUID, correlation_id: str) -> dict[str, Any]:
+    """End a grant early. Idempotent: a grant already revoked is returned unchanged and not audited again."""
+    require(principal, "platform.organizations.manage")
+    apply_context(session, organization_id=None, user_id=str(principal["user_id"]), candidate_id=None, platform_admin=True)
+    select = "SELECT *, (revoked_at IS NULL AND expires_at > now()) AS active FROM break_glass_grants WHERE id = :id"
+    row = session.execute(text(select + " FOR UPDATE"), {"id": grant_id}).mappings().first()
+    if row is None:
+        raise NotFound("break-glass grant not found")
+    if row["revoked_at"] is None:
+        session.execute(text("UPDATE break_glass_grants SET revoked_at = now() WHERE id = :id"), {"id": grant_id})
+        _audit_platform_and_tenant(
+            session,
+            principal,
+            organization_id=row["organization_id"],
+            action="break_glass.revoked",
+            resource_type="break_glass_grant",
+            resource_id=str(grant_id),
+            correlation_id=correlation_id,
+            metadata={"grantId": str(grant_id)},
+        )
+        row = session.execute(text(select), {"id": grant_id}).mappings().one()
+    return _describe_grant(dict(row))
 
 
 def _active_grant(session: Session, user_id: UUID, organization_id: UUID) -> dict[str, Any] | None:
@@ -204,10 +293,10 @@ def read_submissions(session: Session, principal: dict[str, Any], attempt_id: UU
         .mappings()
         .all()
     )
-    audit(
+    _audit_platform_and_tenant(
         session,
-        organization_id=None,
-        actor_user_id=principal["user_id"],
+        principal,
+        organization_id=organization_id,
         action="break_glass.submission_read",
         resource_type="attempt",
         resource_id=str(attempt_id),

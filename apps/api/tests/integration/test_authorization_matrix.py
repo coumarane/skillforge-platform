@@ -156,6 +156,8 @@ def _probes() -> dict[str, tuple[str, str, dict | None]]:
             "/api/v1/break-glass",
             {"organizationId": some(), "reason": "Need access for incident review", "durationMinutes": 15},
         ),
+        "GET /api/v1/break-glass": ("GET", "/api/v1/break-glass", None),
+        "POST /api/v1/break-glass/{grant_id}:revoke": ("POST", f"/api/v1/break-glass/{some()}:revoke", None),
         "GET /api/v1/platform/audit-events": ("GET", "/api/v1/platform/audit-events", None),
         "GET /api/v1/attempts/{attempt_id}/submissions": ("GET", f"/api/v1/attempts/{some()}/submissions", None),
         "GET /api/v1/positions": ("GET", "/api/v1/positions", None),

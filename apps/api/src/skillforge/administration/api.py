@@ -49,6 +49,25 @@ def post_break_glass(
     )
 
 
+@router.get("/api/v1/break-glass")
+def get_break_glass(
+    active: bool = Query(default=False),
+    actor: dict = requires("platform.organizations.manage"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.list_break_glass(session, actor, active_only=active)
+
+
+@router.post("/api/v1/break-glass/{grant_id}:revoke")
+def post_break_glass_revoke(
+    grant_id: UUID,
+    request: Request,
+    actor: dict = requires("platform.organizations.manage"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.revoke_break_glass(session, actor, grant_id, cid(request))
+
+
 @router.get("/api/v1/platform/audit-events")
 def get_platform_audit(
     limit: int = Query(default=50, ge=1, le=100),

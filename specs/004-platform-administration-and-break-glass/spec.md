@@ -36,6 +36,8 @@ A Platform Administrator creates and suspends organizations and reads the platfo
 | GET | `/organizations` | `platform.organizations.manage` | 200 page | — |
 | POST | `/organizations/{id}:suspend` | `platform.organizations.manage` | 200 organization | 404 |
 | POST | `/break-glass` | platform administrator | 201 `{ id, organizationId, expiresAt }` | 422 reason missing or duration > 60 |
+| GET | `/break-glass` | `platform.organizations.manage` | 200 recent grants; `?active=true` for active only | — |
+| POST | `/break-glass/{id}:revoke` | `platform.organizations.manage` | 200 grant (idempotent) | 404 |
 | GET | `/platform/audit-events` | `platform.audit.read` | 200 page of the platform chain | — |
 
 `POST /break-glass` body: `{ organizationId, reason, durationMinutes }`. Reason length 8–500.
@@ -48,7 +50,7 @@ One migration:
 
 - `break_glass_grants(id, user_id, organization_id, reason, expires_at, revoked_at, created_at)`.
 - RLS: the grant owner and platform administrators may read; inserts go through the service.
-- Checks: reason 8–500 characters; `expires_at` after `created_at` and at most 60 minutes later. The application role may update only `revoked_at`.
+- Checks: reason 8–500 characters; `expires_at` after `created_at` and at most 60 minutes later. The application role may update only `revoked_at`, and a trigger lets it change only from null to a value. Grant, elevated read and revocation are audited in the platform chain and in the organization's chain.
 - `sessions.mfa boolean NOT NULL DEFAULT false`.
 - No grant row stores submission bodies.
 
