@@ -124,6 +124,7 @@ def test_another_organization_cannot_read_an_event(client: TestClient) -> None:
         },
     )
     event_id = event.json()["eventId"]
+    assessment_id = client.get(f"/api/v1/events/{event_id}").json()["assessmentId"]
     join_organization("recruiter@acme.test", "globex", "recruiter")
     login(client, "recruiter@acme.test")
     with get_migration_engine().begin() as connection:
@@ -132,3 +133,36 @@ def test_another_organization_cannot_read_an_event(client: TestClient) -> None:
     assert chosen.status_code == 200
     hidden = client.get(f"/api/v1/events/{event_id}")
     assert hidden.status_code == 404
+    hidden_open = client.post(
+        "/api/v1/events",
+        json={
+            "assessmentId": assessment_id,
+            "mode": "live",
+            "windowStart": (datetime.now(UTC) - timedelta(minutes=5)).isoformat(),
+            "windowEnd": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert hidden_open.status_code == 404
+
+
+def test_author_cannot_open_a_window(client: TestClient) -> None:
+    version_id = _publish_choice(client)
+    login(client, "recruiter@acme.test")
+    template = client.post("/api/v1/assessments", json={"title": "Author blocked", "durationSeconds": 1800})
+    added = client.post(
+        f"/api/v1/assessments/{template.json()['id']}/items",
+        json={"challengeVersionId": version_id, "weight": 1},
+    )
+    assert added.status_code == 200, added.text
+    login(client, "author@acme.test")
+    now = datetime.now(UTC)
+    denied = client.post(
+        "/api/v1/events",
+        json={
+            "assessmentId": template.json()["id"],
+            "mode": "live",
+            "windowStart": (now - timedelta(minutes=5)).isoformat(),
+            "windowEnd": (now + timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert denied.status_code == 403

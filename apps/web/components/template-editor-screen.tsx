@@ -53,6 +53,7 @@ const itemSchema = z.object({
 const windowSchema = z.object({
   windowStart: z.string().min(1, assessmentMessages.required),
   windowEnd: z.string().min(1, assessmentMessages.required),
+  mode: z.enum(["asynchronous", "live"]),
 });
 
 const detailsSchema = z.object({
@@ -137,6 +138,7 @@ export function TemplateEditorScreen() {
     defaultValues: {
       windowStart: localValue(new Date(Date.now() - 5 * 60 * 1000)),
       windowEnd: localValue(new Date(Date.now() + 2 * 60 * 60 * 1000)),
+      mode: "asynchronous",
     },
   });
 
@@ -201,6 +203,7 @@ export function TemplateEditorScreen() {
         body: JSON.stringify({
           assessmentId,
           durationSeconds: assessment.data?.durationSeconds ?? 3600,
+          mode: values.mode,
           windowStart: new Date(values.windowStart).toISOString(),
           windowEnd: new Date(values.windowEnd).toISOString(),
         }),
@@ -423,6 +426,12 @@ export function TemplateEditorScreen() {
               </Field>
               <Field label={assessmentMessages.windowEnd} error={windowForm.formState.errors.windowEnd?.message}>
                 <Input type="datetime-local" {...windowForm.register("windowEnd")} />
+              </Field>
+              <Field label={assessmentMessages.columnMode} hint={assessmentMessages.modeHint} error={windowForm.formState.errors.mode?.message}>
+                <Select {...windowForm.register("mode")}>
+                  <option value="asynchronous">{assessmentMessages.modeAsync}</option>
+                  <option value="live">{assessmentMessages.modeLive}</option>
+                </Select>
               </Field>
               <Button type="submit" pending={schedule.isPending}>
                 {assessmentMessages.schedule}

@@ -249,6 +249,7 @@ export const assessmentMessages = {
   statusClosed: "Closed",
   modeAsync: "Asynchronous",
   modeLive: "Live",
+  modeHint: "Live records the mode. Phase 1 does not enable observation.",
   inviteTitle: "Invite a candidate",
   inviteDescription: "The invitation email contains the examination link. The token is not shown here.",
   inviteEmail: "Candidate email",
