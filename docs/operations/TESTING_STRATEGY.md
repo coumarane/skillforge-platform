@@ -84,7 +84,7 @@ A second suite uses HTTP and the real session factory so a forgotten `SET LOCAL`
 
 ## 6. End to end
 
-Playwright runs against the isolated Compose stack. The committed suite is `apps/web/e2e/invite-take-score-publish.spec.ts`. Run it with `python3.13 scripts/dev/e2e.py` after `environment.py serve`. The script:
+Playwright runs against the isolated Compose stack. The committed journey is `apps/web/e2e/invite-take-score-publish.spec.ts`. Run it with `python3.13 scripts/dev/e2e.py` after `environment.py serve`. The script:
 
 1. Creates disposable Keycloak staff users and invites them through the Members screen.
 2. Signs those users in through Keycloak.
@@ -93,6 +93,15 @@ Playwright runs against the isolated Compose stack. The committed suite is `apps
 5. Opens the first link in a fresh browser context, answers and submits.
 6. Signs in as the interviewer, scores the free-text item, and publishes.
 7. Asserts the candidate context sees the report and the second candidate context does not.
+
+### Accessibility and responsive layout
+
+`apps/web/e2e/quality.ts` provides `checkPage`. It runs axe-core (`@axe-core/playwright`, tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`) and fails on any serious or critical violation. It then resizes to 375x812, 768x1024 and 1440x900 and fails if the document scrolls horizontally. Moderate and minor findings, and the overflow at each width, are appended to `apps/web/test-results/quality.jsonl`, which is ignored by git.
+
+- `staff-screens-quality.spec.ts` checks sign-in and twelve staff screens as the seeded `admin@acme.test`.
+- The journey test checks the examination shell, the candidate report before and after publication, and the scoring screen.
+
+axe covers only part of WCAG 2.1 AA. Keyboard flow, focus order and screen reader announcements still need a manual pass in the UAT checklist.
 
 This test is the Phase 1 browser exit. It is not replaced by a screenshot. Required CI jobs remain `api`, `web` and `quality`; the Playwright path is run against a local isolated stack.
 
