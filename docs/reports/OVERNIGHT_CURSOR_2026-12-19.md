@@ -9,10 +9,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
 | `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
-| `main` at this snapshot | `248879dc08de9c39a88041bb796907ed782556d1` |
+| `main` at this snapshot | `5e8d6dca1d4a08c6fce06d2a12a7ac63f4415333` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
-| Open product issues at this snapshot | 4: unmerged #12, unmerged #53, #195 and #196 |
+| Open product issues at this snapshot | 8: unmerged #12, unmerged #53, and #201 through #206 |
 | Independent review | Not done. Every overnight and autonomous-mode merge needs retrospective Claude Code review. Cursor self-review is not independent review. |
 | Operating mode | Temporary autonomous Cursor mode, `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. |
 
@@ -109,6 +109,9 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #189 | Merged | https://github.com/coumarane/skillforge-platform/pull/192 | `1084cf57ec6b07a5b3367518bcce45ed6778e0c9` | `75b5c21f-7cad-429c-9957-bed72622ef5d` |
 | #190 | Merged | https://github.com/coumarane/skillforge-platform/pull/193 | `951f53686f9f1026606475d6a4973c5f879f93fc` | `e847c315-4f89-44b3-857d-2f1080f148ee` |
 | #191 | Merged | https://github.com/coumarane/skillforge-platform/pull/194 | `248879dc08de9c39a88041bb796907ed782556d1` | `83cb732c-b41b-422c-8312-65c24428f328` |
+| #197 | Merged | https://github.com/coumarane/skillforge-platform/pull/198 | `dd34e006b82a336726ad1a5fd9843aa0f32a9567` | `14e8aa6b-793e-4a90-b826-b43cb7a31dec` |
+| #195 | Merged | https://github.com/coumarane/skillforge-platform/pull/199 | `1003d38d4a61e738f03bbe1cf2c6e1acf6c6e6c7` | `655821cf-3975-4d8a-87fa-ca2eff5761fb` |
+| #196 | Merged | https://github.com/coumarane/skillforge-platform/pull/200 | `5e8d6dca1d4a08c6fce06d2a12a7ac63f4415333` | `693e7a56-f449-4818-9c9a-d13c1f62ec95` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request listed above and on `main` after each of those merges. One earlier `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. PR #99 for #12 and PR #146 for #53 are open and unmerged.
 
@@ -189,6 +192,9 @@ The owner asked Cursor to continue the remaining 51 open issues after #64. That 
 - #189: overnight report snapshot through #184. Doc links and gitleaks passed.
 - #190: Vitest 195, API unit 84, integration 171, foundation 44. Organization administrator placed and released a legal hold. Recruiter and interviewer saw hold status without a Hold control. Candidate `GET /candidates` and `POST :hold` returned 403. No Delete control. axe reported 0 violations in light and dark.
 - #191: Vitest 197, API unit 84, integration 172, foundation 44. Recruiter saved a draft template as Platform screen / 2400 s / threshold 70 / randomize on / both policies. After scheduling, Save template was hidden and a published PATCH returned 409. A stale PATCH returned 409. Challenge author GET and PATCH returned 403. axe reported 0 violations in light and dark.
+- #197: overnight report snapshot through #191. Doc links and gitleaks passed.
+- #195: Vitest 198, API unit 84, integration 173, foundation 44. Recruiter added Primary key as mandatory and Indexes as optional. After scheduling, the add control was hidden and a published item POST returned 409. Challenge author GET and POST returned 403. axe reported 0 violations in light and dark.
+- #196: Vitest 199, API unit 84, integration 174, foundation 44. Recruiter opened a live window. The event page showed Mode: Live and GET returned `live`. Challenge author POST returned 403 and the template URL showed Page not found. axe reported 0 violations in light and dark.
 
 ## Architectural decisions
 
@@ -226,8 +232,12 @@ S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 were finalized ag
 | --- | --- |
 | #12 | Implemented on PR #99. Unmerged until independent review. Migration `0008_break_glass` collides with later heads and must be rebased before any future merge. |
 | #53 | Implemented on PR #146. Unmerged until independent review because it performs irreversible deletion. |
-| #195 | Open. The template editor cannot set a per-item mandatory flag. |
-| #196 | Open. Opening a window cannot choose live mode. |
+| #201 | Open. Authors cannot name rubric criteria, weights or confidential notes from the editor. |
+| #202 | Open. Authors cannot choose proportional scoring for a multiple-choice item. |
+| #203 | Open. The scoring screen does not show automated scores with strategy and strategy version. |
+| #204 | Open. Interviewers cannot record follow-up notes on an attempt. |
+| #205 | Open. Published reports omit descriptive strengths, weaknesses and chosen interviewer comments. |
+| #206 | Open. Organizations cannot record a privacy notice URL or purpose note for invitations. |
 
 Independent Claude Code review of the autonomous-mode merges is still pending.
 
@@ -240,8 +250,12 @@ Independent Claude Code review of the autonomous-mode merges is still pending.
 - The license is unset.
 - The Candidates screen has no deletion control.
 - There is no platform administration screen.
-- The template editor does not yet set a per-item mandatory flag.
-- Opening a window does not yet choose live mode.
+- Authors cannot yet name rubric criteria or confidential notes from the editor.
+- Authors cannot yet choose proportional scoring for a multiple-choice item.
+- The scoring screen does not yet show automated scores with strategy and strategy version.
+- Interviewers cannot yet record follow-up notes on an attempt.
+- Published reports omit descriptive strengths, weaknesses and chosen interviewer comments.
+- Organizations cannot yet record a privacy notice URL or purpose note for invitations.
 - No committed OpenAPI document.
 
 ## Retrospective review priorities
