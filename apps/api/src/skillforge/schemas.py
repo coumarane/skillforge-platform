@@ -66,6 +66,7 @@ class CreateChallengeRequest(ApiModel):
     options: list[ChallengeOption] = Field(default_factory=list, max_length=50)
     correct_option_ids: list[str] = Field(default_factory=list, max_length=50)
     scoring: str = Field(default="all_or_nothing", max_length=64)
+    penalize_extra: bool = False
     rubric_max: Decimal = Field(default=Decimal("1"), gt=0, le=Decimal("1000"))
     skills: list[str] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=20)
@@ -83,6 +84,7 @@ class PatchChallengeVersionRequest(ApiModel):
     options: list[ChallengeOption] | None = Field(default=None, max_length=50)
     correct_option_ids: list[str] | None = Field(default=None, max_length=50)
     scoring: str | None = Field(default=None, max_length=64)
+    penalize_extra: bool | None = None
     rubric_max: Decimal | None = Field(default=None, gt=0, le=Decimal("1000"))
     skills: list[str] | None = Field(default=None, max_length=20)
     tags: list[str] | None = Field(default=None, max_length=20)

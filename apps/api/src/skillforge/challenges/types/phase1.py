@@ -39,7 +39,19 @@ class _ChoiceType:
         self._strategy = strategy
 
     def parse_config(self, payload: dict[str, Any]) -> BaseModel:
-        return _parse(ChoiceConfig, payload)
+        parsed = _parse(ChoiceConfig, payload)
+        data = parsed.model_dump(mode="json", by_alias=True)
+        if self.key != "multiple_choice" and (data.get("scoring") != "all_or_nothing" or data.get("penalizeExtra")):
+            raise ValidationFailed(
+                "challenge configuration is invalid",
+                errors=[{"field": "/scoring", "code": "invalid_scoring", "message": "challenge configuration is invalid"}],
+            )
+        if self.key == "multiple_choice" and data.get("penalizeExtra") and data.get("scoring") != "proportional":
+            raise ValidationFailed(
+                "challenge configuration is invalid",
+                errors=[{"field": "/penalizeExtra", "code": "invalid_scoring", "message": "challenge configuration is invalid"}],
+            )
+        return parsed
 
     def public_projection(self, configuration: dict[str, Any]) -> dict[str, Any]:
         parsed = PublicOptions.model_validate({"options": configuration.get("options") or []})
@@ -48,16 +60,26 @@ class _ChoiceType:
     def default_criteria(self, configuration: dict[str, Any], rubric_max: Decimal) -> list[CriterionDraft]:
         parsed = self.parse_config(configuration)
         data = parsed.model_dump(mode="json", by_alias=True)
-        return [
-            CriterionDraft(
-                strategy_key=self._strategy,
-                max_score=Decimal("1"),
-                configuration={"correctOptionIds": data.get("correctOptionIds") or [], "scoring": data.get("scoring")},
-            )
-        ]
+        criterion: dict[str, Any] = {
+            "correctOptionIds": data.get("correctOptionIds") or [],
+            "scoring": data.get("scoring"),
+        }
+        if self.key == "multiple_choice":
+            criterion["penalizeExtra"] = bool(data.get("penalizeExtra"))
+        return [CriterionDraft(strategy_key=self._strategy, max_score=Decimal("1"), configuration=criterion)]
 
-    def authoring_payload(self, *, options: list[dict[str, str]], correct_option_ids: list[str], scoring: str) -> dict[str, Any]:
-        return {"options": options, "correctOptionIds": correct_option_ids, "scoring": scoring}
+    def authoring_payload(
+        self,
+        *,
+        options: list[dict[str, str]],
+        correct_option_ids: list[str],
+        scoring: str,
+        penalize_extra: bool = False,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"options": options, "correctOptionIds": correct_option_ids, "scoring": scoring}
+        if self.key == "multiple_choice":
+            payload["penalizeExtra"] = penalize_extra
+        return payload
 
 
 class _TrueFalseType:
@@ -79,7 +101,14 @@ class _TrueFalseType:
         ids = ["true"] if correct is True else ["false"] if correct is False else []
         return [CriterionDraft("exact_match", Decimal("1"), {"correctOptionIds": ids, "scoring": data.get("scoring")})]
 
-    def authoring_payload(self, *, options: list[dict[str, str]], correct_option_ids: list[str], scoring: str) -> dict[str, Any]:
+    def authoring_payload(
+        self,
+        *,
+        options: list[dict[str, str]],
+        correct_option_ids: list[str],
+        scoring: str,
+        penalize_extra: bool = False,
+    ) -> dict[str, Any]:
         correct = None
         if correct_option_ids == ["true"]:
             correct = True
@@ -106,7 +135,14 @@ class _TextType:
         self.parse_config(configuration)
         return [CriterionDraft("manual_rubric", rubric_max, {})]
 
-    def authoring_payload(self, *, options: list[dict[str, str]], correct_option_ids: list[str], scoring: str) -> dict[str, Any]:
+    def authoring_payload(
+        self,
+        *,
+        options: list[dict[str, str]],
+        correct_option_ids: list[str],
+        scoring: str,
+        penalize_extra: bool = False,
+    ) -> dict[str, Any]:
         return {"scoring": scoring}
 
 

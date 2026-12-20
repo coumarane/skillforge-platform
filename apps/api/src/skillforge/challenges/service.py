@@ -127,6 +127,7 @@ def update_version(
     options: list[dict[str, str]] | None,
     correct_option_ids: list[str] | None,
     scoring: str | None,
+    penalize_extra: bool | None,
     rubric_max: Decimal | None,
     skills: list[str] | None,
     tags: list[str] | None,
@@ -175,6 +176,7 @@ def update_version(
         if scoring is not None
         else str(first_config.get("scoring") or ("manual" if current["type_key"] in {"free_text", "scenario"} else "all_or_nothing"))
     )
+    next_penalize = penalize_extra if penalize_extra is not None else bool(first_config.get("penalizeExtra"))
     next_rubric = rubric_max if rubric_max is not None else Decimal(str(stored_criteria[0]["max_score"] if stored_criteria else "1"))
     next_author_notes = author_notes if author_notes is not None else str(first_config.get("authorNotes") or "")
     if criteria is not None:
@@ -197,7 +199,12 @@ def update_version(
     from skillforge.services import _attach_skills_and_tags, _rubric_rows
 
     spec = challenge_type(current["type_key"])
-    configuration = spec.authoring_payload(options=next_options, correct_option_ids=next_correct, scoring=next_scoring)
+    configuration = spec.authoring_payload(
+        options=next_options,
+        correct_option_ids=next_correct,
+        scoring=next_scoring,
+        penalize_extra=next_penalize,
+    )
     parsed = spec.parse_config(configuration)
     stored = parsed.model_dump(mode="json", by_alias=True)
     public_config = spec.public_projection(stored)

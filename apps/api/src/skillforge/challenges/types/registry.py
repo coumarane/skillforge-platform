@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -24,12 +24,13 @@ class ChallengeOption(ConfigModel):
 class ChoiceConfig(ConfigModel):
     options: list[ChallengeOption] = Field(default_factory=list, max_length=50)
     correct_option_ids: list[str] = Field(default_factory=list, max_length=50)
-    scoring: str = Field(default="all_or_nothing", max_length=64)
+    scoring: Literal["all_or_nothing", "proportional"] = "all_or_nothing"
+    penalize_extra: bool = False
 
 
 class TrueFalseConfig(ConfigModel):
     correct_boolean: bool | None = None
-    scoring: str = Field(default="all_or_nothing", max_length=64)
+    scoring: Literal["all_or_nothing"] = "all_or_nothing"
 
 
 class TextConfig(ConfigModel):
@@ -63,7 +64,14 @@ class ChallengeType(Protocol):
 
     def default_criteria(self, configuration: dict[str, Any], rubric_max: Decimal) -> list[CriterionDraft]: ...
 
-    def authoring_payload(self, *, options: list[dict[str, str]], correct_option_ids: list[str], scoring: str) -> dict[str, Any]: ...
+    def authoring_payload(
+        self,
+        *,
+        options: list[dict[str, str]],
+        correct_option_ids: list[str],
+        scoring: str,
+        penalize_extra: bool = False,
+    ) -> dict[str, Any]: ...
 
 
 _REGISTRY: dict[str, ChallengeType] = {}

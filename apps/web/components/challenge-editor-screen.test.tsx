@@ -349,4 +349,54 @@ describe("ChallengeEditorScreen", () => {
       });
     });
   });
+
+  it("saves proportional scoring and keeps the answer key out of the candidate preview", async () => {
+    const multiVersion = {
+      ...draftVersion,
+      type: "multiple_choice",
+      title: "Indexes",
+      instructionsMarkdown: "Choose both.",
+      publicConfig: { options: [{ id: "a", markdown: "B-tree" }, { id: "b", markdown: "Hash" }, { id: "c", markdown: "Heap" }] },
+      configuration: { correctOptionIds: ["a", "b"], scoring: "all_or_nothing", penalizeExtra: false },
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/challenges") {
+        return json({ data: [{ id: "c-1", slug: "indexes", title: "Indexes", type: "multiple_choice", state: "draft", versionId: "v-1", versionNumber: 1 }] });
+      }
+      if (path === "/api/v1/challenges/c-1") {
+        return json({ id: "c-1", slug: "indexes", versions: [{ id: "v-1", versionNumber: 1, state: "draft", type: "multiple_choice", title: "Indexes" }] });
+      }
+      if (path === "/api/v1/challenge-categories") return json({ data: [] });
+      if (path === "/api/v1/challenge-versions/v-1" && init?.method === "PATCH") return json({ ...multiVersion, version: 2 });
+      if (path === "/api/v1/challenge-versions/v-1") return json(multiVersion);
+      if (path === "/api/v1/challenge-versions/v-1:preview") {
+        return json({
+          id: "v-1",
+          type: "multiple_choice",
+          title: "Indexes",
+          instructionsMarkdown: "Choose both.",
+          publicConfig: multiVersion.publicConfig,
+          assets: [],
+        });
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    renderEditor();
+    const preview = await screen.findByRole("region", { name: "Candidate preview" });
+    expect(within(preview).queryByText(/correct/i)).toBeNull();
+    expect(await screen.findByDisplayValue("a,b")).toBeTruthy();
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText("Scoring"), "proportional");
+    await user.click(screen.getByLabelText("Penalize extra selections"));
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      const patched = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenge-versions/v-1" && call[1]?.method === "PATCH");
+      expect(JSON.parse(String(patched?.[1]?.body))).toMatchObject({
+        scoring: "proportional",
+        penalizeExtra: true,
+        correctOptionIds: ["a", "b"],
+      });
+    });
+  });
 });

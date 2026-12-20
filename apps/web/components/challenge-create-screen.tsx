@@ -11,7 +11,7 @@ import { RubricFields } from "@/components/rubric-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { notify } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { DIFFICULTIES, splitList } from "@/lib/challenge-metadata";
@@ -39,6 +39,8 @@ const schema = z
     optionB: z.string().trim().max(4000),
     optionC: z.string().trim().max(4000),
     correct: z.string(),
+    scoring: z.enum(["all_or_nothing", "proportional"]),
+    penalizeExtra: z.boolean(),
     criteria: z.array(
       z.object({
         key: z.string(),
@@ -97,6 +99,10 @@ function payload(values: Values) {
     body.options = options;
     body.correctOptionIds = values.type === "multiple_choice" ? values.correct.split(",").map((item) => item.trim()) : [values.correct];
   }
+  if (values.type === "multiple_choice") {
+    body.scoring = values.scoring;
+    body.penalizeExtra = values.scoring === "proportional" && values.penalizeExtra;
+  }
   if (values.type === "true_false") body.correctOptionIds = [values.correct];
   if (isRubricType(values.type)) {
     body.criteria = rubricPayload(values.criteria);
@@ -126,6 +132,8 @@ export function ChallengeCreateScreen() {
       optionB: "",
       optionC: "",
       correct: "a",
+      scoring: "all_or_nothing",
+      penalizeExtra: false,
       criteria: DEFAULT_RUBRIC.map((row) => ({ ...row })),
       authorNotes: "",
       difficulty: "intermediate",
@@ -218,6 +226,19 @@ export function ChallengeCreateScreen() {
                   ) : (
                     <Input {...form.register("correct")} />
                   )}
+                </Field>
+              </>
+            ) : null}
+            {type === "multiple_choice" ? (
+              <>
+                <Field label={challengeMessages.scoring} error={form.formState.errors.scoring?.message}>
+                  <Select {...form.register("scoring")}>
+                    <option value="all_or_nothing">{challengeMessages.scoringAllOrNothing}</option>
+                    <option value="proportional">{challengeMessages.scoringProportional}</option>
+                  </Select>
+                </Field>
+                <Field label={challengeMessages.penalizeExtra} hint={challengeMessages.penalizeExtraHint}>
+                  <Checkbox {...form.register("penalizeExtra")} />
                 </Field>
               </>
             ) : null}
