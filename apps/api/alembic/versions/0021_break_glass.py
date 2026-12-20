@@ -1,9 +1,9 @@
-"""Break-glass grants and organization-scoped elevated reads."""
+"""Break-glass grants, organization-scoped elevated reads, and MFA-bound platform sessions."""
 
 from alembic import op
 
-revision = "0008_break_glass"
-down_revision = "0007_audit_chain"
+revision = "0021_break_glass"
+down_revision = "0020_follow_up_notes"
 branch_labels = None
 depends_on = None
 
@@ -18,7 +18,11 @@ def upgrade() -> None:
           reason text NOT NULL,
           expires_at timestamptz NOT NULL,
           revoked_at timestamptz,
-          created_at timestamptz NOT NULL DEFAULT now()
+          created_at timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT break_glass_grants_reason_length CHECK (char_length(reason) BETWEEN 8 AND 500),
+          CONSTRAINT break_glass_grants_window CHECK (
+            expires_at > created_at AND expires_at <= created_at + interval '60 minutes'
+          )
         );
         CREATE INDEX break_glass_grants_user_org_idx
           ON break_glass_grants (user_id, organization_id, expires_at DESC);
@@ -34,8 +38,13 @@ def upgrade() -> None:
             user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
             AND current_setting('app.platform_admin', true) = 'on'
           );
-        GRANT SELECT, INSERT, UPDATE ON break_glass_grants TO skillforge_app;
+        -- A grant can be revoked, never extended or re-pointed.
+        GRANT SELECT, INSERT ON break_glass_grants TO skillforge_app;
+        GRANT UPDATE (revoked_at) ON break_glass_grants TO skillforge_app;
         REVOKE DELETE ON break_glass_grants FROM skillforge_app;
+
+        -- Set at sign-in from the ID token's amr claim. Platform permissions require it.
+        ALTER TABLE sessions ADD COLUMN mfa boolean NOT NULL DEFAULT false;
 
         CREATE FUNCTION skillforge_lookup_attempt_organization(p_attempt_id uuid)
         RETURNS uuid
@@ -91,4 +100,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise RuntimeError("downgrade of 0008_break_glass is irreversible")
+    raise RuntimeError("downgrade of 0021_break_glass is irreversible")

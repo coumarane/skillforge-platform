@@ -53,6 +53,8 @@ def test_a_new_organization_defaults_to_180_retention_days(client: TestClient) -
     assert body["retentionDays"] == 180
     assert body["region"] == "local"
     assert body["invitationTtlHours"] is None
+    assert body["privacyNoticeUrl"] == "https://example.test/privacy"
+    assert body["lawfulBasisNote"] == ""
     assert body["version"] == 1
 
 
@@ -162,6 +164,19 @@ def test_legal_hold_blocks_deletion_until_released(client: TestClient) -> None:
     assert released.json()["legalHold"] is False
     deleted = client.post(f"/api/v1/candidates/{candidate_id}:delete")
     assert deleted.status_code == 200, deleted.text
+
+
+def test_recruiter_and_candidate_cannot_change_legal_hold(client: TestClient) -> None:
+    candidate_id = _invite_candidate(client, "hold-scope@example.test")
+    login(client, "recruiter@acme.test")
+    assert client.post(f"/api/v1/candidates/{candidate_id}:hold").status_code == 403
+    assert client.post(f"/api/v1/candidates/{candidate_id}:release-hold").status_code == 403
+    login(client, "interviewer@acme.test")
+    assert client.post(f"/api/v1/candidates/{candidate_id}:hold").status_code == 403
+    assert client.post(f"/api/v1/candidates/{candidate_id}:release-hold").status_code == 403
+    session = _candidate_session(client)
+    assert session.post(f"/api/v1/candidates/{candidate_id}:hold").status_code in {403, 404}
+    assert session.post(f"/api/v1/candidates/{candidate_id}:release-hold").status_code in {403, 404}
 
 
 def test_a_candidate_session_cannot_read_organization_settings(client: TestClient) -> None:

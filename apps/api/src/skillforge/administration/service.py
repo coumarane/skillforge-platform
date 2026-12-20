@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -16,10 +15,6 @@ from skillforge.organizations.service import describe_organization
 from skillforge.services import audit, require
 
 MAX_BREAK_GLASS_MINUTES = 60
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
 
 
 def create_organization(session: Session, principal: dict[str, Any], *, slug: str, name: str, correlation_id: str) -> dict[str, Any]:
@@ -63,45 +58,6 @@ def list_organizations(session: Session, principal: dict[str, Any]) -> dict[str,
     return {"data": [describe_organization(dict(row)) for row in rows], "page": {"nextCursor": None, "limit": 50}}
 
 
-def suspend_organization(session: Session, principal: dict[str, Any], organization_id: UUID, correlation_id: str) -> dict[str, Any]:
-    from skillforge.identity import revoke_sessions
-
-    require(principal, "platform.organizations.manage")
-    apply_context(
-        session,
-        organization_id=str(organization_id),
-        user_id=str(principal["user_id"]),
-        candidate_id=None,
-        platform_admin=True,
-    )
-    row = session.execute(text("SELECT * FROM organizations WHERE id = :id"), {"id": organization_id}).mappings().first()
-    if row is None:
-        raise NotFound("organization not found")
-    session.execute(
-        text("UPDATE organizations SET status = 'suspended', updated_at = now() WHERE id = :id"),
-        {"id": organization_id},
-    )
-    revoke_sessions(
-        session,
-        user_id=None,
-        organization_id=organization_id,
-        reason="organization_suspended",
-        actor_user_id=principal["user_id"],
-        correlation_id=correlation_id,
-    )
-    audit(
-        session,
-        organization_id=None,
-        actor_user_id=principal["user_id"],
-        action="organization.suspended",
-        resource_type="organization",
-        resource_id=str(organization_id),
-        correlation_id=correlation_id,
-    )
-    refreshed = session.execute(text("SELECT * FROM organizations WHERE id = :id"), {"id": organization_id}).mappings().one()
-    return describe_organization(dict(refreshed))
-
-
 def open_break_glass(
     session: Session,
     principal: dict[str, Any],
@@ -128,12 +84,13 @@ def open_break_glass(
     if organization is None:
         raise NotFound("organization not found")
     grant_id = uuid7()
-    expires_at = _now() + timedelta(minutes=duration_minutes)
-    session.execute(
+    # The database clock sets both ends of the window, so the 60-minute check constraint holds exactly.
+    expires_at = session.execute(
         text(
             """
             INSERT INTO break_glass_grants (id, user_id, organization_id, reason, expires_at)
-            VALUES (:id, :user_id, :organization_id, :reason, :expires_at)
+            VALUES (:id, :user_id, :organization_id, :reason, now() + make_interval(mins => :minutes))
+            RETURNING expires_at
             """
         ),
         {
@@ -141,9 +98,9 @@ def open_break_glass(
             "user_id": principal["user_id"],
             "organization_id": organization_id,
             "reason": reason.strip(),
-            "expires_at": expires_at,
+            "minutes": duration_minutes,
         },
-    )
+    ).scalar_one()
     audit(
         session,
         organization_id=None,

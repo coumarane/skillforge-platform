@@ -32,3 +32,12 @@ def test_branding_rejects_html_and_a_bad_accent() -> None:
         PatchOrganizationRequest(version=1, branding={"accentColor": "red"})
     with pytest.raises(ValidationError):
         PatchOrganizationRequest(version=1, branding={"candidateFacingName": "<b>Acme</b>"})
+
+
+def test_privacy_fields_accept_empty_values_and_reject_html_or_a_bad_url() -> None:
+    PatchOrganizationRequest(version=1, privacyNoticeUrl="", lawfulBasisNote="")
+    PatchOrganizationRequest(version=1, privacyNoticeUrl="https://acme.example/privacy", lawfulBasisNote="Hiring screen")
+    with pytest.raises(ValidationError):
+        PatchOrganizationRequest(version=1, privacyNoticeUrl="javascript:alert(1)")
+    with pytest.raises(ValidationError):
+        PatchOrganizationRequest(version=1, lawfulBasisNote="<em>consent</em>")

@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from skillforge.db import apply_context
-from skillforge.errors import Conflict, NotFound, ValidationFailed
+from skillforge.errors import Conflict, NotFound, PermissionDenied, ValidationFailed
 from skillforge.schemas import PatchOrganizationRequest
 
 
@@ -66,9 +66,27 @@ def select_organization(session: Session, principal: dict[str, Any], organizatio
     return describe_membership(chosen)
 
 
+def _settings_document(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value:
+        decoded = json.loads(value)
+        return decoded if isinstance(decoded, dict) else {}
+    return {}
+
+
+def privacy_fields(settings: Any) -> tuple[str, str]:
+    """Read the recorded notice URL and staff-only purpose note. Empty values are allowed."""
+    document = _settings_document(settings)
+    url = document.get("privacyNoticeUrl", document.get("privacy_notice_url", ""))
+    note = document.get("lawfulBasisNote", document.get("lawful_basis_note", ""))
+    return (str(url) if url else "", str(note) if note else "")
+
+
 def describe_organization(row: dict[str, Any]) -> dict[str, Any]:
     branding = row["branding"] if isinstance(row["branding"], dict) else {}
     quotas = row["quotas"] if isinstance(row["quotas"], dict) else {}
+    privacy_notice_url, lawful_basis_note = privacy_fields(row.get("settings"))
     return {
         "id": str(row["id"]),
         "slug": row["slug"],
@@ -79,6 +97,8 @@ def describe_organization(row: dict[str, Any]) -> dict[str, Any]:
         "invitationTtlHours": row["invitation_ttl_hours"],
         "branding": branding,
         "quotas": quotas,
+        "privacyNoticeUrl": privacy_notice_url,
+        "lawfulBasisNote": lawful_basis_note,
         "version": row["version"],
     }
 
@@ -89,7 +109,7 @@ def _organization_row(session: Session, organization_id: UUID) -> dict[str, Any]
             text(
                 """
             SELECT id, slug, name, status, region, retention_days, invitation_ttl_hours,
-                   branding, quotas, version
+                   branding, quotas, settings, version
             FROM organizations
             WHERE id = :id
             """
@@ -114,6 +134,61 @@ def get_organization(session: Session, principal: dict[str, Any], organization_i
     if row is None:
         raise NotFound("not found")
     return describe_organization(row)
+
+
+def suspend_organization(
+    session: Session,
+    principal: dict[str, Any],
+    organization_id: UUID,
+    correlation_id: str,
+) -> dict[str, Any]:
+    """Suspend an organization, revoke its sessions, and keep the audit trail."""
+    from skillforge.identity import revoke_sessions
+    from skillforge.services import audit, require
+
+    require(principal, "platform.organizations.manage")
+    if not principal.get("platform_admin"):
+        raise PermissionDenied("missing permission platform.organizations.manage")
+    apply_context(
+        session,
+        organization_id=str(organization_id),
+        user_id=str(principal["user_id"]),
+        candidate_id=None,
+        platform_admin=True,
+    )
+    row = _organization_row(session, organization_id)
+    if row is None:
+        raise NotFound("not found")
+    if row["status"] == "suspended":
+        raise Conflict("organization is already suspended")
+    if row["status"] != "active":
+        raise Conflict("only an active organization can be suspended")
+    session.execute(
+        text("UPDATE organizations SET status = 'suspended', updated_at = now(), version = version + 1 WHERE id = :id"),
+        {"id": organization_id},
+    )
+    revoked = revoke_sessions(
+        session,
+        user_id=None,
+        organization_id=organization_id,
+        reason="organization_suspended",
+        actor_user_id=principal["user_id"],
+        correlation_id=correlation_id,
+    )
+    audit(
+        session,
+        organization_id=organization_id,
+        actor_user_id=principal["user_id"],
+        action="organization.suspended",
+        resource_type="organization",
+        resource_id=str(organization_id),
+        correlation_id=correlation_id,
+        metadata={"sessionsRevoked": revoked},
+    )
+    updated = _organization_row(session, organization_id)
+    if updated is None:
+        raise NotFound("not found")
+    return describe_organization(updated)
 
 
 def update_organization(
@@ -144,6 +219,13 @@ def update_organization(
     invitation_ttl_hours = current["invitation_ttl_hours"] if "invitation_ttl_hours" not in changed else body.invitation_ttl_hours
     quotas = current["quotas"] if "quotas" not in changed else (body.quotas.model_dump(mode="json", by_alias=True, exclude_none=True) if body.quotas else {})
     branding = current["branding"] if "branding" not in changed else (body.branding.model_dump(mode="json", by_alias=True) if body.branding else {})
+    settings = dict(_settings_document(current.get("settings")))
+    if "privacy_notice_url" in changed:
+        settings["privacyNoticeUrl"] = body.privacy_notice_url or ""
+        settings.pop("privacy_notice_url", None)
+    if "lawful_basis_note" in changed:
+        settings["lawfulBasisNote"] = body.lawful_basis_note or ""
+        settings.pop("lawful_basis_note", None)
     updated = (
         session.execute(
             text(
@@ -154,11 +236,12 @@ def update_organization(
                 invitation_ttl_hours = :invitation_ttl_hours,
                 quotas = CAST(:quotas AS jsonb),
                 branding = CAST(:branding AS jsonb),
+                settings = CAST(:settings AS jsonb),
                 version = version + 1,
                 updated_at = now()
             WHERE id = :id AND version = :version
             RETURNING id, slug, name, status, region, retention_days, invitation_ttl_hours,
-                      branding, quotas, version
+                      branding, quotas, settings, version
             """
             ),
             {
@@ -169,6 +252,7 @@ def update_organization(
                 "invitation_ttl_hours": invitation_ttl_hours,
                 "quotas": json.dumps(quotas),
                 "branding": json.dumps(branding),
+                "settings": json.dumps(settings),
             },
         )
         .mappings()

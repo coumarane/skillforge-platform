@@ -1,5 +1,4 @@
 import json
-from decimal import Decimal
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -7,14 +6,16 @@ import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from skillforge.administration.api import router as administration_router
+from skillforge.assessments.api import router as assessments_router
 from skillforge.audit.api import router as audit_router
 from skillforge.authorization import SESSION_COOKIE, public, requires, signed_in
 from skillforge.candidates.api import router as candidates_router
+from skillforge.challenges.api import router as challenges_router
 from skillforge.config import get_settings
 from skillforge.db import get_engine, get_session
 from skillforge.errors import SkillForgeError
@@ -27,21 +28,26 @@ from skillforge.organizations import (
     select_organization,
     set_legal_hold,
     staff_memberships,
+    suspend_organization,
     update_organization,
 )
 from skillforge.organizations.api import router as organizations_router
+from skillforge.organizations.teams_api import router as teams_router
 from skillforge.rate_limit import client_ip, hit
 from skillforge.schemas import (
+    BatchInvitationRequest,
     CandidateHoldResponse,
     ChooseOrganizationRequest,
     CreateChallengeRequest,
-    CreateEventRequest,
     CreateInvitationRequest,
     DevLoginRequest,
+    FollowUpNoteRequest,
     ManualReviewRequest,
     ObservationRequest,
     OrganizationResponse,
+    PatchAssignmentRequest,
     PatchOrganizationRequest,
+    PublishReportRequest,
     RedeemInvitationRequest,
     SaveDraftRequest,
     StaffInvitationLoginRequest,
@@ -49,24 +55,29 @@ from skillforge.schemas import (
     WorkspaceRequest,
 )
 from skillforge.services import (
+    add_follow_up_note,
     add_manual_review,
     candidate_view,
     create_challenge,
-    create_event_with_item,
     dev_login,
     erase_candidate,
     export_candidate,
     invite_candidate,
+    invite_candidates_batch,
+    list_follow_up_notes,
+    list_item_evaluations,
     open_observation,
     publish_report,
     publish_version,
     read_report,
     redeem_invitation,
+    report_csv,
     request_workspace,
     save_draft,
     set_observation,
     start_attempt,
     submit_attempt,
+    update_assignment_accommodation,
 )
 from skillforge.validation import validation_errors
 
@@ -114,8 +125,11 @@ def create_app() -> FastAPI:
 
 app = create_app()
 app.include_router(organizations_router)
+app.include_router(teams_router)
 app.include_router(candidates_router)
+app.include_router(challenges_router)
 app.include_router(audit_router)
+app.include_router(assessments_router)
 app.include_router(administration_router)
 
 
@@ -272,6 +286,16 @@ def get_organization_route(organization_id: UUID, actor: dict = signed_in(), ses
     return get_organization(session, actor, organization_id)
 
 
+@app.post("/api/v1/organizations/{organization_id}:suspend", response_model=OrganizationResponse)
+def suspend_organization_route(
+    organization_id: UUID,
+    request: Request,
+    actor: dict = requires("platform.organizations.manage"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return suspend_organization(session, actor, organization_id, cid(request))
+
+
 @app.patch("/api/v1/organizations/{organization_id}", response_model=OrganizationResponse)
 def patch_organization_route(
     organization_id: UUID,
@@ -319,31 +343,31 @@ def post_challenge(body: CreateChallengeRequest, request: Request, actor: dict =
         title=body.title,
         instructions=body.instructions_markdown,
         difficulty=body.difficulty,
+        estimated_duration_seconds=body.estimated_duration_seconds,
         options=[option.model_dump(by_alias=True) for option in body.options],
         correct_option_ids=body.correct_option_ids,
         scoring=body.scoring,
+        penalize_extra=body.penalize_extra,
         rubric_max=body.rubric_max,
+        skills=body.skills,
+        tags=body.tags,
+        category_id=body.category_id,
+        criteria=[item.model_dump(mode="json", by_alias=False) for item in body.criteria],
+        author_notes=body.author_notes,
         correlation_id=cid(request),
     )
+
+
+@app.get("/api/v1/challenge-versions/{version_id}")
+def get_challenge_version(version_id: UUID, actor: dict = requires("challenges.read"), session: Session = Depends(get_session)) -> dict:
+    from skillforge.challenges.service import get_version
+
+    return get_version(session, actor, version_id)
 
 
 @app.post("/api/v1/challenge-versions/{version_id}:publish")
 def post_publish(version_id: UUID, request: Request, actor: dict = requires("challenges.publish"), session: Session = Depends(get_session)) -> dict:
     return publish_version(session, actor, version_id, cid(request))
-
-
-@app.post("/api/v1/events")
-def post_event(body: CreateEventRequest, request: Request, actor: dict = requires("assessments.schedule"), session: Session = Depends(get_session)) -> dict:
-    return create_event_with_item(
-        session,
-        actor,
-        version_id=body.challenge_version_id,
-        title=body.title,
-        duration_seconds=body.duration_seconds,
-        window_start=body.window_start,
-        window_end=body.window_end,
-        correlation_id=cid(request),
-    )
 
 
 def _idempotent(request: Request, session: Session, actor: dict, body: dict, compute):
@@ -372,6 +396,43 @@ def post_invitation(
             accommodation_seconds=body.accommodation_seconds,
             correlation_id=cid(request),
         ),
+    )
+
+
+@app.post("/api/v1/invitations:batch")
+def post_invitation_batch(
+    body: BatchInvitationRequest, request: Request, actor: dict = requires("assessments.invite"), session: Session = Depends(get_session)
+) -> JSONResponse:
+    payload = body.model_dump(mode="json", by_alias=True)
+    return _idempotent(
+        request,
+        session,
+        actor,
+        payload,
+        lambda: invite_candidates_batch(
+            session,
+            actor,
+            event_id=body.event_id,
+            rows=[row.model_dump() for row in body.rows],
+            correlation_id=cid(request),
+        ),
+    )
+
+
+@app.patch("/api/v1/assignments/{assignment_id}")
+def patch_assignment(
+    assignment_id: UUID,
+    body: PatchAssignmentRequest,
+    request: Request,
+    actor: dict = requires("assessments.invite"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return update_assignment_accommodation(
+        session,
+        actor,
+        assignment_id,
+        body.accommodation_seconds,
+        correlation_id=cid(request),
     )
 
 
@@ -411,11 +472,39 @@ def put_draft(
 def post_submit(attempt_id: UUID, request: Request, actor: dict = requires("attempts.take"), session: Session = Depends(get_session)) -> JSONResponse:
     def compute():
         result = submit_attempt(session, actor, attempt_id, correlation_id=cid(request))
-        if isinstance(result.get("scoreTotal"), Decimal):
-            result["scoreTotal"] = float(result["scoreTotal"])
         return json.loads(json.dumps(result, default=str))
 
     return _idempotent(request, session, actor, {"attemptId": str(attempt_id)}, compute)
+
+
+@app.get("/api/v1/attempts/{attempt_id}/items/{item_id}/evaluations")
+def get_item_evaluations(
+    attempt_id: UUID,
+    item_id: UUID,
+    actor: dict = requires("assessments.score", "assessments.monitor"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return list_item_evaluations(session, actor, attempt_id, item_id)
+
+
+@app.get("/api/v1/attempts/{attempt_id}/notes")
+def get_follow_up_notes(
+    attempt_id: UUID,
+    actor: dict = requires("assessments.score", "assessments.monitor"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return list_follow_up_notes(session, actor, attempt_id)
+
+
+@app.post("/api/v1/attempts/{attempt_id}/notes")
+def post_follow_up_note(
+    attempt_id: UUID,
+    body: FollowUpNoteRequest,
+    request: Request,
+    actor: dict = requires("assessments.score"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return add_follow_up_note(session, actor, attempt_id=attempt_id, body=body.body, correlation_id=cid(request))
 
 
 @app.post("/api/v1/manual-reviews")
@@ -425,6 +514,7 @@ def post_review(body: ManualReviewRequest, request: Request, actor: dict = requi
         actor,
         attempt_id=body.attempt_id,
         item_id=body.item_id,
+        criterion_id=body.criterion_id,
         score=body.score,
         comments=body.comments,
         correlation_id=cid(request),
@@ -432,13 +522,20 @@ def post_review(body: ManualReviewRequest, request: Request, actor: dict = requi
 
 
 @app.post("/api/v1/attempts/{attempt_id}/report:publish")
-def post_report(attempt_id: UUID, request: Request, actor: dict = requires("reports.publish"), session: Session = Depends(get_session)) -> JSONResponse:
+def post_report(
+    attempt_id: UUID,
+    request: Request,
+    actor: dict = requires("reports.publish"),
+    session: Session = Depends(get_session),
+    body: PublishReportRequest | None = None,
+) -> JSONResponse:
+    included = [] if body is None else [str(review_id) for review_id in body.included_review_ids]
     return _idempotent(
         request,
         session,
         actor,
-        {"attemptId": str(attempt_id)},
-        lambda: publish_report(session, actor, attempt_id, cid(request)),
+        {"attemptId": str(attempt_id), "includedReviewIds": included},
+        lambda: publish_report(session, actor, attempt_id, cid(request), included_review_ids=included),
     )
 
 
@@ -447,9 +544,19 @@ def get_report(attempt_id: UUID, actor: dict = requires("reports.read"), session
     return read_report(session, actor, attempt_id)
 
 
+@app.get("/api/v1/attempts/{attempt_id}/report.csv")
+def get_report_csv(attempt_id: UUID, actor: dict = requires("reports.read"), session: Session = Depends(get_session)) -> PlainTextResponse:
+    return PlainTextResponse(report_csv(session, actor, attempt_id), media_type="text/csv")
+
+
 @app.post("/api/v1/candidates/{candidate_id}:export")
-def post_export(candidate_id: UUID, actor: dict = requires("candidates.export"), session: Session = Depends(get_session)) -> dict:
-    return export_candidate(session, actor, candidate_id)
+def post_export(
+    candidate_id: UUID,
+    request: Request,
+    actor: dict = requires("candidates.export"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return export_candidate(session, actor, candidate_id, cid(request))
 
 
 @app.post("/api/v1/candidates/{candidate_id}:delete")

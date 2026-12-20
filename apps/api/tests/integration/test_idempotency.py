@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from tests.helpers import login
+from tests.helpers import drain_evaluations, login
 
 from skillforge.db import get_migration_engine
 
@@ -162,7 +162,8 @@ def test_submit_replay_returns_the_first_response(client: TestClient) -> None:
     second = client.post(f"/api/v1/attempts/{attempt_id}:submit", headers=headers)
     assert first.status_code == 200, first.text
     assert second.json() == first.json()
-    assert first.json()["scoreTotal"] == 1.0
+    assert first.json()["state"] == "submitted"
+    assert "scoreTotal" not in first.json()
 
 
 def test_report_publish_replay_returns_the_first_response(client: TestClient) -> None:
@@ -188,6 +189,7 @@ def test_report_publish_replay_returns_the_first_response(client: TestClient) ->
     assert saved.status_code == 200, saved.text
     submitted = client.post(f"/api/v1/attempts/{attempt_id}:submit")
     assert submitted.status_code == 200, submitted.text
+    drain_evaluations()
     login(client, "recruiter@acme.test")
     headers = {"idempotency-key": "report-1"}
     first = client.post(f"/api/v1/attempts/{attempt_id}/report:publish", headers=headers)

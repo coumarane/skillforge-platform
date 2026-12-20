@@ -112,11 +112,10 @@ Unhandled exceptions become a problem document with status 500 and a correlation
 | --- | --- |
 | `NotFound` | 404 |
 | `PermissionDenied` | 403 |
-| `Conflict` | 409 |
+| `Conflict` | 409, including a stale draft `draftVersion` or organization `version` |
 | `ValidationFailed` | 422 |
 | `IdempotencyKeyReuse` | 422 `urn:skillforge:problem:idempotency-key-reuse` |
 | `DeadlinePassed` | 409 |
-| `PreconditionFailed` | 412 for stale `version` |
 
 422 payloads include `errors: [{ "pointer": "/weight", "detail": "must be > 0" }]`.
 
@@ -136,8 +135,8 @@ Task payloads contain ids, never a submission body and never a token. The worker
 
 A beat schedule runs:
 
-- Attempt expiry, every 15 seconds.
-- Outbox dispatch, every 2 seconds, in addition to a `NOTIFY` wakeup if we add it. Polling is acceptable at Phase 1 volume.
+- Attempt expiry, every 15 seconds. The task lists due `in_progress` attempts and expires each one once.
+- Outbox dispatch, every 2 seconds, in addition to a `NOTIFY` wakeup if we add it. Polling is acceptable at Phase 1 volume. Invitation mail and evaluation scoring both leave unpublished outbox rows until the worker succeeds.
 - Retention, hourly.
 - Workspace reconcile, Phase 2, every minute, plus the five-minute orphan scan.
 

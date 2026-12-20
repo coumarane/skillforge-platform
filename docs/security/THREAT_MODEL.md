@@ -64,7 +64,7 @@ Severity is the design priority: **Critical** must be mitigated before the featu
 | T-17 | Supply-chain compromise of a dependency or base image | Tampering | High | Lockfiles, digest pins, scanning, SBOM, pinned Actions | 1 |
 | T-18 | Log or trace leakage of answers or tokens | Information disclosure | High | Redaction filter, tests that a known token does not appear in log capture | 1 |
 | T-19 | Audit log alteration | Repudiation | High | Application role has `SELECT` only on `audit_events`. Appends lock `audit_chain_heads` and write through `skillforge_append_audit`. Hash version 2 covers every stored field. Triggers refuse `UPDATE` and `DELETE`. `POST /audit-events:verify` and `skillforge audit verify` recompute the chain. | 1 |
-| T-20 | Platform admin browses candidate content | Information disclosure | High | Platform permissions grant no candidate read. `GET /attempts/{id}/submissions` requires an unexpired `break_glass_grants` row, sets `app.break_glass` for that organization only, and writes the grant audit row before any elevated read. Denial without a grant is audited. Local Keycloak requires OTP for the seeded platform administrator. | 1 |
+| T-20 | Platform admin browses candidate content | Information disclosure | High | Platform permissions grant no candidate read. `GET /attempts/{id}/submissions` requires an unexpired `break_glass_grants` row, sets `app.break_glass` for that organization only, and writes the grant audit row before any elevated read. Denial without a grant is audited. Grants last at most 60 minutes and the database refuses to extend them. Platform permissions require an MFA sign-in, checked by SkillForge from the ID token `amr` claim, not only by the identity provider. Local Keycloak tags password and OTP steps and the seeded platform administrator has an OTP credential. | 1 |
 | T-21 | Clock tampering to extend an attempt | Tampering | High | Server deadline, client clock ignored | 1 |
 | T-22 | Stale published challenge mutated | Tampering | High | Trigger plus digest, test update fails | 1 |
 | T-23 | Outbox replay double-scores | Tampering | Medium | Idempotent evaluation on attempt id, latest success wins without summing duplicates | 1 |
@@ -116,7 +116,7 @@ Severity is the design priority: **Critical** must be mitigated before the featu
 | Test | Threats |
 | --- | --- |
 | RLS and candidate-scope integration suite | T-03, T-04, T-27 |
-| Route permission inventory (`apps/api/tests/test_authorization.py`, `tests/integration/test_authorization_matrix.py`) | T-03, T-20, T-37 |
+| Route permission inventory and role matrix, including signed-in session routes and the examination-shell attempt read (`apps/api/tests/test_authorization.py`, `tests/integration/test_authorization_matrix.py`) | T-03, T-20, T-37 |
 | Immutability trigger test | T-22 |
 | Deadline test with a skewed client fixture | T-21 |
 | Log redaction test | T-18 |

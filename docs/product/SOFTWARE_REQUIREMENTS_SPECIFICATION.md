@@ -276,7 +276,7 @@ The registry shall be able to accept the types below. Implementation phases are 
 | FR-REP-002 | The report shall group scores by skill where criteria declare skills. | 1 |
 | FR-REP-003 | The report shall include interviewer comments that the publisher chose to include. | 1 |
 | FR-REP-004 | Strengths and weaknesses shall be listings of high- and low-scoring skills, computed from published scores, and labeled as descriptive. | 1 |
-| FR-REP-005 | Organization statistics shall cover completion counts, duration, and score distribution for a template. They shall not rank humans into a hiring shortlist automatically. | 1 basic; 4 richer |
+| FR-REP-005 | Organization statistics shall cover completion counts, duration, and score distribution for a template. They shall not rank humans into a hiring shortlist automatically. Phase 1 exposes `GET /assessments/{id}/completion`. | 1 basic; 4 richer |
 | FR-REP-006 | CSV export of scores shall be available to `reports.read`. | 1 |
 | FR-REP-007 | PDF export shall be available. | 4 |
 | FR-REP-008 | Radar charts shall visualize skill groups for a single candidate. | 4, with the chart component; a table satisfies Phase 1 |

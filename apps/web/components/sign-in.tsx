@@ -9,11 +9,14 @@ const LOGIN_ERRORS: Record<string, string> = {
   expired: "Your sign-in attempt expired. Please try again.",
   no_account: "Your identity is valid, but there is no SkillForge account for it. Ask your organization administrator for access.",
   no_membership: "Your account is not active in any organization. Ask your organization administrator for access.",
+  mfa_required: "Platform administration needs a second factor. Sign in again with your one-time code.",
   invalid_token: "The identity provider's response could not be verified. Please try again.",
   token_exchange_failed: "The identity provider rejected the sign-in. Please try again.",
   provider_unavailable: "The identity provider is unavailable. Please try again shortly.",
   provider_error: "The identity provider reported an error. Please try again.",
   provider_misconfigured: "Sign-in is misconfigured. Contact your administrator.",
+  invitation_invalid: "This staff invitation is invalid, expired, used or revoked.",
+  invitation_email_mismatch: "Sign in with the invited email address. The verified email must match the invitation.",
 };
 
 export function SignIn({ error, returnTo = "/" }: { error?: string | null; returnTo?: string }) {

@@ -32,9 +32,20 @@ class Settings(BaseSettings):
     invitation_ttl_hours: int = Field(default=72, alias="INVITATION_TTL_HOURS")
     member_invitation_ttl_hours: int = Field(default=168, alias="MEMBER_INVITATION_TTL_HOURS")
     session_ttl_hours: int = Field(default=12, alias="SESSION_TTL_HOURS")
+    # RFC 8176 amr values that count as a second factor for platform administrators.
+    platform_admin_mfa_amr: str = Field(default="otp,hwk,swk,mfa", alias="PLATFORM_ADMIN_MFA_AMR")
     cors_origins: str = Field(default="http://localhost:3000", alias="SKILLFORGE_CORS_ORIGINS")
     rate_limit_login_per_minute: int = Field(default=20, alias="RATE_LIMIT_LOGIN_PER_MINUTE")
     rate_limit_redeem_per_minute: int = Field(default=10, alias="RATE_LIMIT_REDEEM_PER_MINUTE")
+    s3_endpoint: str = Field(default="", alias="SKILLFORGE_S3_ENDPOINT")
+    s3_access_key: str = Field(default="", alias="SKILLFORGE_S3_ACCESS_KEY")
+    s3_secret_key: str = Field(default="", alias="SKILLFORGE_S3_SECRET_KEY")
+    s3_assets_bucket: str = Field(default="skillforge-assets", alias="SKILLFORGE_S3_ASSETS_BUCKET")
+    s3_confidential_bucket: str = Field(default="skillforge-confidential", alias="SKILLFORGE_S3_CONFIDENTIAL_BUCKET")
+    smtp_host: str = Field(default="", alias="SKILLFORGE_SMTP_HOST")
+    smtp_port: int = Field(default=1025, alias="SKILLFORGE_SMTP_PORT")
+    smtp_from: str = Field(default="no-reply@skillforge.test", alias="SKILLFORGE_SMTP_FROM")
+    mail_key: str = Field(default="", alias="SKILLFORGE_MAIL_KEY")
 
     def model_post_init(self, _context: object) -> None:
         if self.env == "production" and (not self.session_secret or self.dev_login_enabled):

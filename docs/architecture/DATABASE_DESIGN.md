@@ -96,6 +96,10 @@ Invitation-only candidates may have a user row with `issuer = 'urn:skillforge:in
 
 `id`, `slug` unique, `name`, `status` in `active | suspended | archived`, `region`, `retention_days` default 180, `invitation_ttl_hours` nullable, `branding jsonb`, `quotas jsonb`, `settings jsonb`, `version`, timestamps.
 
+`settings.privacyNoticeUrl` and `settings.lawfulBasisNote` are the recorded privacy notice URL and the staff-only purpose note. Empty values are allowed. The note is not mailed and is not legal advice.
+
+A suspended organization rejects new staff sessions, invitation redemption, and new attempts. `skillforge_organization_status(id)` returns only the status so a candidate session can learn that its organization is no longer active.
+
 ### 3.3 `organization_memberships`
 
 `id`, `organization_id`, `user_id`, `status` in `invited | active | suspended | removed`, timestamps.
@@ -120,7 +124,7 @@ Platform Administrator is a role on a membership to a designated platform organi
 
 `teams(id, organization_id, name, timestamps)`, unique `(organization_id, name)`.
 
-`team_members(team_id, membership_id, organization_id)`, primary key `(team_id, membership_id)`.
+`team_members(team_id, membership_id, organization_id)`, primary key `(team_id, membership_id)`. A membership from another organization cannot be inserted: the service looks the membership up under the active organization, and RLS hides every other tenant's rows.
 
 ### 3.6 `sessions`
 
@@ -175,6 +179,7 @@ Unique index `(organization_id, email)` where `status <> 'deleted'` and `email` 
 | `version_number` | Integer, unique per challenge |
 | `state` | `draft \| in_review \| published \| archived` |
 | `type_key` | Registry key |
+| `type_version` | Registry version recorded when the draft is created |
 | `title`, `summary` | |
 | `difficulty` | `beginner \| intermediate \| advanced \| expert` |
 | `estimated_duration_seconds` | |
@@ -192,7 +197,9 @@ A `BEFORE UPDATE` trigger rejects changes to content columns when `OLD.state` is
 
 `challenge_version_tags(challenge_version_id, tag_id, organization_id)`.
 
-`challenge_prerequisites(challenge_version_id, prerequisite_version_id, organization_id)`.
+`challenge_prerequisites(challenge_version_id, prerequisite_version_id, organization_id)`. Authors replace the set on a draft or in-review version. Forced row-level security keeps the rows staff-visible inside the organization. A freeze trigger rejects changes when the parent version is `published` or `archived`. Duplicate and new-version drafts copy the source set.
+
+Duplicate copies the latest published or archived version into a new challenge draft, including confidential assets. The source version stays published.
 
 `challenge_assets`:
 
@@ -201,10 +208,11 @@ A `BEFORE UPDATE` trigger rejects changes to content columns when `OLD.state` is
 | `id`, `challenge_version_id`, `organization_id` | |
 | `visibility` | `public \| confidential` |
 | `kind` | `starter \| resource \| setup \| test \| policy \| solution` |
-| `object_key`, `checksum_sha256`, `media_type`, `byte_size` | |
+| `bucket` | `skillforge-assets` or `skillforge-confidential`. Chosen by the API from `kind`. |
+| `object_key`, `checksum_sha256`, `media_type`, `byte_size` | The application generates the key. Clients never submit a raw key. |
 | timestamps | |
 
-Confidential kinds `test`, `policy`, and `solution` cannot be inserted with `visibility = public`. A check constraint enforces that.
+Confidential kinds `test`, `policy`, and `solution` cannot be inserted with `visibility = public`. A check constraint enforces that. Forced row-level security lets staff see every asset in the organization and lets a candidate session select only `public` rows. A freeze trigger rejects asset changes when the parent version is `published` or `archived`.
 
 `evaluation_criteria`:
 
@@ -218,21 +226,25 @@ Confidential kinds `test`, `policy`, and `solution` cannot be inserted with `vis
 | `required` | `boolean` |
 | `configuration` | `jsonb`. Confidential for objective answer keys. |
 
+A `BEFORE INSERT OR UPDATE OR DELETE` trigger rejects criteria changes when the parent `challenge_versions.state` is `published` or `archived`.
+
 ### 3.9 Assessments
 
 `assessments(id, organization_id, title, status draft|published|archived, duration_seconds, passing_threshold_percent nullable, randomize_order boolean, tools_policy text, documentation_policy text, version, timestamps)`.
 
 `assessment_items(id, assessment_id, challenge_version_id, organization_id, position, weight, mandatory)`.
 
-The item's `challenge_version_id` must reference a `published` version. Enforced in the service and with a trigger, because a foreign key cannot express "target row's state".
+If `randomize_order` is true, attempt start shuffles the items once and writes that order into `attempts.snapshot` and `attempt_items.position`. Reload keeps the stored order.
 
-`assessment_events(id, organization_id, assessment_id, mode asynchronous|live, window_start, window_end, status draft|scheduled|open|closed|cancelled, timestamps)`.
+The item's `challenge_version_id` must reference a `published` version. Enforced in the service and with a trigger, because a foreign key cannot express "target row's state". The same trigger rejects item inserts, updates, and deletes when the parent assessment is not `draft`. Prototype event creation inserts the assessment as `draft`, adds the item, then publishes the assessment.
 
-`assignments(id, organization_id, event_id, candidate_id, accommodation_seconds default 0, status pending|invited|accepted|in_progress|submitted|expired|cancelled, timestamps)`.
+`assessment_events(id, organization_id, assessment_id, mode asynchronous|live, window_start, window_end, status draft|scheduled|open|closed|cancelled, timestamps)`. Cancel sets `cancelled` and leaves submitted attempts in place. Close sets `closed` and writes `retention_delete_at` for candidates with no other open assignment. Reschedule updates the window only. Completion counts for a template read attempt states across that template's events. Submitted, expired and cancelled are counted separately. The response has no candidate ranking.
 
-Unique `(event_id, candidate_id)`.
+`assignments(id, organization_id, event_id, candidate_id, accommodation_seconds default 0, status pending|invited|accepted|in_progress|submitted|expired|cancelled, timestamps)`. The attempt snapshot copies `tools_policy` and `documentation_policy` at start. Later template edits do not change that frozen text. Staff with `assessments.invite` may raise `accommodation_seconds`. If the attempt is in progress and the new deadline is later, `attempts.server_deadline_at` moves to `server_started_at` plus snapshot duration plus the new accommodation. Candidate sessions cannot change the deadline.
 
-`invitations(id, organization_id, assignment_id unique, token_hash unique, expires_at, used_at, revoked_at, created_at)`.
+Unique `(event_id, candidate_id)`. A second invitation for that pair returns 409 and does not change the stored assignment.
+
+`invitations(id, organization_id, assignment_id unique, token_hash unique, expires_at, used_at, revoked_at, created_at)`. A batch invite commits each successful row on its own. A later failed address does not delete those assignment or invitation rows.
 
 ### 3.10 Attempts and scoring
 
@@ -245,7 +257,7 @@ Unique `(event_id, candidate_id)`.
 | `snapshot` | `jsonb` with `schema_version` |
 | `snapshot_digest` | |
 | `server_started_at`, `server_deadline_at`, `submitted_at` | |
-| `score_total`, `score_max` | Nullable until complete |
+| `score_total`, `score_max` | Nullable until every required criterion is scored. The total is the weighted rollup of official criterion scores. |
 | timestamps | |
 
 `attempt_items(id, attempt_id, organization_id, challenge_version_id, position, weight, mandatory, state not_started|in_progress|submitted|evaluated, draft jsonb, draft_version integer, score nullable)`.
@@ -254,17 +266,19 @@ Unique `(event_id, candidate_id)`.
 
 Small knowledge answers live in `payload`. Files live in the object store and `payload` holds the digest. A check requires one of payload or object key.
 
-`evaluations(id, attempt_item_id, criterion_id, organization_id, strategy_key, strategy_version, state queued|running|succeeded|failed|timed_out|cancelled, official boolean, advisory boolean, score, max_score, evidence jsonb, evidence_object_key, lease_expires_at, started_at, finished_at)`.
+`evaluations(id, attempt_item_id, criterion_id, organization_id, strategy_key, strategy_version, attempt_number, state queued|running|succeeded|failed|timed_out|cancelled, official boolean, advisory boolean, score, max_score, evidence jsonb, evidence_object_key, lease_expires_at, started_at, finished_at)`. Unique `(attempt_item_id, criterion_id, attempt_number)`. A retry inserts `attempt_number + 1` and keeps the earlier row. Staff read `score`, `max_score`, `strategy_key` and `strategy_version` for an attempt item. Candidate drafts do not store a trusted score.
 
 `official` and `advisory` cannot both be true. AI rows are `advisory = true`, `official = false`.
 
 `manual_reviews(id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments, rubric jsonb, created_at)`.
 
-The latest manual review for a criterion is official. Earlier rows stay.
+The latest manual review for a criterion is official. Earlier rows stay. Each insert stores `reviewer_user_id` and `created_at`. A second reviewer adds a row; the previous row is retained.
 
-`reports(id, attempt_id unique, organization_id, state draft|published, snapshot jsonb, published_at, published_by)`.
+`attempt_follow_up_notes(id, organization_id, attempt_id, author_user_id, body, created_at)`. Notes are append-only, staff-visible under forced row-level security, and never stored on the official score or the published snapshot. Candidate sessions cannot select the table.
 
-Publishing copies the scores into `reports.snapshot` so a later rescore does not rewrite a report the candidate already received. A rescore creates a new publication only through an explicit new report action; Phase 1 allows one published report. Reopening is a later story.
+`reports(id, attempt_id unique, organization_id, candidate_id, state draft|published, snapshot jsonb, published_at, published_by)`.
+
+When every required criterion is scored, the worker or the last manual review writes a `draft` report. The draft snapshot includes scores, skill groups and descriptive strength and weakness listings, and it leaves `comments` empty. Publishing copies the scores and the publisher's chosen official comments into `reports.snapshot` so a later rescore does not rewrite a report the candidate already received. Candidate sessions see only their own `published` row (`0017_report_drafts`). CSV export reads that published snapshot and does not store a second copy. A rescore creates a new publication only through an explicit new report action; Phase 1 allows one published report. Reopening is a later story.
 
 ### 3.11 Workspaces, outbox, idempotency, audit
 
@@ -274,7 +288,11 @@ Publishing copies the scores into `reports.snapshot` so a later rescore does not
 
 `workspace_events(id, workspace_id, organization_id, from_state, to_state, occurred_at, detail jsonb)` append-only.
 
-`outbox_messages(id, organization_id, event_type, payload jsonb, created_at, published_at, attempts integer)`.
+`outbox_messages(id, organization_id, event_type, payload jsonb, created_at, published_at, attempts integer, dead_lettered_at)`.
+
+Invitation mail uses `event_type = notification.invitation`. The payload holds an encrypted token until send succeeds, then the worker replaces it with recipient and template fields, including organization name, assessment title, retention days and the privacy notice URL when one is stored. The lawful basis note is not stored on the invitation payload. `skillforge_unpublished_invitation_mail()` returns unpublished invitation rows to the worker.
+
+Report-published mail uses `event_type = notification.report_published`. The payload holds the recipient, organization name and assessment title. `skillforge_unpublished_report_mail()` returns unpublished report rows to the worker.
 
 `idempotency_keys(key, organization_id, user_id, request_hash, status_code, response jsonb, created_at, expires_at)`, primary key `(organization_id, key)`. RLS limits each row to the current organization and the principal who created it, including a candidate session. Keys expire after 24 hours.
 
@@ -322,6 +340,10 @@ Additional indexes:
 | `outbox_messages(published_at)` where `published_at is null` | Dispatcher |
 | `evaluations(state, lease_expires_at)` where `state = 'running'` | Lease recovery |
 
+`skillforge_due_attempts()` (migration `0015_attempt_expiry`) returns due `in_progress` attempt ids to the worker. It is `SECURITY DEFINER` with a fixed `search_path`, executable only by `skillforge_app`, because the sweep has no tenant session. The worker then sets the organization and updates only rows that are still `in_progress` and past `server_deadline_at`. A second sweep finds nothing.
+
+`skillforge_unpublished_evaluations()` (migration `0016_evaluation_outbox`) returns unpublished `evaluation.requested` rows to the worker. It is `SECURITY DEFINER` with a fixed `search_path`, executable only by `skillforge_app`. The worker sets the organization from the outbox row, scores the attempt, and then sets `published_at`. After five failures it sets `dead_lettered_at`.
+
 Foreign keys are indexed on the referencing column. PostgreSQL does not do that automatically.
 
 ## 5. Tenant isolation and row-level security
@@ -353,7 +375,7 @@ CREATE POLICY t_tenant ON t
 
 `current_setting(..., true)` returns NULL when missing, the cast fails closed, and the policy matches nothing. That is the desired failure mode.
 
-Platform break-glass keeps the organization predicate and additionally requires `app.break_glass = 'on'` when `app.platform_admin = 'on'` and the caller has no active membership in that organization. A platform administrator who is also staff in the organization still reads through membership. Ordinary platform administration of the `organizations` table uses a dedicated policy on that table only, not a global bypass.
+Platform break-glass keeps the organization predicate and additionally requires `app.break_glass = 'on'` when `app.platform_admin = 'on'` and the caller has no active membership in that organization. A platform administrator who is also staff in the organization still reads through membership. `break_glass_grants` checks a reason of 8–500 characters and `expires_at <= created_at + 60 minutes`; the application role may update only `revoked_at`. `sessions.mfa` records whether the sign-in's `amr` claim named a second factor; platform permissions require it. Ordinary platform administration of the `organizations` table uses a dedicated policy on that table only, not a global bypass.
 
 `break_glass_grants(id, user_id, organization_id, reason, expires_at, revoked_at, created_at)` stores the reason and expiry. It does not store submission bodies.
 
@@ -398,6 +420,8 @@ For each candidate, in one transaction:
 - Delete confidential objects after the database commit succeeds, via outbox, so a crash retries deletion.
 - Set status `deleted`.
 - Insert an audit event with no email and no name.
+
+A candidate export reads that candidate's profile, assignments, final submissions and published report snapshots. It does not include another candidate, a draft report, or confidential challenge content. The export writes an audit row with the candidate id and no email.
 
 Organization deletion is the same job for every candidate, then the organization status becomes `archived`. Audit events for the organization are retained for the operator's legal period and are not dumped into a candidate export.
 

@@ -23,7 +23,8 @@ def get_audit_events(
     actor_user_id: UUID | None = Query(default=None, alias="actorUserId"),
     occurred_from: datetime | None = Query(default=None, alias="from"),
     occurred_to: datetime | None = Query(default=None, alias="to"),
-    actor: dict = requires("org.audit.read"),
+    organization_id: UUID | None = Query(default=None, alias="organizationId"),
+    actor: dict = requires("org.audit.read", "platform.audit.read"),
     session: Session = Depends(get_session),
 ) -> dict:
     return service.list_events(
@@ -36,6 +37,7 @@ def get_audit_events(
         actor_user_id=actor_user_id,
         occurred_from=occurred_from,
         occurred_to=occurred_to,
+        organization_id=organization_id,
     )
 
 

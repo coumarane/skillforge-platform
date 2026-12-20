@@ -52,23 +52,56 @@ EXPECTED_ROUTES = {
     "PATCH /api/v1/organizations/{organization_id}": "org.settings.manage",
     "POST /api/v1/candidates/{candidate_id}:hold": "candidates.delete",
     "POST /api/v1/candidates/{candidate_id}:release-hold": "candidates.delete",
+    "GET /api/v1/challenges": "challenges.read",
+    "GET /api/v1/challenges/{challenge_id}": "challenges.read",
     "POST /api/v1/challenges": "challenges.write",
+    "GET /api/v1/challenge-versions/{version_id}": "challenges.read",
+    "PATCH /api/v1/challenge-versions/{version_id}": "challenges.write",
+    "GET /api/v1/challenge-versions/{version_id}:preview": "challenges.write",
     "POST /api/v1/challenge-versions/{version_id}:publish": "challenges.publish",
+    "POST /api/v1/challenge-versions/{version_id}:submit-review": "challenges.write",
+    "POST /api/v1/challenge-versions/{version_id}:archive": "challenges.publish",
+    "POST /api/v1/challenges/{challenge_id}/versions": "challenges.write",
+    "POST /api/v1/challenges/{challenge_id}:duplicate": "challenges.write",
+    "PUT /api/v1/challenge-versions/{version_id}/prerequisites": "challenges.write",
+    "POST /api/v1/challenge-versions/{version_id}/assets": "challenges.write",
+    "GET /api/v1/assets/{asset_id}": "challenges.read | attempts.take",
+    "GET /api/v1/challenge-categories": "challenges.read",
+    "POST /api/v1/challenge-categories": "challenges.write",
+    "GET /api/v1/assessments": "assessments.read",
+    "POST /api/v1/assessments": "assessments.write",
+    "GET /api/v1/assessments/{assessment_id}": "assessments.read",
+    "GET /api/v1/assessments/{assessment_id}/completion": "assessments.monitor",
+    "PATCH /api/v1/assessments/{assessment_id}": "assessments.write",
+    "POST /api/v1/assessments/{assessment_id}/items": "assessments.write",
+    "GET /api/v1/events": "assessments.read",
     "POST /api/v1/events": "assessments.schedule",
+    "GET /api/v1/events/{event_id}": "assessments.read",
+    "GET /api/v1/events/{event_id}/assignments": "assessments.monitor",
+    "POST /api/v1/events/{event_id}:open": "assessments.schedule",
+    "POST /api/v1/events/{event_id}:close": "assessments.schedule",
+    "POST /api/v1/events/{event_id}:cancel": "assessments.schedule",
+    "POST /api/v1/events/{event_id}:reschedule": "assessments.schedule",
     "POST /api/v1/invitations": "assessments.invite",
+    "POST /api/v1/invitations:batch": "assessments.invite",
+    "PATCH /api/v1/assignments/{assignment_id}": "assessments.invite",
     "POST /api/v1/attempts": "attempts.take",
     "GET /api/v1/attempts/{attempt_id}": "attempts.take | assessments.monitor | assessments.score",
     "PUT /api/v1/attempts/{attempt_id}/items/{item_id}/draft": "attempts.take",
     "POST /api/v1/attempts/{attempt_id}:submit": "attempts.take",
+    "GET /api/v1/attempts/{attempt_id}/items/{item_id}/evaluations": "assessments.score | assessments.monitor",
+    "GET /api/v1/attempts/{attempt_id}/notes": "assessments.score | assessments.monitor",
+    "POST /api/v1/attempts/{attempt_id}/notes": "assessments.score",
     "POST /api/v1/manual-reviews": "assessments.score",
     "POST /api/v1/attempts/{attempt_id}/report:publish": "reports.publish",
     "GET /api/v1/attempts/{attempt_id}/report": "reports.read",
+    "GET /api/v1/attempts/{attempt_id}/report.csv": "reports.read",
     "POST /api/v1/candidates/{candidate_id}:export": "candidates.export",
     "POST /api/v1/candidates/{candidate_id}:delete": "candidates.delete",
     "POST /api/v1/attempts/{attempt_id}:observation": "workspaces.observe",
     "POST /api/v1/attempts/{attempt_id}:observe": "workspaces.observe",
     "POST /api/v1/attempts/{attempt_id}/workspace": "attempts.take",
-    "GET /api/v1/audit-events": "org.audit.read",
+    "GET /api/v1/audit-events": "org.audit.read | platform.audit.read",
     "POST /api/v1/audit-events:verify": "org.audit.read",
     "GET /api/v1/members": "signed_in",
     "GET /api/v1/members/{membership_id}": "org.members.manage",
@@ -83,8 +116,14 @@ EXPECTED_ROUTES = {
     "POST /api/v1/candidates": "candidates.write",
     "GET /api/v1/candidates/{candidate_id}": "candidates.read",
     "PATCH /api/v1/candidates/{candidate_id}": "candidates.write",
+    "POST /api/v1/candidates/{candidate_id}:withdraw": "candidates.write",
+    "POST /api/v1/candidates/{candidate_id}:archive": "candidates.write",
     "GET /api/v1/positions": "candidates.read",
     "POST /api/v1/positions": "candidates.write",
+    "GET /api/v1/teams": "org.teams.manage",
+    "POST /api/v1/teams": "org.teams.manage",
+    "GET /api/v1/teams/{team_id}": "org.teams.manage",
+    "POST /api/v1/teams/{team_id}/members": "org.teams.manage",
 }
 
 
@@ -115,6 +154,18 @@ def test_every_route_declares_exactly_one_access() -> None:
 def test_route_access_matches_the_reviewed_table() -> None:
     actual = {name: access[0].describe() for name, access in _routes().items()}
     assert actual == EXPECTED_ROUTES
+
+
+def test_signed_in_routes_are_the_session_routes() -> None:
+    """A new signed_in route must be added here and to the integration matrix in the same change."""
+    signed = {name for name, access in EXPECTED_ROUTES.items() if access == "signed_in"}
+    assert signed == {
+        "POST /api/v1/auth/logout",
+        "GET /api/v1/me",
+        "POST /api/v1/me/organization",
+        "GET /api/v1/organizations/{organization_id}",
+        "GET /api/v1/members",
+    }
 
 
 def test_public_routes_say_why() -> None:

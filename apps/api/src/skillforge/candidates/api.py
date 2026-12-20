@@ -69,6 +69,26 @@ def patch_candidate(
     )
 
 
+@router.post("/api/v1/candidates/{candidate_id}:withdraw")
+def post_withdraw(
+    candidate_id: UUID,
+    request: Request,
+    actor: dict = requires("candidates.write"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.transition_candidate(session, actor, candidate_id, target="withdrawn", correlation_id=cid(request))
+
+
+@router.post("/api/v1/candidates/{candidate_id}:archive")
+def post_archive(
+    candidate_id: UUID,
+    request: Request,
+    actor: dict = requires("candidates.write"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.transition_candidate(session, actor, candidate_id, target="archived", correlation_id=cid(request))
+
+
 @router.get("/api/v1/positions")
 def get_positions(actor: dict = requires("candidates.read"), session: Session = Depends(get_session)) -> dict:
     return service.list_positions(session, actor)

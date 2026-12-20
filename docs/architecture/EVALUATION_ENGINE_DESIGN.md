@@ -88,17 +88,18 @@ Strategies are pure with respect to the official score: the only way to set `off
 ## 4. Scoring rules
 
 - Criterion score is between 0 and `max_score` inclusive. The orchestrator rejects out-of-range results and stores `failed`.
-- Item score is the weighted sum of official criterion scores divided by the sum of weights, then scaled to the item weight on the template. Proposed formula, stated so finance-style ambiguity does not creep in:
+- Item score is the weighted sum of official criterion scores divided by the sum of criterion weights, then scaled to the item weight on the template:
 
 ```text
-criterion_contribution = criterion.score
+criterion_contribution = criterion.score * criterion.weight
 item_score = sum(criterion_contribution) * item.weight / sum(criterion.weight)
 attempt_total = sum(item_score)
 ```
 
-If every criterion weight equals its max score, this is equivalent to a weighted sum. The template item weight then scales the whole item. Authors who want a simple sum set every item weight equal to the item's max score.
+Advisory criteria are omitted from the rollup. The template item weight scales the whole item. When every required criterion is scored, `score_total` is that attempt total. An unscored required manual criterion leaves `score_total` null, not zero.
 
 - A required manual criterion with no manual review leaves the attempt `evaluated` only for the automatic portion, and the report aggregate state stays `incomplete`. The attempt state can be `evaluated` while the report is blocked. Those are different gates. The publish service checks mandatory criteria, not only `attempt.state`.
+- An interviewer scores each manual criterion separately. The insert stores the reviewer id and time. A second reviewer adds a row. Phase 1 uses the latest submitted manual score as official and keeps the previous row.
 - Partial automated failure: succeeded criteria keep their scores. The item is not zeroed because one strategy timed out.
 - Retry inserts a new `evaluations` row. The previous row remains. The official score for an automated criterion is the latest `succeeded` official row. A later `failed` retry does not erase the last success.
 
@@ -110,17 +111,19 @@ If every criterion weight equals its max score, this is equivalent to a weighted
 | Manual strategy | Does not run in the worker |
 | Practical strategy timeout | Declared by the strategy, default 60 seconds, hard cap 5 minutes |
 | Lease | 2 × timeout |
-| Outbox retries | Exponential backoff, dead-letter after 8 attempts into `evaluations.state = failed` with the last error class, not the raw stderr if it might contain secrets |
+| Outbox retries | After 5 handler failures the outbox row gets `dead_lettered_at` and the attempt stays `evaluating`. The last error class may be logged; raw stderr is not stored if it might contain secrets |
 
 The worker updates `lease_expires_at` at start. A reconciler selects `running` rows whose lease expired and marks them `timed_out` or requeues if the strategy is marked idempotent. `exact_match` is idempotent. A script strategy must declare idempotency; otherwise the reconciler stores `timed_out` and waits for a human retry.
 
-The outbox handler key is `attempt_id`. A second delivery of `evaluation.requested` sees existing evaluation rows and does not double-score.
+The outbox handler key is `attempt_id`. Submit commits the attempt and an unpublished `evaluation.requested` row. The worker scores after that commit. A second delivery of `evaluation.requested` sees existing evaluation rows and does not double-score.
 
 ## 6. Evidence
 
 Evidence jsonb is for small structured facts: matched option id, missing option ids, test name, pass or fail. Large logs go to the confidential object bucket. Evidence returned to a candidate includes public-test output only. Hidden-test evidence returned to a candidate is a count of passed and failed hidden checks, not the assertion message, unless the author marks messages as public. Proposed default: hidden failure messages are interviewer-only, because assertion text often contains the expected value.
 
 Evidence must not include environment variables, cloud credentials, or the criterion's answer key. Strategies construct the evidence document explicitly. They do not dump `ctx` into jsonb.
+
+Phase 1 objective scoring uses `exact_match` for single-choice and true/false, and `multi_match` for multiple-answer items. All-or-nothing and proportional modes come from the criterion configuration. The candidate client cannot supply an official score: draft fields named `score`, `scoreTotal`, `maxScore` or `trustedResult` are dropped before storage and ignored at evaluation. Staff read criterion score, maximum, strategy key and strategy version from the evaluations route.
 
 ## 7. Trusted versus untrusted execution
 
@@ -166,5 +169,7 @@ Container-based strategies pin the runner image by digest in the evaluation row'
 - Duplicate outbox delivery does not double the total.
 - A manual criterion blocks report publication.
 - An advisory row does not change `score_total`.
+- Report skill groups sum official criterion scores for each skill declared on the challenge version. The report does not rank candidates.
+- Report CSV columns match the published snapshot figures and contain no solution column. Comment text appears only when that official review was included at publish.
 - Candidate serializer snapshots do not contain `correctOptionIds`.
 - A unit-test strategy, when it exists, is killed if it tries to open the metadata IP, and that test runs in the sandbox suite rather than as a mock.

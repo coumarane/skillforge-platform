@@ -252,7 +252,7 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
     if pending["member_invitation_id"] is not None:
         user_id = accept_member_invitation(session, pending["member_invitation_id"], claims, correlation_id)
         try:
-            issued = start_staff_session(session, user_id, method="invitation", correlation_id=correlation_id)
+            issued = start_staff_session(session, user_id, method="invitation", correlation_id=correlation_id, mfa=mfa_satisfied(claims))
         except PermissionDenied as exc:
             raise LoginFailed("no_membership") from exc
         return issued, pending["return_to"]
@@ -266,7 +266,7 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
             {"name": name.strip()[:200], "id": user["id"]},
         )
     try:
-        issued = start_staff_session(session, user["id"], method="oidc", correlation_id=correlation_id)
+        issued = start_staff_session(session, user["id"], method="oidc", correlation_id=correlation_id, mfa=mfa_satisfied(claims))
     except PermissionDenied as exc:
         raise LoginFailed("no_membership") from exc
     return issued, pending["return_to"]
@@ -443,8 +443,21 @@ def revoke_sessions(
     return count
 
 
-def start_staff_session(session: Session, user_id: UUID, *, method: str, correlation_id: str) -> dict[str, str]:
-    """Issue a staff session. One staff membership makes it active; with several, the user chooses (US-002)."""
+def mfa_satisfied(claims: dict[str, Any]) -> bool:
+    """True when the ID token's amr claim names a second factor accepted for platform administrators (S3)."""
+    methods = claims.get("amr")
+    if not isinstance(methods, list):
+        return False
+    accepted = {value.strip() for value in get_settings().platform_admin_mfa_amr.split(",") if value.strip()}
+    return any(isinstance(method, str) and method in accepted for method in methods)
+
+
+def start_staff_session(session: Session, user_id: UUID, *, method: str, correlation_id: str, mfa: bool = False) -> dict[str, str]:
+    """Issue a staff session. One staff membership makes it active; with several, the user chooses (US-002).
+
+    A platform administrator without a membership signs in only with MFA. With a membership and no MFA they get an
+    ordinary staff session: load_principal withholds platform permissions from a session without MFA.
+    """
     from skillforge.organizations import staff_memberships
     from skillforge.services import audit, issue_session
 
@@ -456,8 +469,21 @@ def start_staff_session(session: Session, user_id: UUID, *, method: str, correla
     if not memberships:
         if platform is None:
             raise PermissionDenied("user has no active organization")
+        if not mfa:
+            audit(
+                session,
+                organization_id=None,
+                actor_user_id=user_id,
+                action="auth.mfa_required",
+                resource_type="session",
+                resource_id=str(user_id),
+                correlation_id=correlation_id,
+                metadata={"method": method},
+            )
+            session.commit()
+            raise LoginFailed("mfa_required")
         apply_context(session, organization_id=None, user_id=str(user_id), candidate_id=None, platform_admin=True)
-        issued = issue_session(session, user_id=user_id, organization_id=None, candidate_id=None)
+        issued = issue_session(session, user_id=user_id, organization_id=None, candidate_id=None, mfa=True)
         audit(
             session,
             organization_id=None,
@@ -471,10 +497,10 @@ def start_staff_session(session: Session, user_id: UUID, *, method: str, correla
         return issued
     if len(memberships) > 1:
         # No tenant yet, so nothing to audit in a tenant trail: the choice is audited as the login (organizations.py).
-        return issue_session(session, user_id=user_id, organization_id=None, candidate_id=None)
+        return issue_session(session, user_id=user_id, organization_id=None, candidate_id=None, mfa=mfa)
     organization_id = memberships[0]["organization_id"]
     apply_context(session, organization_id=str(organization_id), user_id=str(user_id), candidate_id=None, platform_admin=False)
-    issued = issue_session(session, user_id=user_id, organization_id=organization_id, candidate_id=None)
+    issued = issue_session(session, user_id=user_id, organization_id=organization_id, candidate_id=None, mfa=mfa)
     audit(
         session,
         organization_id=organization_id,

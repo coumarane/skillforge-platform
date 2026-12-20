@@ -44,10 +44,11 @@ Use `uv run --locked --project apps/api` for Python tooling from repository root
 | Documentation | `python3 scripts/ci/check-doc-links.py` |
 | Runtime isolation | `python3 scripts/dev/smoke-isolation.py` (explicit disposable local Docker resources) |
 | Local backup drill | After `environment.py start` in a worktree: `python3 scripts/ops/backup_restore_drill.py`. Restores into a separate database and refuses the ordinary `skillforge` database. |
+| Playwright path | After `environment.py serve`: set `SKILLFORGE_E2E_WEB` to the printed web origin and run `python3.13 scripts/dev/e2e.py`. |
 
 CI uses `contents: read`, SHA-pinned checkout/setup-uv/setup-node, disabled checkout credential persistence and disabled setup-uv and setup-node caches. The web job installs with `npm ci --ignore-scripts`. No deployment secrets, privileged PR trigger, publishing step or shared self-hosted runner is configured. All jobs have timeouts. SHA pins were verified with `git ls-remote` against their release tags. Dependency locks are enforced; CI scans vulnerabilities without installing untrusted audit target packages. A failed advisory lookup fails the gate. Each workflow has one job named after it: `api`, `web` and `quality`. They run on pull requests and on pushes to `main`, and are the required checks for `main` (`docs/operations/REPOSITORY_GOVERNANCE.md`).
 
-Terraform/Helm remain fail-closed placeholders when relevant files appear. Frontend typechecking, Vitest and the production build run in the `web` workflow. Browser suites are not yet CI gates. This remediation does not claim production scanning or coverage of every product security requirement.
+Terraform/Helm remain fail-closed placeholders when relevant files appear. Frontend typechecking, Vitest and the production build run in the `web` workflow. The Playwright invite-take-score-publish suite is committed and runs against a local isolated stack; it is not a required CI gate. This remediation does not claim production scanning or coverage of every product security requirement.
 
 ## Secret scan coverage and allowlists
 

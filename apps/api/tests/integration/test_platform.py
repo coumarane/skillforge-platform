@@ -1,10 +1,13 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from tests.helpers import login
 
+from skillforge.config import get_settings
 from skillforge.db import get_migration_engine
 
 
@@ -120,8 +123,11 @@ def test_expired_break_glass_grant_cannot_read_submissions(client: TestClient) -
         connection.execute(
             text(
                 """
-                INSERT INTO break_glass_grants (id, user_id, organization_id, reason, expires_at)
-                VALUES (gen_random_uuid(), :user_id, :organization_id, 'Expired review window', now() - interval '1 minute')
+                INSERT INTO break_glass_grants (id, user_id, organization_id, reason, created_at, expires_at)
+                VALUES (
+                  gen_random_uuid(), :user_id, :organization_id, 'Expired review window',
+                  now() - interval '61 minutes', now() - interval '1 minute'
+                )
                 """
             ),
             {"user_id": user_id, "organization_id": organization_id},
@@ -158,3 +164,49 @@ def test_staff_submission_read_hides_another_tenant(client: TestClient) -> None:
     assert visible.status_code == 200, visible.text
     hidden = client.get(f"/api/v1/attempts/{uuid4()}/submissions")
     assert hidden.status_code == 404
+
+
+def test_a_grant_for_one_organization_does_not_open_another(client: TestClient) -> None:
+    attempt_id = _publish_and_submit(client)
+    login(client, "platform@skillforge.test")
+    other = client.post("/api/v1/organizations", json={"slug": f"other-{uuid4().hex[:8]}", "name": "Other"}).json()["id"]
+    opened = client.post(
+        "/api/v1/break-glass",
+        json={"organizationId": other, "reason": "Incident review in another tenant", "durationMinutes": 5},
+    )
+    assert opened.status_code == 201, opened.text
+    assert client.get(f"/api/v1/attempts/{attempt_id}/submissions").status_code == 403
+
+
+def test_the_database_refuses_to_extend_or_lengthen_a_grant(client: TestClient) -> None:
+    login(client, "platform@skillforge.test")
+    with get_migration_engine().begin() as connection:
+        organization_id = connection.execute(text("SELECT id FROM organizations WHERE slug = 'acme'")).scalar_one()
+    opened = client.post(
+        "/api/v1/break-glass",
+        json={"organizationId": str(organization_id), "reason": "Incident review for support", "durationMinutes": 10},
+    )
+    grant_id = opened.json()["id"]
+    app_engine = create_engine(get_settings().database_url)
+    with app_engine.connect() as connection:
+        with pytest.raises(ProgrammingError):
+            with connection.begin():
+                connection.execute(text("SELECT set_config('app.platform_admin', 'on', true)"))
+                connection.execute(
+                    text("UPDATE break_glass_grants SET expires_at = expires_at + interval '1 day' WHERE id = :id"),
+                    {"id": grant_id},
+                )
+    app_engine.dispose()
+    with get_migration_engine().begin() as connection:
+        user_id = connection.execute(text("SELECT id FROM users WHERE email = 'platform@skillforge.test'")).scalar_one()
+        with pytest.raises(IntegrityError):
+            with connection.begin_nested():
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO break_glass_grants (id, user_id, organization_id, reason, expires_at)
+                        VALUES (gen_random_uuid(), :user_id, :organization_id, 'Too long a window', now() + interval '61 minutes')
+                        """
+                    ),
+                    {"user_id": user_id, "organization_id": organization_id},
+                )

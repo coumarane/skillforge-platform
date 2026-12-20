@@ -1,16 +1,16 @@
 # Spec: organization settings, retention, region, quotas, branding
 
 - Spec id: `specs/006-organization-settings`
-- Issues: #16 (E3-03), #18 (E3-05); used by #53
+- Issues: #16 (E3-03), #18 (E3-05), #206; used by #53
 - Phase: 1
 - Backlog ids: E3-03, E3-05
-- Requirements: FR-ORG-004, FR-ORG-005, FR-ORG-006; PD-05, PD-08
+- Requirements: FR-ORG-004, FR-ORG-005, FR-ORG-006, FR-PRIV-001; PD-05, PD-08
 - Status of this document: approved 2026-12-19. Retention default 180 days is the existing proposed default PD-05, not a new legal opinion. Task status lives on the GitHub issues.
 - ADRs: 0004
 
 ## Outcome
 
-An Organization Administrator reads and writes retention days, recorded data region, invitation lifetime override, quota document, and branding fields. Legal hold is stored on the candidate and blocks deletion.
+An Organization Administrator reads and writes retention days, recorded data region, invitation lifetime override, quota document, branding fields, a privacy notice URL, and a staff-only purpose note. Legal hold is stored on the candidate and blocks deletion.
 
 ## Functional requirements
 
@@ -18,10 +18,11 @@ An Organization Administrator reads and writes retention days, recorded data reg
 - `region` is a recorded label. Cross-region routing is out of scope.
 - Quotas store members, active attempts, and a Phase 2 workspace slot. Phase 1 stores them and does not enforce compute quotas.
 - Branding stores logo asset id, accent color, and candidate-facing name. Phase 1 candidate UI may ignore branding.
+- `privacyNoticeUrl` and `lawfulBasisNote` live in `organizations.settings`. Empty values are allowed. The note is staff-only and is not legal advice. The product does not choose a lawful basis and does not invent a legal retention period.
 
 ## Technical design
 
-`PATCH /organizations/{id}` accepts a typed settings body. `org.settings.manage` covers region, invitation lifetime, quotas and branding. `org.retention.manage` covers `retentionDays`. Both permissions belong to Organization Administrator.
+`PATCH /organizations/{id}` accepts a typed settings body. `org.settings.manage` covers region, invitation lifetime, quotas, branding, `privacyNoticeUrl` and `lawfulBasisNote`. `org.retention.manage` covers `retentionDays`. Both permissions belong to Organization Administrator.
 
 Legal hold is `candidates.legal_hold`, changed by `candidates.write` or `candidates.delete`. The retention job (#53) skips held candidates.
 
@@ -51,7 +52,8 @@ Settings are organization-scoped. Cross-tenant ids return 404. Branding JSON is 
 ## Acceptance criteria
 
 - A new organization has `retentionDays = 180`.
-- GET and PATCH round-trip retention, region, quotas and branding.
+- GET and PATCH round-trip retention, region, quotas, branding, the privacy notice URL and the purpose note.
+- Invitation mail includes organization name, assessment title, retention period and the privacy notice URL when stored, and omits the purpose note.
 - A legal hold can be set and released; the candidate row remains organization-scoped.
 - `#16` does not run deletion. The job is #53.
 
@@ -65,7 +67,7 @@ Integration tests for default, round-trip, bounds, version conflict, hold, and c
 
 ## Operational considerations
 
-Changing retention does not rewrite existing `retention_delete_at` until the event-close path in later issues sets it.
+Changing retention does not rewrite existing `retention_delete_at`. Closing an event writes that timestamp.
 
 ## Out of scope
 

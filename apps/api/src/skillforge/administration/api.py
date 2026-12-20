@@ -32,16 +32,6 @@ def get_organizations(actor: dict = requires("platform.organizations.manage"), s
     return service.list_organizations(session, actor)
 
 
-@router.post("/api/v1/organizations/{organization_id}:suspend")
-def post_suspend_organization(
-    organization_id: UUID,
-    request: Request,
-    actor: dict = requires("platform.organizations.manage"),
-    session: Session = Depends(get_session),
-) -> dict:
-    return service.suspend_organization(session, actor, organization_id, cid(request))
-
-
 @router.post("/api/v1/break-glass", status_code=201)
 def post_break_glass(
     body: BreakGlassRequest,

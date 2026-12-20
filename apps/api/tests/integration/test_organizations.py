@@ -59,7 +59,9 @@ def test_two_memberships_require_a_choice_before_staff_routes(client: TestClient
     )
     assert blocked.status_code == 403
     assert blocked.json()["type"] == ORGANIZATION_REQUIRED
-    assert client.get("/api/v1/audit-events").json()["type"] == ORGANIZATION_REQUIRED
+    listed = client.get("/api/v1/audit-events")
+    assert listed.status_code == 422
+    assert listed.json()["type"] == "urn:skillforge:problem:validation"
     # Sign-in with no tenant chosen writes nothing to a tenant audit trail yet.
     assert _audit("auth.login", globex) == []
     assert _audit("auth.login", _organization_id("acme")) == []

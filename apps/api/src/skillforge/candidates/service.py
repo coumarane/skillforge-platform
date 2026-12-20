@@ -14,6 +14,12 @@ from skillforge.ids import uuid7
 from skillforge.services import audit, require
 
 POSITION_STATUSES = frozenset({"open", "closed"})
+TRANSITIONS = {
+    "invited": frozenset({"active", "withdrawn"}),
+    "active": frozenset({"withdrawn", "archived"}),
+    "withdrawn": frozenset({"archived"}),
+}
+BLOCKED_START = frozenset({"withdrawn", "archived", "deletion_pending", "deleted"})
 
 
 def normalize_email(email: str) -> str:
@@ -188,6 +194,38 @@ def update_candidate(
         organization_id=principal["organization_id"],
         actor_user_id=principal["user_id"],
         action="candidate.update",
+        resource_type="candidate",
+        resource_id=str(candidate_id),
+        correlation_id=correlation_id,
+    )
+    return get_candidate(session, principal, candidate_id)
+
+
+def transition_candidate(
+    session: Session,
+    principal: dict[str, Any],
+    candidate_id: UUID,
+    *,
+    target: str,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "candidates.write")
+    row = _one(session, "SELECT * FROM candidates WHERE id = :id AND status <> 'deleted'", {"id": candidate_id})
+    if row is None:
+        raise NotFound("candidate not found")
+    allowed = TRANSITIONS.get(row["status"], frozenset())
+    if target not in allowed:
+        raise Conflict("illegal candidate status transition")
+    session.execute(
+        text("UPDATE candidates SET status = :status, updated_at = now() WHERE id = :id"),
+        {"id": candidate_id, "status": target},
+    )
+    action = "candidate.withdrawn" if target == "withdrawn" else "candidate.archived"
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action=action,
         resource_type="candidate",
         resource_id=str(candidate_id),
         correlation_id=correlation_id,

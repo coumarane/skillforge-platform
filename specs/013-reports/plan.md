@@ -1,7 +1,7 @@
 # Plan: 013-reports
 
 - Spec: `specs/013-reports/spec.md`
-- Issue: #47, #48, #49, #50, #59
+- Issue: #47, #48, #49, #50, #59, #204, #205
 
 ## Approach
 

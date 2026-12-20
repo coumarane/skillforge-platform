@@ -5,7 +5,7 @@
 - Phase: 1
 - Backlog id: E2-06
 - Requirements: FR-IAM-009, FR-ADM-001, FR-AUD-001; threat T-20
-- Status of this document: approved 2026-12-19 against the owner direction for dedicated platform administration, MFA, least privilege, audited emergency access, and separation from tenant administration. Task status lives on the GitHub issues.
+- Status of this document: approved 2026-12-19 against the owner direction for dedicated platform administration, MFA, least privilege, audited emergency access, and separation from tenant administration. Finalized 2026-12-20 by Claude Code during the #12 review: SkillForge itself enforces MFA from the ID token `amr` claim, grants cannot be extended, and organization suspend is the #17 implementation. Task status lives on the GitHub issues.
 - ADRs: 0004, 0005, 0014
 
 ## Outcome
@@ -23,7 +23,7 @@ A Platform Administrator creates and suspends organizations and reads the platfo
 ## Technical design
 
 1. Sign-in resolves `(issuer, subject)` as today. If the user is in `platform_administrators`, the session receives `platform.organizations.manage` and `platform.audit.read` and no organization permission.
-2. MFA is required at the identity provider for platform administrators. SkillForge does not add a password or TOTP store (ADR 0005). Local Keycloak enables OTP for the seeded platform administrator. Production MFA is an operator control.
+2. MFA is performed by the identity provider and enforced by SkillForge. SkillForge does not add a password or TOTP store (ADR 0005). At sign-in it records `sessions.mfa` when the ID token's `amr` claim (RFC 8176) names a value in `PLATFORM_ADMIN_MFA_AMR` (default `otp,hwk,swk,mfa`). Platform permissions require `sessions.mfa`. A platform administrator without a membership and without MFA is refused (`mfa_required`, audited as `auth.mfa_required`). One with a membership gets a staff session without platform permissions. The production identity provider must emit `amr`; Keycloak does so through the AMR mapper and authentication references on the browser flow, as the local realm shows.
 3. `POST /organizations` and `POST /organizations/{id}:suspend` require `platform.organizations.manage`. Suspend reuses `identity.revoke_sessions` from S2 with `user_id=None`.
 4. `POST /break-glass` writes `break_glass_grants` and the audit row in one transaction, then returns the grant. Later reads of candidate content require an unexpired grant for that organization and set `app.break_glass=on` only for that organization.
 5. Ordinary platform administration uses the organizations-table policy only. It does not set a global RLS bypass.
@@ -48,6 +48,8 @@ One migration:
 
 - `break_glass_grants(id, user_id, organization_id, reason, expires_at, revoked_at, created_at)`.
 - RLS: the grant owner and platform administrators may read; inserts go through the service.
+- Checks: reason 8–500 characters; `expires_at` after `created_at` and at most 60 minutes later. The application role may update only `revoked_at`.
+- `sessions.mfa boolean NOT NULL DEFAULT false`.
 - No grant row stores submission bodies.
 
 ## Security and tenant isolation
@@ -69,6 +71,9 @@ One migration:
 - Break-glass without a reason is 422. A grant expires at `durationMinutes` and never exceeds 60.
 - The audit row for the grant commits before any elevated read succeeds.
 - An Organization Administrator cannot insert `platform_administrators`.
+- A platform administrator whose ID token has no MFA `amr` value receives no platform permission; without a membership the sign-in fails with `mfa_required`.
+- A grant for one organization does not open another organization's submissions.
+- The database refuses to extend a grant or to store one longer than 60 minutes.
 
 ## Automated testing
 

@@ -22,7 +22,7 @@ export const NAVIGATION: readonly NavItem[] = [
   {
     id: "challenges",
     label: "Challenges",
-    description: "Draft, review and publish questions as immutable versions.",
+    description: "Draft, review, publish, archive and duplicate questions as immutable versions.",
     path: "/challenges",
     section: "workspace",
     anyOf: ["challenges.read"],
@@ -38,7 +38,7 @@ export const NAVIGATION: readonly NavItem[] = [
   {
     id: "candidates",
     label: "Candidates",
-    description: "Find candidates, export or delete their data.",
+    description: "Create candidate profiles, then withdraw, archive, hold or export them.",
     path: "/candidates",
     section: "workspace",
     anyOf: ["candidates.read"],
@@ -58,6 +58,14 @@ export const NAVIGATION: readonly NavItem[] = [
     path: "/settings/members",
     section: "organization",
     anyOf: ["org.members.manage"],
+  },
+  {
+    id: "teams",
+    label: "Teams",
+    description: "Group staff so scheduling can refer to a team.",
+    path: "/settings/teams",
+    section: "organization",
+    anyOf: ["org.teams.manage"],
   },
   {
     id: "settings",

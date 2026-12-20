@@ -80,6 +80,12 @@ class Unavailable(SkillForgeError):
     title = "Service unavailable"
 
 
+class PayloadTooLarge(SkillForgeError):
+    status = 413
+    type = "urn:skillforge:problem:payload-too-large"
+    title = "Payload too large"
+
+
 class LastAdministrator(Conflict):
     type = "urn:skillforge:problem:last-administrator"
     title = "Last administrator"

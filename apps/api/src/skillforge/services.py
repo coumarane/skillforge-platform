@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -10,12 +13,14 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from skillforge.challenges.markup import reject_html
 from skillforge.challenges.types import get as challenge_type
 from skillforge.challenges.types import public_projection
 from skillforge.config import get_settings
-from skillforge.db import apply_context
+from skillforge.db import apply_context, session_factory
 from skillforge.errors import (
     Conflict,
     DeadlinePassed,
@@ -23,20 +28,19 @@ from skillforge.errors import (
     NotFound,
     OrganizationRequired,
     PermissionDenied,
-    PreconditionFailed,
+    SkillForgeError,
     Unauthenticated,
     ValidationFailed,
 )
+from skillforge.evaluation.service import trusted_submission
+from skillforge.evaluation.strategies import get as scoring_strategy
 from skillforge.ids import canonical_hash, hash_secret, uuid7
 from skillforge.logic import (
-    STRATEGY_VERSIONS,
-    advisory_suggestion,
-    score_exact,
-    score_multi,
-    score_trusted_result,
     transition_workspace,
     validate_workspace_spec,
 )
+from skillforge.notifications.crypto import encrypt_token
+from skillforge.organizations.service import privacy_fields
 from skillforge.permissions import PERMISSIONS, PLATFORM_ADMINISTRATOR_PERMISSIONS, ROLE_PERMISSIONS
 
 INVITATION_ISSUER = "urn:skillforge:invitation"
@@ -314,6 +318,18 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
         text("SELECT 1 FROM platform_administrators WHERE user_id = :user_id"),
         {"user_id": row["user_id"]},
     ).first()
+    if row["organization_id"] is not None:
+        organization_status = session.execute(
+            text("SELECT skillforge_organization_status(:id)"),
+            {"id": row["organization_id"]},
+        ).scalar()
+        if organization_status != "active":
+            session.execute(
+                text("UPDATE sessions SET revoked_at = now() WHERE id = :id AND revoked_at IS NULL"),
+                {"id": row["id"]},
+            )
+            session.commit()
+            raise Unauthenticated("session is missing or expired")
     if row["candidate_id"] is None and row["organization_id"] is not None:
         membership = session.execute(
             text(
@@ -334,6 +350,8 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
     permissions = _permissions(session, row["user_id"], row["organization_id"])
     if row["candidate_id"] is not None:
         permissions |= ROLE_PERMISSIONS["candidate"]
+    # Platform power needs a session whose sign-in proved a second factor (S3).
+    platform = platform if row.get("mfa") else None
     if platform and row["candidate_id"] is None:
         permissions |= PLATFORM_ADMINISTRATOR_PERMISSIONS
         apply_context(
@@ -354,6 +372,7 @@ def issue_session(
     user_id: UUID,
     organization_id: UUID | None,
     candidate_id: UUID | None,
+    mfa: bool = False,
 ) -> dict[str, str]:
     raw = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(24)
@@ -361,9 +380,9 @@ def issue_session(
         text(
             """
             INSERT INTO sessions (
-              id, user_id, organization_id, candidate_id, token_hash, csrf_token, expires_at
+              id, user_id, organization_id, candidate_id, token_hash, csrf_token, expires_at, mfa
             ) VALUES (
-              :id, :user_id, :organization_id, :candidate_id, :token_hash, :csrf_token, :expires_at
+              :id, :user_id, :organization_id, :candidate_id, :token_hash, :csrf_token, :expires_at, :mfa
             )
             """
         ),
@@ -375,6 +394,7 @@ def issue_session(
             "token_hash": hash_secret(raw),
             "csrf_token": csrf,
             "expires_at": _now() + timedelta(hours=get_settings().session_ttl_hours),
+            "mfa": mfa,
         },
     )
     return {"token": raw, "csrf": csrf}
@@ -393,7 +413,9 @@ def dev_login(session: Session, email: str, correlation_id: str) -> dict[str, st
         raise NotFound("not found")
     from skillforge.identity import start_staff_session
 
-    return start_staff_session(session, user["id"], method="dev", correlation_id=correlation_id)
+    # Dev login bypasses the identity provider entirely and exists only in local test runs, so it stands in for
+    # an MFA sign-in. MFA enforcement itself is tested through the OIDC callback.
+    return start_staff_session(session, user["id"], method="dev", correlation_id=correlation_id, mfa=True)
 
 
 def require(principal: dict[str, Any], permission: str) -> None:
@@ -402,12 +424,11 @@ def require(principal: dict[str, Any], permission: str) -> None:
 
 def require_any(principal: dict[str, Any], permissions: tuple[str, ...]) -> None:
     """Passes when the principal holds at least one of `permissions`. Organization permissions need an active organization."""
-    held = set(permissions) & set(principal["permissions"])
-    platform_held = {permission for permission in held if permission.startswith("platform.")}
-    organization_permissions = tuple(permission for permission in permissions if not permission.startswith("platform."))
-    if principal["organization_id"] is None and principal["candidate_id"] is None and organization_permissions and not platform_held:
+    platform_only = all(permission.startswith("platform.") for permission in permissions)
+    held_platform = any(permission.startswith("platform.") and permission in principal["permissions"] for permission in permissions)
+    if principal["organization_id"] is None and principal["candidate_id"] is None and not platform_only and not held_platform:
         raise OrganizationRequired("choose an organization first")
-    if not held:
+    if not set(permissions) & principal["permissions"]:
         raise PermissionDenied(f"missing permission {' or '.join(permissions)}")
 
 
@@ -420,20 +441,42 @@ def create_challenge(
     title: str,
     instructions: str,
     difficulty: str,
+    estimated_duration_seconds: int,
     options: list[dict[str, str]],
     correct_option_ids: list[str],
     scoring: str,
+    penalize_extra: bool,
     rubric_max: Decimal,
+    skills: list[str],
+    tags: list[str],
+    criteria: list[dict[str, Any]],
+    author_notes: str,
+    category_id: UUID | None,
     correlation_id: str,
 ) -> dict[str, Any]:
+    from skillforge.challenges.markup import reject_html
+
     require(principal, "challenges.write")
+    reject_html(instructions, field="/instructionsMarkdown")
+    reject_html(author_notes, field="/authorNotes")
+    for index, option in enumerate(options):
+        reject_html(option.get("markdown") or "", field=f"/options/{index}/markdown")
     spec = challenge_type(type_key)
     if spec.needs_workspace and not get_settings().execution_enabled:
         raise ValidationFailed("this challenge type requires execution, which is disabled")
+    if category_id is not None:
+        from skillforge.challenges.categories import require_category
+
+        require_category(session, category_id)
     challenge_id = uuid7()
     version_id = uuid7()
     organization_id = principal["organization_id"]
-    configuration = spec.authoring_payload(options=options, correct_option_ids=correct_option_ids, scoring=scoring)
+    configuration = spec.authoring_payload(
+        options=options,
+        correct_option_ids=correct_option_ids,
+        scoring=scoring,
+        penalize_extra=penalize_extra,
+    )
     parsed = spec.parse_config(configuration)
     stored = parsed.model_dump(mode="json", by_alias=True)
     public_config = spec.public_projection(stored)
@@ -441,26 +484,26 @@ def create_challenge(
     if not drafts:
         raise ValidationFailed("at least one criterion is required")
     strategy = drafts[0].strategy_key
-    maximum = drafts[0].max_score
-    confidential = drafts[0].configuration
+    rubric_rows = _rubric_rows(strategy, drafts, criteria, author_notes)
+    maximum = sum((row["max_score"] for row in rubric_rows), Decimal("0"))
     session.execute(
         text(
             """
-            INSERT INTO challenges (id, organization_id, slug)
-            VALUES (:id, :organization_id, :slug)
+            INSERT INTO challenges (id, organization_id, slug, category_id)
+            VALUES (:id, :organization_id, :slug, :category_id)
             """
         ),
-        {"id": challenge_id, "organization_id": organization_id, "slug": slug},
+        {"id": challenge_id, "organization_id": organization_id, "slug": slug, "category_id": category_id},
     )
     session.execute(
         text(
             """
             INSERT INTO challenge_versions (
-              id, challenge_id, organization_id, version_number, state, type_key, title,
+              id, challenge_id, organization_id, version_number, state, type_key, type_version, title,
               difficulty, estimated_duration_seconds, max_score, instructions_markdown, configuration
             ) VALUES (
-              :id, :challenge_id, :organization_id, 1, 'draft', :type_key, :title,
-              :difficulty, 600, :max_score, :instructions, CAST(:configuration AS jsonb)
+              :id, :challenge_id, :organization_id, 1, 'draft', :type_key, :type_version, :title,
+              :difficulty, :duration, :max_score, :instructions, CAST(:configuration AS jsonb)
             )
             """
         ),
@@ -469,35 +512,41 @@ def create_challenge(
             "challenge_id": challenge_id,
             "organization_id": organization_id,
             "type_key": type_key,
+            "type_version": spec.version,
             "title": title,
             "difficulty": difficulty,
+            "duration": estimated_duration_seconds,
             "max_score": maximum,
             "instructions": instructions,
             "configuration": json.dumps(public_config),
         },
     )
-    session.execute(
-        text(
-            """
-            INSERT INTO evaluation_criteria (
-              id, challenge_version_id, organization_id, key, name, weight, max_score,
-              strategy_key, required, configuration
-            ) VALUES (
-              :id, :version_id, :organization_id, 'correctness', 'Correctness', :weight, :max_score,
-              :strategy_key, true, CAST(:configuration AS jsonb)
-            )
-            """
-        ),
-        {
-            "id": uuid7(),
-            "version_id": version_id,
-            "organization_id": organization_id,
-            "weight": maximum,
-            "max_score": maximum,
-            "strategy_key": strategy,
-            "configuration": json.dumps(confidential),
-        },
-    )
+    _attach_skills_and_tags(session, organization_id, version_id, skills, tags)
+    for row in rubric_rows:
+        session.execute(
+            text(
+                """
+                INSERT INTO evaluation_criteria (
+                  id, challenge_version_id, organization_id, key, name, weight, max_score,
+                  strategy_key, required, configuration
+                ) VALUES (
+                  :id, :version_id, :organization_id, :key, :name, :weight, :max_score,
+                  :strategy_key, true, CAST(:configuration AS jsonb)
+                )
+                """
+            ),
+            {
+                "id": uuid7(),
+                "version_id": version_id,
+                "organization_id": organization_id,
+                "key": row["key"],
+                "name": row["name"],
+                "weight": row["weight"],
+                "max_score": row["max_score"],
+                "strategy_key": strategy,
+                "configuration": json.dumps(row["configuration"]),
+            },
+        )
     audit(
         session,
         organization_id=organization_id,
@@ -508,6 +557,117 @@ def create_challenge(
         correlation_id=correlation_id,
     )
     return {"challengeId": str(challenge_id), "versionId": str(version_id), "state": "draft"}
+
+
+def _rubric_rows(
+    strategy: str,
+    drafts: list[Any],
+    criteria: list[dict[str, Any]],
+    author_notes: str,
+) -> list[dict[str, Any]]:
+    from skillforge.challenges.markup import reject_html
+
+    if criteria and strategy != "manual_rubric":
+        raise ValidationFailed("named rubric criteria are only valid for free text and scenario")
+    if criteria:
+        keys = [item["key"] for item in criteria]
+        if len(keys) != len(set(keys)):
+            raise ValidationFailed("criterion keys must be unique")
+        rows = []
+        for index, item in enumerate(criteria):
+            reject_html(item.get("notes") or "", field=f"/criteria/{index}/notes")
+            configuration = {"notes": item.get("notes") or "", "authorNotes": author_notes}
+            rows.append(
+                {
+                    "key": item["key"],
+                    "name": item["name"],
+                    "weight": Decimal(str(item["weight"])),
+                    "max_score": Decimal(str(item["max_score"])),
+                    "configuration": configuration,
+                }
+            )
+        return rows
+    draft = drafts[0]
+    configuration = dict(draft.configuration)
+    if author_notes:
+        configuration["authorNotes"] = author_notes
+    return [
+        {
+            "key": "correctness",
+            "name": "Correctness",
+            "weight": draft.max_score,
+            "max_score": draft.max_score,
+            "configuration": configuration,
+        }
+    ]
+
+
+def _skill_key(name: str) -> str:
+    key = "".join(character.lower() if character.isalnum() else "-" for character in name.strip()).strip("-")
+    if not key:
+        raise ValidationFailed("skill is invalid")
+    return key[:64]
+
+
+def _attach_skills_and_tags(
+    session: Session,
+    organization_id: UUID,
+    version_id: UUID,
+    skills: list[str],
+    tags: list[str],
+) -> None:
+    for name in dict.fromkeys(item.strip() for item in skills if item.strip()):
+        skill_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO skills (id, organization_id, key, name)
+                VALUES (:id, :organization_id, :key, :name)
+                ON CONFLICT (organization_id, key) DO NOTHING
+                """
+            ),
+            {"id": skill_id, "organization_id": organization_id, "key": _skill_key(name), "name": name[:200]},
+        )
+        stored = session.execute(
+            text("SELECT id FROM skills WHERE organization_id = :organization_id AND key = :key"),
+            {"organization_id": organization_id, "key": _skill_key(name)},
+        ).scalar_one()
+        session.execute(
+            text(
+                """
+                INSERT INTO challenge_version_skills (challenge_version_id, skill_id, organization_id)
+                VALUES (:version_id, :skill_id, :organization_id)
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {"version_id": version_id, "skill_id": stored, "organization_id": organization_id},
+        )
+    for name in dict.fromkeys(item.strip() for item in tags if item.strip()):
+        tag_id = uuid7()
+        session.execute(
+            text(
+                """
+                INSERT INTO tags (id, organization_id, name)
+                VALUES (:id, :organization_id, :name)
+                ON CONFLICT (organization_id, name) DO NOTHING
+                """
+            ),
+            {"id": tag_id, "organization_id": organization_id, "name": name[:80]},
+        )
+        stored = session.execute(
+            text("SELECT id FROM tags WHERE organization_id = :organization_id AND name = :name"),
+            {"organization_id": organization_id, "name": name[:80]},
+        ).scalar_one()
+        session.execute(
+            text(
+                """
+                INSERT INTO challenge_version_tags (challenge_version_id, tag_id, organization_id)
+                VALUES (:version_id, :tag_id, :organization_id)
+                ON CONFLICT DO NOTHING
+                """
+            ),
+            {"version_id": version_id, "tag_id": stored, "organization_id": organization_id},
+        )
 
 
 def publish_version(session: Session, principal: dict[str, Any], version_id: UUID, correlation_id: str) -> dict[str, Any]:
@@ -536,6 +696,7 @@ def publish_version(session: Session, principal: dict[str, Any], version_id: UUI
     for criterion in criteria:
         if criterion["strategy_key"] not in allowed:
             raise ValidationFailed("criterion strategy is not allowed for this type")
+        scoring_strategy(criterion["strategy_key"]).parse_config(criterion["configuration"] or {})
         if Decimal(str(criterion["weight"])) <= 0:
             raise ValidationFailed("criterion weights must be positive")
     maximum = sum((Decimal(str(item["max_score"])) for item in criteria), Decimal("0"))
@@ -573,6 +734,7 @@ def create_event_with_item(
     window_start: datetime,
     window_end: datetime,
     correlation_id: str,
+    mode: str = "asynchronous",
 ) -> dict[str, Any]:
     require(principal, "assessments.schedule")
     version = _one(
@@ -592,7 +754,7 @@ def create_event_with_item(
             INSERT INTO assessments (
               id, organization_id, title, status, duration_seconds, tools_policy, documentation_policy
             ) VALUES (
-              :id, :organization_id, :title, 'published', :duration_seconds,
+              :id, :organization_id, :title, 'draft', :duration_seconds,
               'No external collaboration.', 'Language documentation is allowed.'
             )
             """
@@ -622,12 +784,16 @@ def create_event_with_item(
         },
     )
     session.execute(
+        text("UPDATE assessments SET status = 'published', updated_at = now() WHERE id = :id"),
+        {"id": assessment_id},
+    )
+    session.execute(
         text(
             """
             INSERT INTO assessment_events (
               id, organization_id, assessment_id, mode, window_start, window_end, status
             ) VALUES (
-              :id, :organization_id, :assessment_id, 'asynchronous', :window_start, :window_end, 'open'
+              :id, :organization_id, :assessment_id, :mode, :window_start, :window_end, 'open'
             )
             """
         ),
@@ -635,6 +801,7 @@ def create_event_with_item(
             "id": event_id,
             "organization_id": organization_id,
             "assessment_id": assessment_id,
+            "mode": mode,
             "window_start": window_start,
             "window_end": window_end,
         },
@@ -648,7 +815,7 @@ def create_event_with_item(
         resource_id=str(event_id),
         correlation_id=correlation_id,
     )
-    return {"assessmentId": str(assessment_id), "eventId": str(event_id)}
+    return {"assessmentId": str(assessment_id), "eventId": str(event_id), "mode": mode}
 
 
 def _ensure_candidate_membership(session: Session, organization_id: UUID, user_id: UUID) -> None:
@@ -716,16 +883,20 @@ def invite_candidate(
     event = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
     if event is None:
         raise NotFound("event not found")
+    if event["status"] != "open":
+        raise Conflict("the event is not open")
     organization_id = principal["organization_id"]
     email = email.strip().lower()
     candidate = _one(
         session,
         """
-        SELECT id, user_id FROM candidates
+        SELECT id, user_id, status FROM candidates
         WHERE organization_id = :organization_id AND email = :email AND status <> 'deleted'
         """,
         {"organization_id": organization_id, "email": email},
     )
+    if candidate is not None and candidate["status"] in {"withdrawn", "archived", "deletion_pending"}:
+        raise Conflict("candidate cannot be invited in the current status")
     if candidate is None:
         candidate_id = uuid7()
         user_id = uuid7()
@@ -783,25 +954,38 @@ def invite_candidate(
         )
         candidate = {"id": candidate["id"], "user_id": user_id}
     _ensure_candidate_membership(session, organization_id, candidate["user_id"])
-    assignment_id = uuid7()
-    session.execute(
-        text(
-            """
-            INSERT INTO assignments (
-              id, organization_id, event_id, candidate_id, accommodation_seconds, status
-            ) VALUES (
-              :id, :organization_id, :event_id, :candidate_id, :accommodation_seconds, 'invited'
-            )
-            """
-        ),
-        {
-            "id": assignment_id,
-            "organization_id": organization_id,
-            "event_id": event_id,
-            "candidate_id": candidate["id"],
-            "accommodation_seconds": accommodation_seconds,
-        },
+    existing = _one(
+        session,
+        """
+        SELECT id FROM assignments
+        WHERE event_id = :event_id AND candidate_id = :candidate_id
+        """,
+        {"event_id": event_id, "candidate_id": candidate["id"]},
     )
+    if existing is not None:
+        raise Conflict("the candidate already has an assignment on this event")
+    assignment_id = uuid7()
+    try:
+        session.execute(
+            text(
+                """
+                INSERT INTO assignments (
+                  id, organization_id, event_id, candidate_id, accommodation_seconds, status
+                ) VALUES (
+                  :id, :organization_id, :event_id, :candidate_id, :accommodation_seconds, 'invited'
+                )
+                """
+            ),
+            {
+                "id": assignment_id,
+                "organization_id": organization_id,
+                "event_id": event_id,
+                "candidate_id": candidate["id"],
+                "accommodation_seconds": accommodation_seconds,
+            },
+        )
+    except IntegrityError as exc:
+        raise Conflict("the candidate already has an assignment on this event") from exc
     raw_token = secrets.token_urlsafe(32)
     session.execute(
         text(
@@ -818,7 +1002,20 @@ def invite_candidate(
             "expires_at": _now() + timedelta(hours=get_settings().invitation_ttl_hours),
         },
     )
-    link = f"{get_settings().public_app_url}/exam/invite?token={raw_token}"
+    organization = _one(
+        session,
+        "SELECT name, retention_days, settings FROM organizations WHERE id = :id",
+        {"id": organization_id},
+    )
+    assessment = _one(session, "SELECT title FROM assessments WHERE id = :id", {"id": event["assessment_id"]})
+    privacy_notice_url, _lawful_basis_note = privacy_fields(organization["settings"] if organization else {})
+    notification_id = uuid7()
+    mail_payload = {
+        "organizationName": organization["name"] if organization else "",
+        "assessmentTitle": assessment["title"] if assessment else "",
+        "retentionDays": int(organization["retention_days"]) if organization else 180,
+        "privacyNoticeUrl": privacy_notice_url,
+    }
     session.execute(
         text(
             """
@@ -830,10 +1027,34 @@ def invite_candidate(
             """
         ),
         {
-            "id": uuid7(),
+            "id": notification_id,
             "organization_id": organization_id,
             "recipient": email,
-            "payload": json.dumps({"link": link, "organization": "stored-separately"}),
+            "payload": json.dumps(mail_payload),
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO outbox_messages (id, organization_id, event_type, payload)
+            VALUES (:id, :organization_id, 'notification.invitation', CAST(:payload AS jsonb))
+            """
+        ),
+        {
+            "id": uuid7(),
+            "organization_id": organization_id,
+            "payload": json.dumps(
+                {
+                    "notificationId": str(notification_id),
+                    "assignmentId": str(assignment_id),
+                    "recipient": email,
+                    "organizationName": mail_payload["organizationName"],
+                    "assessmentTitle": mail_payload["assessmentTitle"],
+                    "retentionDays": mail_payload["retentionDays"],
+                    "privacyNoticeUrl": mail_payload["privacyNoticeUrl"],
+                    "tokenCipher": encrypt_token(raw_token),
+                }
+            ),
         },
     )
     audit(
@@ -849,6 +1070,59 @@ def invite_candidate(
     if get_settings().env == "local":
         result["token"] = raw_token
     return result
+
+
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def invite_candidates_batch(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    event_id: UUID,
+    rows: list[dict[str, Any]],
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.invite")
+    event = _one(session, "SELECT * FROM assessment_events WHERE id = :id", {"id": event_id})
+    if event is None:
+        raise NotFound("event not found")
+    if event["status"] != "open":
+        raise Conflict("the event is not open")
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        email = str(row.get("email") or "").strip().lower()
+        display_name = str(row.get("display_name") or email)
+        accommodation_seconds = int(row.get("accommodation_seconds") or 0)
+        nested = session.begin_nested()
+        try:
+            if not _EMAIL.match(email):
+                raise ValidationFailed("email is invalid")
+            invited = invite_candidate(
+                session,
+                principal,
+                event_id=event_id,
+                email=email,
+                display_name=display_name,
+                accommodation_seconds=accommodation_seconds,
+                correlation_id=correlation_id,
+            )
+            nested.commit()
+            session.commit()
+            apply_context(
+                session,
+                organization_id=str(principal["organization_id"]) if principal.get("organization_id") else None,
+                user_id=str(principal["user_id"]) if principal.get("user_id") else None,
+                candidate_id=str(principal["candidate_id"]) if principal.get("candidate_id") else None,
+                platform_admin=bool(principal.get("platform_admin")),
+            )
+            item = {"email": email, "status": "invited", **invited}
+            results.append(item)
+        except (SkillForgeError, IntegrityError) as exc:
+            nested.rollback()
+            detail = exc.detail if isinstance(exc, SkillForgeError) else "invitation could not be created"
+            results.append({"email": email, "status": "failed", "detail": detail})
+    return {"results": results}
 
 
 def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict[str, str]:
@@ -868,6 +1142,9 @@ def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict
         candidate_id=None,
         platform_admin=False,
     )
+    organization = _one(session, "SELECT status FROM organizations WHERE id = :id", {"id": found["organization_id"]})
+    if organization is None or organization["status"] != "active":
+        raise NotFound("invitation not found")
     assignment = _one(session, "SELECT * FROM assignments WHERE id = :id", {"id": found["assignment_id"]})
     if assignment is None:
         raise NotFound("invitation not found")
@@ -890,7 +1167,7 @@ def redeem_invitation(session: Session, token: str, correlation_id: str) -> dict
         {"id": assignment["id"]},
     )
     session.execute(
-        text("UPDATE candidates SET status = 'active', updated_at = now() WHERE id = :id"),
+        text("UPDATE candidates SET status = 'active', updated_at = now() WHERE id = :id AND status = 'invited'"),
         {"id": candidate["id"]},
     )
     issued = issue_session(
@@ -927,6 +1204,12 @@ def start_attempt(
         raise NotFound("assignment not found")
     if principal["candidate_id"] and assignment["candidate_id"] != principal["candidate_id"]:
         raise NotFound("assignment not found")
+    organization_status = session.execute(
+        text("SELECT skillforge_organization_status(:id)"),
+        {"id": principal["organization_id"]},
+    ).scalar()
+    if organization_status != "active":
+        raise Conflict("the organization is not active")
     apply_context(
         session,
         organization_id=str(principal["organization_id"]),
@@ -941,6 +1224,9 @@ def start_attempt(
     existing = _one(session, "SELECT id, state FROM attempts WHERE assignment_id = :id", {"id": assignment_id})
     if existing is not None:
         return {"attemptId": str(existing["id"]), "state": existing["state"], "replayed": True}
+    candidate = _one(session, "SELECT status FROM candidates WHERE id = :id", {"id": assignment["candidate_id"]})
+    if candidate is None or candidate["status"] in {"withdrawn", "archived", "deletion_pending", "deleted"}:
+        raise Conflict("candidate cannot start a new attempt")
     assessment = _one(session, "SELECT * FROM assessments WHERE id = :id", {"id": event["assessment_id"]})
     items = _all(
         session,
@@ -953,6 +1239,10 @@ def start_attempt(
         """,
         {"assessment_id": event["assessment_id"]},
     )
+    if assessment is not None and assessment["randomize_order"]:
+        secrets.SystemRandom().shuffle(items)
+        for index, item in enumerate(items, start=1):
+            item["position"] = index
     snapshot_items = []
     for item in items:
         criteria = _all(
@@ -1076,6 +1366,60 @@ def start_attempt(
     return {"attemptId": str(attempt_id), "state": "in_progress", "serverDeadlineAt": deadline.isoformat()}
 
 
+def update_assignment_accommodation(
+    session: Session,
+    principal: dict[str, Any],
+    assignment_id: UUID,
+    accommodation_seconds: int,
+    *,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.invite")
+    assignment = _one(session, "SELECT * FROM assignments WHERE id = :id", {"id": assignment_id})
+    if assignment is None:
+        raise NotFound("assignment not found")
+    attempt = _one(
+        session,
+        "SELECT id, state, snapshot, server_started_at, server_deadline_at FROM attempts WHERE assignment_id = :id",
+        {"id": assignment_id},
+    )
+    deadline = None if attempt is None else attempt["server_deadline_at"]
+    if attempt is not None:
+        if attempt["state"] != "in_progress":
+            raise Conflict("accommodation can extend only an open attempt")
+        duration_seconds = int(attempt["snapshot"]["durationSeconds"])
+        proposed = attempt["server_started_at"] + timedelta(seconds=duration_seconds + accommodation_seconds)
+        if proposed > attempt["server_deadline_at"]:
+            session.execute(
+                text("UPDATE attempts SET server_deadline_at = :deadline, updated_at = now() WHERE id = :id"),
+                {"deadline": proposed, "id": attempt["id"]},
+            )
+            deadline = proposed
+        elif accommodation_seconds < int(assignment["accommodation_seconds"]):
+            raise Conflict("accommodation cannot shorten an open attempt")
+    session.execute(
+        text("UPDATE assignments SET accommodation_seconds = :seconds, updated_at = now() WHERE id = :id"),
+        {"seconds": accommodation_seconds, "id": assignment_id},
+    )
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assignment.accommodation",
+        resource_type="assignment",
+        resource_id=str(assignment_id),
+        correlation_id=correlation_id,
+        metadata={"accommodationSeconds": accommodation_seconds},
+    )
+    payload: dict[str, Any] = {
+        "assignmentId": str(assignment_id),
+        "accommodationSeconds": accommodation_seconds,
+    }
+    if deadline is not None:
+        payload["serverDeadlineAt"] = deadline.isoformat()
+    return payload
+
+
 def _attempt_for_principal(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
     attempt = _one(session, "SELECT * FROM attempts WHERE id = :id", {"id": attempt_id})
     if attempt is None:
@@ -1083,6 +1427,68 @@ def _attempt_for_principal(session: Session, principal: dict[str, Any], attempt_
     if principal["candidate_id"] and attempt["candidate_id"] != principal["candidate_id"]:
         raise NotFound("attempt not found")
     return attempt
+
+
+def _expire_open_attempt(session: Session, attempt_id: UUID, assignment_id: UUID) -> None:
+    session.execute(text("UPDATE attempts SET state = 'expired', updated_at = now() WHERE id = :id"), {"id": attempt_id})
+    session.execute(
+        text("UPDATE assignments SET status = 'expired', updated_at = now() WHERE id = :id"),
+        {"id": assignment_id},
+    )
+    # get_session rolls back on the DeadlinePassed exception, so the expiry must commit first.
+    session.commit()
+
+
+def expire_due_attempts() -> int:
+    """Move due in-progress attempts to expired. A second run is a no-op."""
+    session = session_factory()()
+    expired = 0
+    try:
+        rows = session.execute(text("SELECT * FROM skillforge_due_attempts()")).mappings().all()
+        for row in rows:
+            apply_context(
+                session,
+                organization_id=str(row["organization_id"]),
+                user_id=None,
+                candidate_id=None,
+                platform_admin=False,
+            )
+            updated = (
+                session.execute(
+                    text(
+                        """
+                        UPDATE attempts
+                        SET state = 'expired', updated_at = now()
+                        WHERE id = :id AND state = 'in_progress' AND server_deadline_at < now()
+                        RETURNING assignment_id
+                        """
+                    ),
+                    {"id": row["id"]},
+                )
+                .mappings()
+                .first()
+            )
+            if updated is None:
+                session.rollback()
+                continue
+            session.execute(
+                text(
+                    """
+                    UPDATE assignments
+                    SET status = 'expired', updated_at = now()
+                    WHERE id = :id AND status = 'in_progress'
+                    """
+                ),
+                {"id": updated["assignment_id"]},
+            )
+            session.commit()
+            expired += 1
+        return expired
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
 
 
 def save_draft(
@@ -1098,24 +1504,51 @@ def save_draft(
     if attempt["state"] != "in_progress":
         raise Conflict("attempt is not in progress")
     if _now() > attempt["server_deadline_at"]:
-        session.execute(text("UPDATE attempts SET state = 'expired', updated_at = now() WHERE id = :id"), {"id": attempt_id})
+        _expire_open_attempt(session, attempt_id, attempt["assignment_id"])
         raise DeadlinePassed("the server deadline has passed")
     item = _one(session, "SELECT * FROM attempt_items WHERE id = :id AND attempt_id = :attempt_id", {"id": item_id, "attempt_id": attempt_id})
     if item is None:
         raise NotFound("item not found")
     if item["draft_version"] != draft_version:
-        raise PreconditionFailed("the draft was updated in another tab")
-    session.execute(
+        raise Conflict("the draft was updated in another tab")
+    stored = trusted_submission(draft)
+    updated = session.execute(
         text(
             """
             UPDATE attempt_items
             SET draft = CAST(:draft AS jsonb), draft_version = draft_version + 1, state = 'in_progress'
             WHERE id = :id AND draft_version = :draft_version
+            RETURNING draft_version
             """
         ),
-        {"id": item_id, "draft": json.dumps(draft), "draft_version": draft_version},
-    )
+        {"id": item_id, "draft": json.dumps(stored), "draft_version": draft_version},
+    ).first()
+    if updated is None:
+        raise Conflict("the draft was updated in another tab")
     return {"draftVersion": draft_version + 1}
+
+
+def _public_item_assets(session: Session, version_id: Any) -> list[dict[str, Any]]:
+    rows = _all(
+        session,
+        """
+        SELECT id, kind, visibility, media_type, byte_size
+        FROM challenge_assets
+        WHERE challenge_version_id = :id AND visibility = 'public'
+        ORDER BY created_at, id
+        """,
+        {"id": version_id},
+    )
+    return [
+        {
+            "id": str(row["id"]),
+            "kind": row["kind"],
+            "visibility": row["visibility"],
+            "mediaType": row["media_type"],
+            "byteSize": row["byte_size"],
+        }
+        for row in rows
+    ]
 
 
 def candidate_view(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
@@ -1142,6 +1575,7 @@ def candidate_view(session: Session, principal: dict[str, Any], attempt_id: UUID
                 "type": body["type"],
                 "instructionsMarkdown": body["instructionsMarkdown"],
                 "publicConfig": body["publicConfig"],
+                "assets": _public_item_assets(session, item["challenge_version_id"]),
             }
         )
     payload = {
@@ -1162,6 +1596,115 @@ def candidate_view(session: Session, principal: dict[str, Any], attempt_id: UUID
     return payload
 
 
+def list_item_evaluations(
+    session: Session,
+    principal: dict[str, Any],
+    attempt_id: UUID,
+    item_id: UUID,
+) -> dict[str, Any]:
+    require_any(principal, ("assessments.score", "assessments.monitor"))
+    if principal.get("candidate_id"):
+        raise NotFound("attempt not found")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    item = _one(
+        session,
+        "SELECT * FROM attempt_items WHERE id = :id AND attempt_id = :attempt_id",
+        {"id": item_id, "attempt_id": attempt_id},
+    )
+    if item is None:
+        raise NotFound("item not found")
+    rows = _all(
+        session,
+        """
+        SELECT e.id, e.criterion_id, c.key AS criterion_key, e.score, e.max_score,
+               e.strategy_key, e.strategy_version, e.state, e.official, e.advisory,
+               e.attempt_number, e.evidence
+        FROM evaluations e
+        JOIN evaluation_criteria c ON c.id = e.criterion_id
+        WHERE e.attempt_item_id = :item_id
+        ORDER BY c.key, e.attempt_number
+        """,
+        {"item_id": item_id},
+    )
+    evaluations = []
+    for row in rows:
+        evidence = row["evidence"] or {}
+        encoded = json.dumps(evidence)
+        if "correctOptionIds" in encoded:
+            raise RuntimeError("evaluation evidence leaked an answer key")
+        evaluations.append(
+            {
+                "id": str(row["id"]),
+                "criterionId": str(row["criterion_id"]),
+                "criterionKey": row["criterion_key"],
+                "score": None if row["score"] is None else float(row["score"]),
+                "maxScore": None if row["max_score"] is None else float(row["max_score"]),
+                "strategyKey": row["strategy_key"],
+                "strategyVersion": row["strategy_version"],
+                "state": row["state"],
+                "official": row["official"],
+                "advisory": row["advisory"],
+                "attemptNumber": row["attempt_number"],
+                "evidence": evidence,
+            }
+        )
+    criteria = _all(
+        session,
+        """
+        SELECT id, key, name, max_score, strategy_key, required
+        FROM evaluation_criteria
+        WHERE challenge_version_id = :id
+        ORDER BY key
+        """,
+        {"id": item["challenge_version_id"]},
+    )
+    reviews = _all(
+        session,
+        """
+        SELECT id, criterion_id, reviewer_user_id, score, comments, created_at
+        FROM manual_reviews
+        WHERE attempt_item_id = :item_id
+        ORDER BY created_at, id
+        """,
+        {"item_id": item_id},
+    )
+    latest_by_criterion: dict[str, str] = {}
+    for review in reviews:
+        latest_by_criterion[str(review["criterion_id"])] = str(review["id"])
+    payload = {
+        "attemptId": str(attempt["id"]),
+        "itemId": str(item["id"]),
+        "evaluations": evaluations,
+        "criteria": [
+            {
+                "id": str(criterion["id"]),
+                "key": criterion["key"],
+                "name": criterion["name"],
+                "maxScore": float(criterion["max_score"]),
+                "strategyKey": criterion["strategy_key"],
+                "required": criterion["required"],
+            }
+            for criterion in criteria
+        ],
+        "manualReviews": [
+            {
+                "id": str(review["id"]),
+                "criterionId": str(review["criterion_id"]),
+                "reviewerUserId": str(review["reviewer_user_id"]),
+                "score": float(review["score"]),
+                "comments": review["comments"],
+                "createdAt": review["created_at"].isoformat(),
+                "official": latest_by_criterion[str(review["criterion_id"])] == str(review["id"]),
+            }
+            for review in reviews
+        ],
+    }
+    encoded = json.dumps(payload)
+    if "correctOptionIds" in encoded:
+        raise RuntimeError("evaluation projection leaked an answer key")
+    return payload
+
+
 def submit_attempt(
     session: Session,
     principal: dict[str, Any],
@@ -1176,7 +1719,7 @@ def submit_attempt(
     if attempt["state"] in {"submitted", "evaluating", "evaluated"}:
         return {"attemptId": str(attempt_id), "state": attempt["state"], "replayed": True}
     if now > attempt["server_deadline_at"]:
-        session.execute(text("UPDATE attempts SET state = 'expired', updated_at = now() WHERE id = :id"), {"id": attempt_id})
+        _expire_open_attempt(session, attempt_id, attempt["assignment_id"])
         raise DeadlinePassed("the server deadline has passed")
     items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
     for item in items:
@@ -1219,14 +1762,21 @@ def submit_attempt(
         text("UPDATE assignments SET status = 'submitted', updated_at = now() WHERE id = :id"),
         {"id": attempt["assignment_id"]},
     )
-    evaluate_attempt(session, attempt["organization_id"], attempt_id)
+    # outbox_messages is staff-visible. Candidate scope cannot insert the evaluation row.
+    apply_context(
+        session,
+        organization_id=str(attempt["organization_id"]),
+        user_id=None,
+        candidate_id=None,
+        platform_admin=False,
+    )
     outbox_id = uuid7()
     session.execute(
         text(
             """
-            INSERT INTO outbox_messages (id, organization_id, event_type, payload, published_at)
+            INSERT INTO outbox_messages (id, organization_id, event_type, payload)
             VALUES (
-              :id, :organization_id, 'evaluation.requested', CAST(:payload AS jsonb), now()
+              :id, :organization_id, 'evaluation.requested', CAST(:payload AS jsonb)
             )
             """
         ),
@@ -1245,83 +1795,22 @@ def submit_attempt(
         resource_id=str(attempt_id),
         correlation_id=correlation_id,
     )
-    refreshed = _one(session, "SELECT state, score_total FROM attempts WHERE id = :id", {"id": attempt_id})
+    refreshed = _one(session, "SELECT state FROM attempts WHERE id = :id", {"id": attempt_id})
     assert refreshed is not None
-    return {"attemptId": str(attempt_id), "state": refreshed["state"], "scoreTotal": refreshed["score_total"]}
+    return {"attemptId": str(attempt_id), "state": refreshed["state"]}
 
 
 def evaluate_attempt(session: Session, organization_id: UUID, attempt_id: UUID) -> None:
+    from skillforge.evaluation.service import evaluate_attempt as run_evaluations
+
     apply_context(session, organization_id=str(organization_id), user_id=None, candidate_id=None, platform_admin=False)
-    items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
-    for item in items:
-        criteria = _all(
-            session,
-            "SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id",
-            {"id": item["challenge_version_id"]},
-        )
-        submission = item["draft"] or {}
-        for criterion in criteria:
-            existing = _one(
-                session,
-                """
-                SELECT id FROM evaluations
-                WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id AND official = true AND state = 'succeeded'
-                """,
-                {"item_id": item["id"], "criterion_id": criterion["id"]},
-            )
-            if existing is not None or criterion["strategy_key"] == "manual_rubric":
-                continue
-            maximum = Decimal(str(criterion["max_score"]))
-            configuration = criterion["configuration"] or {}
-            advisory = criterion["strategy_key"] == "ai_advisory"
-            evidence: dict[str, Any]
-            if criterion["strategy_key"] == "exact_match":
-                score = score_exact(submission, configuration, maximum)
-                evidence = {"matched": score == maximum}
-            elif criterion["strategy_key"] == "multi_match":
-                score = score_multi(submission, configuration, maximum)
-                evidence = {"scoring": configuration.get("scoring", "all_or_nothing")}
-            elif criterion["strategy_key"] in {"unit_test", "script", "kubernetes_api", "terraform_plan", "conftest"}:
-                score = score_trusted_result(submission.get("trustedResult") or {"source": "candidate"}, maximum)
-                evidence = {"source": "trusted-runner"}
-            elif advisory:
-                score = None
-                evidence = advisory_suggestion(submission)
-            else:
-                continue
-            if evidence and "correctOptionIds" in json.dumps(evidence):
-                raise RuntimeError("evidence must not contain the answer key")
-            session.execute(
-                text(
-                    """
-                    INSERT INTO evaluations (
-                      id, attempt_item_id, criterion_id, organization_id, strategy_key, strategy_version,
-                      state, official, advisory, score, max_score, evidence, finished_at
-                    ) VALUES (
-                      :id, :item_id, :criterion_id, :organization_id, :strategy_key, :strategy_version,
-                      'succeeded', :official, :advisory, :score, :max_score, CAST(:evidence AS jsonb), now()
-                    )
-                    """
-                ),
-                {
-                    "id": uuid7(),
-                    "item_id": item["id"],
-                    "criterion_id": criterion["id"],
-                    "organization_id": organization_id,
-                    "strategy_key": criterion["strategy_key"],
-                    "strategy_version": STRATEGY_VERSIONS.get(criterion["strategy_key"], "1"),
-                    "official": not advisory,
-                    "advisory": advisory,
-                    "score": score,
-                    "max_score": maximum,
-                    "evidence": json.dumps(evidence),
-                },
-            )
+    run_evaluations(session, organization_id, attempt_id)
     recompute_scores(session, attempt_id)
     session.execute(
         text("UPDATE attempts SET state = 'evaluated', updated_at = now() WHERE id = :id AND state IN ('submitted', 'evaluating', 'evaluated')"),
         {"id": attempt_id},
     )
+    ensure_draft_report(session, attempt_id)
 
 
 def recompute_scores(session: Session, attempt_id: UUID) -> None:
@@ -1335,11 +1824,13 @@ def recompute_scores(session: Session, attempt_id: UUID) -> None:
             "SELECT * FROM evaluation_criteria WHERE challenge_version_id = :id",
             {"id": item["challenge_version_id"]},
         )
-        weight_sum = sum((Decimal(str(criterion["weight"])) for criterion in criteria), Decimal("0"))
+        official_criteria = [criterion for criterion in criteria if criterion["strategy_key"] != "ai_advisory"]
+        weight_sum = sum((Decimal(str(criterion["weight"])) for criterion in official_criteria), Decimal("0"))
         earned = Decimal("0")
         max_points = Decimal("0")
-        for criterion in criteria:
-            max_points += Decimal(str(criterion["max_score"]))
+        for criterion in official_criteria:
+            criterion_weight = Decimal(str(criterion["weight"]))
+            max_points += Decimal(str(criterion["max_score"])) * criterion_weight
             if criterion["strategy_key"] == "manual_rubric":
                 review = _one(
                     session,
@@ -1354,9 +1845,7 @@ def recompute_scores(session: Session, attempt_id: UUID) -> None:
                     if criterion["required"]:
                         complete = False
                     continue
-                earned += Decimal(str(review["score"]))
-                continue
-            if criterion["strategy_key"] == "ai_advisory":
+                earned += Decimal(str(review["score"])) * criterion_weight
                 continue
             official = _one(
                 session,
@@ -1372,7 +1861,7 @@ def recompute_scores(session: Session, attempt_id: UUID) -> None:
                 if criterion["required"]:
                     complete = False
                 continue
-            earned += Decimal(str(official["score"]))
+            earned += Decimal(str(official["score"])) * criterion_weight
         if weight_sum == 0:
             continue
         item_score = (earned * Decimal(str(item["weight"])) / weight_sum).quantize(Decimal("0.01"))
@@ -1408,9 +1897,12 @@ def add_manual_review(
     score: Decimal,
     comments: str,
     correlation_id: str,
+    criterion_id: UUID | None = None,
 ) -> dict[str, Any]:
     require(principal, "assessments.score")
     attempt = _attempt_for_principal(session, principal, attempt_id)
+    if attempt["state"] not in {"submitted", "evaluating", "evaluated"}:
+        raise Conflict("the attempt is not ready for a manual score")
     item = _one(
         session,
         "SELECT * FROM attempt_items WHERE id = :id AND attempt_id = :attempt_id",
@@ -1418,41 +1910,68 @@ def add_manual_review(
     )
     if item is None:
         raise NotFound("item not found")
-    criterion = _one(
-        session,
-        """
-        SELECT * FROM evaluation_criteria
-        WHERE challenge_version_id = :version_id AND strategy_key = 'manual_rubric'
-        """,
-        {"version_id": item["challenge_version_id"]},
-    )
-    if criterion is None:
-        raise NotFound("rubric not found")
+    if criterion_id is None:
+        matches = _all(
+            session,
+            """
+            SELECT * FROM evaluation_criteria
+            WHERE challenge_version_id = :version_id AND strategy_key = 'manual_rubric'
+            ORDER BY key
+            """,
+            {"version_id": item["challenge_version_id"]},
+        )
+        if not matches:
+            raise NotFound("rubric not found")
+        if len(matches) > 1:
+            raise ValidationFailed(
+                "criterionId is required when the item has more than one rubric row",
+                errors=[{"field": "/criterionId", "code": "required", "message": "criterionId is required"}],
+            )
+        criterion = matches[0]
+    else:
+        found = _one(
+            session,
+            """
+            SELECT * FROM evaluation_criteria
+            WHERE id = :id AND challenge_version_id = :version_id AND strategy_key = 'manual_rubric'
+            """,
+            {"id": criterion_id, "version_id": item["challenge_version_id"]},
+        )
+        if found is None:
+            raise NotFound("rubric not found")
+        criterion = found
     maximum = Decimal(str(criterion["max_score"]))
     if score < 0 or score > maximum:
         raise ValidationFailed("score is outside the criterion range")
-    session.execute(
-        text(
-            """
-            INSERT INTO manual_reviews (
-              id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments, rubric
-            ) VALUES (
-              :id, :item_id, :criterion_id, :organization_id, :reviewer_id, :score, :comments, CAST(:rubric AS jsonb)
-            )
-            """
-        ),
-        {
-            "id": uuid7(),
-            "item_id": item_id,
-            "criterion_id": criterion["id"],
-            "organization_id": attempt["organization_id"],
-            "reviewer_id": principal["user_id"],
-            "score": score,
-            "comments": comments,
-            "rubric": json.dumps({"score": str(score)}),
-        },
+    review_id = uuid7()
+    stored = (
+        session.execute(
+            text(
+                """
+                INSERT INTO manual_reviews (
+                  id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments, rubric
+                ) VALUES (
+                  :id, :item_id, :criterion_id, :organization_id, :reviewer_id, :score, :comments, CAST(:rubric AS jsonb)
+                )
+                RETURNING created_at
+                """
+            ),
+            {
+                "id": review_id,
+                "item_id": item_id,
+                "criterion_id": criterion["id"],
+                "organization_id": attempt["organization_id"],
+                "reviewer_id": principal["user_id"],
+                "score": score,
+                "comments": comments,
+                "rubric": json.dumps({"score": str(score)}),
+            },
+        )
+        .mappings()
+        .one()
     )
     recompute_scores(session, attempt_id)
+    ensure_draft_report(session, attempt_id)
     audit(
         session,
         organization_id=attempt["organization_id"],
@@ -1462,12 +1981,108 @@ def add_manual_review(
         resource_id=str(item_id),
         correlation_id=correlation_id,
     )
-    return {"attemptId": str(attempt_id), "itemId": str(item_id), "score": score}
+    return {
+        "attemptId": str(attempt_id),
+        "itemId": str(item_id),
+        "criterionId": str(criterion["id"]),
+        "reviewId": str(review_id),
+        "reviewerUserId": str(principal["user_id"]),
+        "score": score,
+        "comments": comments,
+        "createdAt": stored["created_at"].isoformat(),
+    }
 
 
-def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID, correlation_id: str) -> dict[str, Any]:
-    require(principal, "reports.publish")
+def _describe_follow_up_note(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "attemptId": str(row["attempt_id"]),
+        "authorUserId": str(row["author_user_id"]),
+        "body": row["body"],
+        "createdAt": row["created_at"].isoformat(),
+    }
+
+
+def list_follow_up_notes(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
+    require_any(principal, ("assessments.score", "assessments.monitor"))
+    if principal.get("candidate_id"):
+        raise PermissionDenied("follow-up notes are not available to a candidate")
     attempt = _attempt_for_principal(session, principal, attempt_id)
+    rows = _all(
+        session,
+        """
+        SELECT id, attempt_id, author_user_id, body, created_at
+        FROM attempt_follow_up_notes
+        WHERE attempt_id = :attempt_id
+        ORDER BY created_at, id
+        """,
+        {"attempt_id": attempt_id},
+    )
+    return {"attemptId": str(attempt["id"]), "data": [_describe_follow_up_note(row) for row in rows]}
+
+
+def add_follow_up_note(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    attempt_id: UUID,
+    body: str,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.score")
+    if principal.get("candidate_id"):
+        raise PermissionDenied("follow-up notes are not available to a candidate")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    if attempt["state"] not in {"submitted", "evaluating", "evaluated"}:
+        raise Conflict("the attempt is not ready for a follow-up note")
+    stored_body = reject_html(body, field="/body")
+    note_id = uuid7()
+    stored = (
+        session.execute(
+            text(
+                """
+                INSERT INTO attempt_follow_up_notes (
+                  id, organization_id, attempt_id, author_user_id, body
+                ) VALUES (
+                  :id, :organization_id, :attempt_id, :author_user_id, :body
+                )
+                RETURNING id, attempt_id, author_user_id, body, created_at
+                """
+            ),
+            {
+                "id": note_id,
+                "organization_id": attempt["organization_id"],
+                "attempt_id": attempt_id,
+                "author_user_id": principal["user_id"],
+                "body": stored_body,
+            },
+        )
+        .mappings()
+        .one()
+    )
+    audit(
+        session,
+        organization_id=attempt["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="attempt.note_added",
+        resource_type="attempt",
+        resource_id=str(attempt_id),
+        correlation_id=correlation_id,
+    )
+    return _describe_follow_up_note(dict(stored))
+
+
+REPORT_STATEMENT = "A person is responsible for any employment decision. This report is evidence, not a hiring rank."
+SKILL_LISTING_STATEMENT = (
+    "Strengths and weaknesses list higher- and lower-scoring skills from the published scores. They are descriptive and are not a hiring rank."
+)
+DEFAULT_SKILL_LISTING_THRESHOLD = Decimal("50")
+
+
+def _require_complete_manual_scores(session: Session, attempt_id: UUID) -> dict[str, Any]:
+    attempt = _one(session, "SELECT * FROM attempts WHERE id = :id", {"id": attempt_id})
+    if attempt is None:
+        raise NotFound("attempt not found")
     items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
     for item in items:
         criteria = _all(
@@ -1491,15 +2106,253 @@ def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID
                 raise ManualScoreMissing("a required manual criterion is unscored")
     if attempt["score_total"] is None:
         raise ManualScoreMissing("the attempt score is incomplete")
+    return attempt
+
+
+def _skill_listing_threshold(session: Session, attempt: dict[str, Any]) -> Decimal:
+    assignment = _one(session, "SELECT event_id FROM assignments WHERE id = :id", {"id": attempt["assignment_id"]})
+    if assignment is None:
+        return DEFAULT_SKILL_LISTING_THRESHOLD
+    event = _one(session, "SELECT assessment_id FROM assessment_events WHERE id = :id", {"id": assignment["event_id"]})
+    if event is None:
+        return DEFAULT_SKILL_LISTING_THRESHOLD
+    assessment = _one(
+        session,
+        "SELECT passing_threshold_percent FROM assessments WHERE id = :id",
+        {"id": event["assessment_id"]},
+    )
+    if assessment is None or assessment["passing_threshold_percent"] is None:
+        return DEFAULT_SKILL_LISTING_THRESHOLD
+    return Decimal(str(assessment["passing_threshold_percent"]))
+
+
+def _skill_listings(skill_groups: list[dict[str, Any]], threshold: Decimal) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    strengths: list[dict[str, Any]] = []
+    weaknesses: list[dict[str, Any]] = []
+    for group in skill_groups:
+        max_score = Decimal(str(group["maxScore"]))
+        if max_score <= 0:
+            continue
+        ratio = (Decimal(str(group["score"])) / max_score) * Decimal("100")
+        row = {
+            "skillKey": group["skillKey"],
+            "skillName": group["skillName"],
+            "score": group["score"],
+            "maxScore": group["maxScore"],
+        }
+        if ratio >= threshold:
+            strengths.append(row)
+        else:
+            weaknesses.append(row)
+    return strengths, weaknesses
+
+
+def _official_reviews(session: Session, attempt_id: UUID) -> list[dict[str, Any]]:
+    items = _all(session, "SELECT id, challenge_version_id FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
+    official: list[dict[str, Any]] = []
+    for item in items:
+        reviews = _all(
+            session,
+            """
+            SELECT id, criterion_id, comments, created_at
+            FROM manual_reviews
+            WHERE attempt_item_id = :item_id
+            ORDER BY created_at, id
+            """,
+            {"item_id": item["id"]},
+        )
+        latest: dict[str, dict[str, Any]] = {}
+        for review in reviews:
+            latest[str(review["criterion_id"])] = review
+        for criterion_id, review in latest.items():
+            criterion = _one(
+                session,
+                "SELECT key FROM evaluation_criteria WHERE id = :id",
+                {"id": criterion_id},
+            )
+            official.append(
+                {
+                    "reviewId": str(review["id"]),
+                    "itemId": str(item["id"]),
+                    "criterionKey": criterion["key"] if criterion else "",
+                    "comments": review["comments"] or "",
+                }
+            )
+    return official
+
+
+def _published_comments(session: Session, attempt_id: UUID, included_review_ids: list[str]) -> list[dict[str, Any]]:
+    official = {row["reviewId"]: row for row in _official_reviews(session, attempt_id)}
+    unknown = [review_id for review_id in included_review_ids if review_id not in official]
+    if unknown:
+        raise ValidationFailed(
+            "included comments must be official reviews on this attempt",
+            errors=[{"field": "/includedReviewIds", "code": "invalid", "message": "unknown or unofficial review"}],
+        )
+    published = []
+    for review_id in included_review_ids:
+        row = official[review_id]
+        if not str(row["comments"]).strip():
+            raise ValidationFailed(
+                "an included comment cannot be empty",
+                errors=[{"field": "/includedReviewIds", "code": "empty", "message": "empty comment"}],
+            )
+        published.append(row)
+    return published
+
+
+def _report_snapshot(
+    session: Session,
+    attempt: dict[str, Any],
+    *,
+    included_review_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id ORDER BY position", {"id": attempt["id"]})
+    projected = []
+    skill_groups: dict[str, dict[str, Any]] = {}
+    for item in items:
+        skills = _all(
+            session,
+            """
+            SELECT s.key, s.name
+            FROM challenge_version_skills cvs
+            JOIN skills s ON s.id = cvs.skill_id
+            WHERE cvs.challenge_version_id = :id
+            ORDER BY s.key
+            """,
+            {"id": item["challenge_version_id"]},
+        )
+        criteria = _all(
+            session,
+            """
+            SELECT id, key, max_score, strategy_key FROM evaluation_criteria
+            WHERE challenge_version_id = :id AND strategy_key <> 'ai_advisory'
+            ORDER BY key
+            """,
+            {"id": item["challenge_version_id"]},
+        )
+        rows = []
+        for criterion in criteria:
+            if criterion["strategy_key"] == "manual_rubric":
+                scored = _one(
+                    session,
+                    """
+                    SELECT score FROM manual_reviews
+                    WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    {"item_id": item["id"], "criterion_id": criterion["id"]},
+                )
+            else:
+                scored = _one(
+                    session,
+                    """
+                    SELECT score FROM evaluations
+                    WHERE attempt_item_id = :item_id AND criterion_id = :criterion_id
+                      AND official = true AND state = 'succeeded'
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    {"item_id": item["id"], "criterion_id": criterion["id"]},
+                )
+            criterion_score = None if scored is None or scored["score"] is None else float(scored["score"])
+            criterion_max = float(criterion["max_score"])
+            rows.append(
+                {
+                    "criterionKey": criterion["key"],
+                    "score": criterion_score,
+                    "maxScore": criterion_max,
+                    "strategyKey": criterion["strategy_key"],
+                    "skills": [skill["key"] for skill in skills],
+                }
+            )
+            for skill in skills:
+                group = skill_groups.setdefault(
+                    skill["key"],
+                    {"skillKey": skill["key"], "skillName": skill["name"], "score": 0.0, "maxScore": 0.0, "criteria": []},
+                )
+                if criterion_score is not None:
+                    group["score"] += criterion_score
+                group["maxScore"] += criterion_max
+                group["criteria"].append(
+                    {
+                        "itemId": str(item["id"]),
+                        "criterionKey": criterion["key"],
+                        "score": criterion_score,
+                        "maxScore": criterion_max,
+                    }
+                )
+        projected.append(
+            {
+                "itemId": str(item["id"]),
+                "score": None if item["score"] is None else float(item["score"]),
+                "criteria": rows,
+            }
+        )
+    grouped = [skill_groups[key] for key in sorted(skill_groups)]
+    strengths, weaknesses = _skill_listings(grouped, _skill_listing_threshold(session, attempt))
+    snapshot = {
+        "scoreTotal": float(attempt["score_total"]),
+        "scoreMax": float(attempt["score_max"]),
+        "statement": REPORT_STATEMENT,
+        "items": projected,
+        "skillGroups": grouped,
+        "strengths": strengths,
+        "weaknesses": weaknesses,
+        "skillListing": SKILL_LISTING_STATEMENT,
+        "comments": _published_comments(session, attempt["id"], included_review_ids or []),
+    }
+    encoded = json.dumps(snapshot)
+    if "correctOptionIds" in encoded:
+        raise RuntimeError("report snapshot leaked an answer key")
+    return snapshot
+
+
+def ensure_draft_report(session: Session, attempt_id: UUID) -> None:
+    attempt = _one(session, "SELECT * FROM attempts WHERE id = :id", {"id": attempt_id})
+    if attempt is None or attempt["score_total"] is None:
+        return
+    existing = _one(session, "SELECT id, state FROM reports WHERE attempt_id = :id", {"id": attempt_id})
+    if existing and existing["state"] == "published":
+        return
+    snapshot = _report_snapshot(session, attempt)
+    if existing:
+        session.execute(
+            text("UPDATE reports SET snapshot = CAST(:snapshot AS jsonb) WHERE id = :id AND state = 'draft'"),
+            {"id": existing["id"], "snapshot": json.dumps(snapshot)},
+        )
+        return
+    session.execute(
+        text(
+            """
+            INSERT INTO reports (id, attempt_id, organization_id, candidate_id, state, snapshot)
+            VALUES (:id, :attempt_id, :organization_id, :candidate_id, 'draft', CAST(:snapshot AS jsonb))
+            """
+        ),
+        {
+            "id": uuid7(),
+            "attempt_id": attempt_id,
+            "organization_id": attempt["organization_id"],
+            "candidate_id": attempt["candidate_id"],
+            "snapshot": json.dumps(snapshot),
+        },
+    )
+
+
+def publish_report(
+    session: Session,
+    principal: dict[str, Any],
+    attempt_id: UUID,
+    correlation_id: str,
+    included_review_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    require(principal, "reports.publish")
+    _attempt_for_principal(session, principal, attempt_id)
+    attempt = _require_complete_manual_scores(session, attempt_id)
     existing = _one(session, "SELECT id, state FROM reports WHERE attempt_id = :id", {"id": attempt_id})
     if existing and existing["state"] == "published":
         return {"reportId": str(existing["id"]), "state": "published", "replayed": True}
     report_id = existing["id"] if existing else uuid7()
-    snapshot = {
-        "scoreTotal": float(attempt["score_total"]),
-        "scoreMax": float(attempt["score_max"]),
-        "statement": "A person is responsible for any employment decision. This report is evidence, not a hiring rank.",
-    }
+    snapshot = _report_snapshot(session, attempt, included_review_ids=included_review_ids or [])
     if existing:
         session.execute(
             text(
@@ -1541,22 +2394,115 @@ def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID
         resource_id=str(report_id),
         correlation_id=correlation_id,
     )
+    _enqueue_report_mail(session, attempt, report_id)
     return {"reportId": str(report_id), "state": "published", "snapshot": snapshot}
+
+
+def _enqueue_report_mail(session: Session, attempt: dict[str, Any], report_id: UUID) -> None:
+    candidate = _one(session, "SELECT email FROM candidates WHERE id = :id", {"id": attempt["candidate_id"]})
+    if candidate is None or not candidate["email"]:
+        return
+    organization = _one(session, "SELECT name FROM organizations WHERE id = :id", {"id": attempt["organization_id"]})
+    assignment = _one(session, "SELECT event_id FROM assignments WHERE id = :id", {"id": attempt["assignment_id"]})
+    event = _one(session, "SELECT assessment_id FROM assessment_events WHERE id = :id", {"id": assignment["event_id"]}) if assignment else None
+    assessment = _one(session, "SELECT title FROM assessments WHERE id = :id", {"id": event["assessment_id"]}) if event else None
+    notification_id = uuid7()
+    payload = {
+        "organizationName": organization["name"] if organization else "",
+        "assessmentTitle": assessment["title"] if assessment else "",
+        "reportId": str(report_id),
+    }
+    session.execute(
+        text(
+            """
+            INSERT INTO notifications (
+              id, organization_id, recipient, channel, template_key, payload, state
+            ) VALUES (
+              :id, :organization_id, :recipient, 'email', 'report_published', CAST(:payload AS jsonb), 'pending'
+            )
+            """
+        ),
+        {
+            "id": notification_id,
+            "organization_id": attempt["organization_id"],
+            "recipient": candidate["email"],
+            "payload": json.dumps(payload),
+        },
+    )
+    session.execute(
+        text(
+            """
+            INSERT INTO outbox_messages (id, organization_id, event_type, payload)
+            VALUES (:id, :organization_id, 'notification.report_published', CAST(:payload AS jsonb))
+            """
+        ),
+        {
+            "id": uuid7(),
+            "organization_id": attempt["organization_id"],
+            "payload": json.dumps(
+                {
+                    "notificationId": str(notification_id),
+                    "recipient": candidate["email"],
+                    "organizationName": payload["organizationName"],
+                    "assessmentTitle": payload["assessmentTitle"],
+                    "reportId": str(report_id),
+                }
+            ),
+        },
+    )
 
 
 def read_report(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
     require(principal, "reports.read")
     attempt = _attempt_for_principal(session, principal, attempt_id)
-    report = _one(session, "SELECT * FROM reports WHERE attempt_id = :id AND state = 'published'", {"id": attempt_id})
+    report = _one(session, "SELECT * FROM reports WHERE attempt_id = :id", {"id": attempt_id})
     if report is None:
         raise NotFound("report not found")
-    if principal["candidate_id"] and report["candidate_id"] != principal["candidate_id"]:
-        raise NotFound("report not found")
+    if principal.get("candidate_id"):
+        if report["state"] != "published" or report["candidate_id"] != principal["candidate_id"]:
+            raise NotFound("report not found")
     return {
         "attemptId": str(attempt["id"]),
         "state": report["state"],
         "snapshot": report["snapshot"],
     }
+
+
+def _csv_figure(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+def report_csv(session: Session, principal: dict[str, Any], attempt_id: UUID) -> str:
+    report = read_report(session, principal, attempt_id)
+    if report["state"] != "published":
+        raise NotFound("report not found")
+    snapshot = report["snapshot"]
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["attemptId", "scoreTotal", "scoreMax", "itemId", "itemScore", "criterionKey", "score", "maxScore", "skills", "comments"])
+    included = {(str(row.get("itemId", "")), str(row.get("criterionKey", ""))): str(row.get("comments", "")) for row in snapshot.get("comments") or []}
+    for item in snapshot.get("items") or []:
+        criteria = item.get("criteria") or [{}]
+        for criterion in criteria:
+            skills = criterion.get("skills") or []
+            writer.writerow(
+                [
+                    str(report["attemptId"]),
+                    _csv_figure(snapshot.get("scoreTotal")),
+                    _csv_figure(snapshot.get("scoreMax")),
+                    str(item.get("itemId", "")),
+                    _csv_figure(item.get("score")),
+                    str(criterion.get("criterionKey", "")),
+                    _csv_figure(criterion.get("score")),
+                    _csv_figure(criterion.get("maxScore")),
+                    ";".join(str(skill) for skill in skills),
+                    included.get((str(item.get("itemId", "")), str(criterion.get("criterionKey", ""))), ""),
+                ]
+            )
+    body = buffer.getvalue()
+    if "correctOptionIds" in body or "hiddenTests" in body:
+        raise RuntimeError("report csv leaked an answer key")
+    return body
 
 
 def erase_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID, correlation_id: str) -> dict[str, Any]:
@@ -1598,22 +2544,94 @@ def erase_candidate(session: Session, principal: dict[str, Any], candidate_id: U
     return {"candidateId": str(candidate_id), "status": "deleted"}
 
 
-def export_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID) -> dict[str, Any]:
+def export_candidate(session: Session, principal: dict[str, Any], candidate_id: UUID, correlation_id: str) -> dict[str, Any]:
     require(principal, "candidates.export")
     if principal["candidate_id"] and principal["candidate_id"] != candidate_id:
         raise NotFound("candidate not found")
-    candidate = _one(session, "SELECT id, email, display_name, status FROM candidates WHERE id = :id", {"id": candidate_id})
-    if candidate is None:
-        raise NotFound("candidate not found")
-    attempts = _all(
+    candidate = _one(
         session,
-        "SELECT id, state, score_total FROM attempts WHERE candidate_id = :id",
+        "SELECT id, organization_id, email, display_name, status FROM candidates WHERE id = :id",
         {"id": candidate_id},
     )
-    return {
-        "candidate": {"id": str(candidate["id"]), "email": candidate["email"], "displayName": candidate["display_name"], "status": candidate["status"]},
-        "attempts": [{"id": str(item["id"]), "state": item["state"], "scoreTotal": item["score_total"]} for item in attempts],
+    if candidate is None:
+        raise NotFound("candidate not found")
+    assignments = _all(
+        session,
+        """
+        SELECT id, event_id, status, accommodation_seconds
+        FROM assignments WHERE candidate_id = :id
+        ORDER BY created_at, id
+        """,
+        {"id": candidate_id},
+    )
+    submissions = _all(
+        session,
+        """
+        SELECT submissions.attempt_item_id, submissions.submitted_at, submissions.payload, attempt_items.attempt_id
+        FROM submissions
+        JOIN attempt_items ON attempt_items.id = submissions.attempt_item_id
+        WHERE submissions.candidate_id = :id AND submissions.is_final
+        ORDER BY submissions.submitted_at, submissions.id
+        """,
+        {"id": candidate_id},
+    )
+    reports = _all(
+        session,
+        """
+        SELECT attempt_id, snapshot FROM reports
+        WHERE candidate_id = :id AND state = 'published'
+        ORDER BY published_at, id
+        """,
+        {"id": candidate_id},
+    )
+    body = {
+        "candidate": {
+            "id": str(candidate["id"]),
+            "email": candidate["email"],
+            "displayName": candidate["display_name"],
+            "status": candidate["status"],
+        },
+        "assignments": [
+            {
+                "id": str(item["id"]),
+                "eventId": str(item["event_id"]),
+                "status": item["status"],
+                "accommodationSeconds": item["accommodation_seconds"],
+            }
+            for item in assignments
+        ],
+        "submissions": [
+            {
+                "attemptId": str(item["attempt_id"]),
+                "itemId": str(item["attempt_item_id"]),
+                "submittedAt": item["submitted_at"].isoformat(),
+                "payload": item["payload"],
+            }
+            for item in submissions
+        ],
+        "publishedScores": [
+            {
+                "attemptId": str(item["attempt_id"]),
+                "scoreTotal": (item["snapshot"] or {}).get("scoreTotal"),
+                "scoreMax": (item["snapshot"] or {}).get("scoreMax"),
+                "snapshot": item["snapshot"],
+            }
+            for item in reports
+        ],
     }
+    encoded = json.dumps(body)
+    if "correctOptionIds" in encoded or "hiddenTests" in encoded:
+        raise RuntimeError("candidate export leaked an answer key")
+    audit(
+        session,
+        organization_id=candidate["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="candidate.export",
+        resource_type="candidate",
+        resource_id=str(candidate_id),
+        correlation_id=correlation_id,
+    )
+    return body
 
 
 def set_observation(session: Session, principal: dict[str, Any], attempt_id: UUID, enabled: bool) -> dict[str, Any]:
