@@ -53,6 +53,8 @@ def test_a_new_organization_defaults_to_180_retention_days(client: TestClient) -
     assert body["retentionDays"] == 180
     assert body["region"] == "local"
     assert body["invitationTtlHours"] is None
+    assert body["privacyNoticeUrl"] == "https://example.test/privacy"
+    assert body["lawfulBasisNote"] == ""
     assert body["version"] == 1
 
 

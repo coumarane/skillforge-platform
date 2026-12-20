@@ -40,6 +40,7 @@ from skillforge.logic import (
     validate_workspace_spec,
 )
 from skillforge.notifications.crypto import encrypt_token
+from skillforge.organizations.service import privacy_fields
 from skillforge.permissions import PERMISSIONS, PLATFORM_ADMINISTRATOR_PERMISSIONS, ROLE_PERMISSIONS
 
 INVITATION_ISSUER = "urn:skillforge:invitation"
@@ -959,12 +960,19 @@ def invite_candidate(
             "expires_at": _now() + timedelta(hours=get_settings().invitation_ttl_hours),
         },
     )
-    organization = _one(session, "SELECT name FROM organizations WHERE id = :id", {"id": organization_id})
+    organization = _one(
+        session,
+        "SELECT name, retention_days, settings FROM organizations WHERE id = :id",
+        {"id": organization_id},
+    )
     assessment = _one(session, "SELECT title FROM assessments WHERE id = :id", {"id": event["assessment_id"]})
+    privacy_notice_url, _lawful_basis_note = privacy_fields(organization["settings"] if organization else {})
     notification_id = uuid7()
     mail_payload = {
         "organizationName": organization["name"] if organization else "",
         "assessmentTitle": assessment["title"] if assessment else "",
+        "retentionDays": int(organization["retention_days"]) if organization else 180,
+        "privacyNoticeUrl": privacy_notice_url,
     }
     session.execute(
         text(
@@ -1000,6 +1008,8 @@ def invite_candidate(
                     "recipient": email,
                     "organizationName": mail_payload["organizationName"],
                     "assessmentTitle": mail_payload["assessmentTitle"],
+                    "retentionDays": mail_payload["retentionDays"],
+                    "privacyNoticeUrl": mail_payload["privacyNoticeUrl"],
                     "tokenCipher": encrypt_token(raw_token),
                 }
             ),

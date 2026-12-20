@@ -3,10 +3,26 @@
 from __future__ import annotations
 
 
-def invitation(*, organization_name: str, assessment_title: str, link: str) -> tuple[str, str]:
+def invitation(
+    *,
+    organization_name: str,
+    assessment_title: str,
+    link: str,
+    retention_days: int,
+    privacy_notice_url: str = "",
+) -> tuple[str, str]:
     subject = f"{organization_name}: {assessment_title}"
-    body = f"{organization_name} invited you to {assessment_title}.\n\nOpen this single-use link to begin:\n{link}\n"
-    return subject, body
+    lines = [
+        f"{organization_name} invited you to {assessment_title}.",
+        "",
+        "This invitation is for a technical assessment. Your submission will be scored.",
+        "",
+        f"Retention period: {retention_days} days after the assessment event closes.",
+    ]
+    if privacy_notice_url:
+        lines.extend(["", f"Privacy notice: {privacy_notice_url}"])
+    lines.extend(["", "Open this single-use link to begin:", link, ""])
+    return subject, "\n".join(lines)
 
 
 def report_published(*, organization_name: str, assessment_title: str) -> tuple[str, str]:
