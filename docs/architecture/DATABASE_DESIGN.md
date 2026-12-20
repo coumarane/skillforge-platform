@@ -272,6 +272,8 @@ Small knowledge answers live in `payload`. Files live in the object store and `p
 
 The latest manual review for a criterion is official. Earlier rows stay. Each insert stores `reviewer_user_id` and `created_at`. A second reviewer adds a row; the previous row is retained.
 
+`attempt_follow_up_notes(id, organization_id, attempt_id, author_user_id, body, created_at)`. Notes are append-only, staff-visible under forced row-level security, and never stored on the official score or the published snapshot. Candidate sessions cannot select the table.
+
 `reports(id, attempt_id unique, organization_id, candidate_id, state draft|published, snapshot jsonb, published_at, published_by)`.
 
 When every required criterion is scored, the worker or the last manual review writes a `draft` report. Publishing copies the scores into `reports.snapshot` so a later rescore does not rewrite a report the candidate already received. Candidate sessions see only their own `published` row (`0017_report_drafts`). CSV export reads that published snapshot and does not store a second copy. A rescore creates a new publication only through an explicit new report action; Phase 1 allows one published report. Reopening is a later story.

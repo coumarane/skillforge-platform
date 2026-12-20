@@ -191,6 +191,10 @@ class ManualReviewRequest(ApiModel):
     comments: str = Field(default="", max_length=5000)
 
 
+class FollowUpNoteRequest(ApiModel):
+    body: str = Field(min_length=1, max_length=4000)
+
+
 class ObservationRequest(ApiModel):
     enabled: bool
 

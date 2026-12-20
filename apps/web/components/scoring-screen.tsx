@@ -29,6 +29,10 @@ type AttemptItem = {
 
 type Attempt = { id: string; state: string; items: AttemptItem[] };
 
+type FollowUpNote = { id: string; body: string; createdAt: string };
+
+type FollowUpNotes = { attemptId: string; data: FollowUpNote[] };
+
 export function ScoringScreen() {
   const params = useParams<{ attemptId: string }>();
   const attemptId = params.attemptId;
@@ -40,6 +44,7 @@ export function ScoringScreen() {
   const canOpen = canScore || canMonitor;
   const [scores, setScores] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
+  const [noteBody, setNoteBody] = useState("");
 
   const attempt = useQuery({
     queryKey: ["org", organization.slug, "attempts", attemptId],
@@ -63,6 +68,11 @@ export function ScoringScreen() {
         throw error;
       }
     },
+    enabled: canOpen && Boolean(attempt.data),
+  });
+  const notes = useQuery({
+    queryKey: ["org", organization.slug, "attempts", attemptId, "notes"],
+    queryFn: () => api<FollowUpNotes>(`/api/v1/attempts/${attemptId}/notes`),
     enabled: canOpen && Boolean(attempt.data),
   });
 
@@ -95,11 +105,23 @@ export function ScoringScreen() {
       await queryClient.invalidateQueries({ queryKey: ["org", organization.slug, "attempts", attemptId, "report"] });
     },
   });
+  const saveNote = useMutation({
+    mutationFn: () =>
+      api(`/api/v1/attempts/${attemptId}/notes`, {
+        method: "POST",
+        body: JSON.stringify({ body: noteBody }),
+      }),
+    onSuccess: async () => {
+      setNoteBody("");
+      notify.success(reportMessages.noteSaved);
+      await queryClient.invalidateQueries({ queryKey: ["org", organization.slug, "attempts", attemptId, "notes"] });
+    },
+  });
 
   if (!canOpen) {
     return <ErrorState title={reportMessages.notFound} />;
   }
-  if (attempt.isPending || evaluationQueries.some((query) => query.isPending) || report.isPending) {
+  if (attempt.isPending || evaluationQueries.some((query) => query.isPending) || report.isPending || notes.isPending) {
     return (
       <div aria-busy="true" className="grid gap-3">
         <Skeleton className="h-8 w-64" />
@@ -218,6 +240,33 @@ export function ScoringScreen() {
           </Card>
         );
       })}
+      <Card>
+        <CardHeader title={reportMessages.notes} description={reportMessages.notesHint} />
+        <CardBody className="grid gap-3">
+          {(notes.data?.data ?? []).length === 0 ? <p className="text-sm text-muted">{reportMessages.emptyNotes}</p> : null}
+          {(notes.data?.data ?? []).map((note) => (
+            <p key={note.id} className="whitespace-pre-wrap rounded-md border border-border p-3 text-sm">
+              {note.body}
+            </p>
+          ))}
+          {canScore ? (
+            <form
+              className="grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                saveNote.mutate();
+              }}
+            >
+              <Field label={reportMessages.noteBody}>
+                <Textarea value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required />
+              </Field>
+              <Button type="submit" pending={saveNote.isPending}>
+                {reportMessages.addNote}
+              </Button>
+            </form>
+          ) : null}
+        </CardBody>
+      </Card>
       {!complete ? <Callout tone="warning" title={reportMessages.publishBlocked} /> : null}
       {canPublish ? (
         <Button type="button" disabled={!publishReady} pending={publish.isPending} onClick={() => publish.mutate()}>
@@ -241,6 +290,18 @@ export function ScoringScreen() {
         <ErrorState
           message={publish.error instanceof ApiError ? publish.error.message : undefined}
           correlationId={publish.error instanceof ApiError ? publish.error.correlationId : null}
+        />
+      ) : null}
+      {notes.isError ? (
+        <ErrorState
+          message={notes.error instanceof ApiError ? notes.error.message : undefined}
+          correlationId={notes.error instanceof ApiError ? notes.error.correlationId : null}
+        />
+      ) : null}
+      {saveNote.isError ? (
+        <ErrorState
+          message={saveNote.error instanceof ApiError ? saveNote.error.message : undefined}
+          correlationId={saveNote.error instanceof ApiError ? saveNote.error.correlationId : null}
         />
       ) : null}
     </div>

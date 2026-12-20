@@ -40,6 +40,7 @@ from skillforge.schemas import (
     CreateChallengeRequest,
     CreateInvitationRequest,
     DevLoginRequest,
+    FollowUpNoteRequest,
     ManualReviewRequest,
     ObservationRequest,
     OrganizationResponse,
@@ -52,6 +53,7 @@ from skillforge.schemas import (
     WorkspaceRequest,
 )
 from skillforge.services import (
+    add_follow_up_note,
     add_manual_review,
     candidate_view,
     create_challenge,
@@ -60,6 +62,7 @@ from skillforge.services import (
     export_candidate,
     invite_candidate,
     invite_candidates_batch,
+    list_follow_up_notes,
     list_item_evaluations,
     open_observation,
     publish_report,
@@ -479,6 +482,26 @@ def get_item_evaluations(
     session: Session = Depends(get_session),
 ) -> dict:
     return list_item_evaluations(session, actor, attempt_id, item_id)
+
+
+@app.get("/api/v1/attempts/{attempt_id}/notes")
+def get_follow_up_notes(
+    attempt_id: UUID,
+    actor: dict = requires("assessments.score", "assessments.monitor"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return list_follow_up_notes(session, actor, attempt_id)
+
+
+@app.post("/api/v1/attempts/{attempt_id}/notes")
+def post_follow_up_note(
+    attempt_id: UUID,
+    body: FollowUpNoteRequest,
+    request: Request,
+    actor: dict = requires("assessments.score"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return add_follow_up_note(session, actor, attempt_id=attempt_id, body=body.body, correlation_id=cid(request))
 
 
 @app.post("/api/v1/manual-reviews")

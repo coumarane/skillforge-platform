@@ -295,12 +295,16 @@ Submit requires the candidate confirmation in the exam UI. A second submit is id
 | GET | `/attempts/{id}/report` | `reports.read` and in scope |
 | POST | `/attempts/{id}/report:publish` | `reports.publish` |
 | GET | `/attempts/{id}/report.csv` | `reports.read` |
+| GET | `/attempts/{id}/notes` | `assessments.score` or `assessments.monitor` |
+| POST | `/attempts/{id}/notes` | `assessments.score` |
 | GET | `/audit-events` | `org.audit.read` for the active organization, or `platform.audit.read` with `organizationId` |
 | POST | `/audit-events:verify` | `org.audit.read`; checks the organization's hash chain ([specs/003-audit-trail-integrity](../../specs/003-audit-trail-integrity/spec.md)) |
 
 `GET /audit-events` returns the active organization's events newest first, with cursor pagination and filters `action`, `resourceType`, `actorUserId`, `from` and `to`. The Audit log screen uses those filters and does not offer a control that fetches submission bodies. A platform administrator with `platform.audit.read` passes `organizationId` and can still read a suspended organization's trail. `POST /audit-events:verify` returns `{ verified, checked, legacy, firstFailure }`. Version 1 rows report as `legacy` rather than failing.
 
 When scoring is complete the worker or the last manual review writes a `draft` report. Staff with `reports.read` can read that draft. The Reports screens at `/orgs/[slug]/reports` list events, then assignments, then the submitted answer and a rubric form per manual criterion. Publish stays disabled until every required manual criterion has an official review. Publish copies the scores into `reports.snapshot` and sets `published`. A candidate `GET /attempts/{id}/report` returns 404 until that candidate's report is published. `GET /attempts/{id}/report.csv` uses the same authorization and only a published snapshot. Draft CSV returns 404. Columns are `attemptId`, `scoreTotal`, `scoreMax`, `itemId`, `itemScore`, `criterionKey`, `score`, `maxScore` and `skills`. Those figures match the published snapshot. Skill keys are semicolon-separated. The CSV has no solution column. Publish returns 409 with `urn:skillforge:problem:manual-score-missing` when a required manual criterion has no review. The report text states that a person decides employment outcomes. Criteria inherit the challenge version skills. The snapshot groups those criterion scores under `skillGroups`. The report does not include a composite rank.
+
+`POST /attempts/{id}/notes` stores a follow-up note on a submitted attempt. The body is `{ "body" }`. Raw HTML is rejected. The note does not change `scoreTotal` and is not copied into `reports.snapshot` or the CSV. `GET /attempts/{id}/notes` returns `{ attemptId, data }` for a session with `assessments.score` or `assessments.monitor`. A recruiter with monitor can read notes and cannot add them. A candidate session receives 403. Cross-tenant attempt ids return 404. Adding a note is audited as `attempt.note_added` without the note body.
 
 ### Workspaces (Phase 2, specified now)
 

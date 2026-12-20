@@ -61,6 +61,7 @@ describe("ScoringScreen", () => {
       const path = String(input);
       if (path === "/api/v1/attempts/att-1") return json(attempt);
       if (path === "/api/v1/attempts/att-1/items/item-1/evaluations") return json(evaluations);
+      if (path === "/api/v1/attempts/att-1/notes") return json({ attemptId: "att-1", data: [] });
       if (path === "/api/v1/attempts/att-1/report") return json({ detail: "not found" }, 404);
       return json({ detail: "not found" }, 404);
     });
@@ -86,6 +87,7 @@ describe("ScoringScreen", () => {
           manualReviews: [{ id: "r-1", criterionId: "c-1", score: 4, comments: "Clear.", official: true }],
         });
       }
+      if (path === "/api/v1/attempts/att-1/notes") return json({ attemptId: "att-1", data: [] });
       if (path === "/api/v1/attempts/att-1/report") {
         return json({
           attemptId: "att-1",
@@ -140,6 +142,7 @@ describe("ScoringScreen", () => {
           manualReviews: [],
         });
       }
+      if (path === "/api/v1/attempts/att-1/notes") return json({ attemptId: "att-1", data: [] });
       if (path === "/api/v1/attempts/att-1/report") return json({ detail: "not found" }, 404);
       return json({ detail: "not found" }, 404);
     });
@@ -156,5 +159,28 @@ describe("ScoringScreen", () => {
     expect(screen.getByText("Strategy version: 1")).toBeTruthy();
     expect(screen.getByText("Evidence: matched: false")).toBeTruthy();
     expect(screen.queryByText(/correctOptionIds/)).toBeNull();
+  });
+
+  it("shows follow-up notes separately from the score", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/v1/attempts/att-1") return json(attempt);
+      if (path === "/api/v1/attempts/att-1/items/item-1/evaluations") return json(evaluations);
+      if (path === "/api/v1/attempts/att-1/notes") {
+        return json({ attemptId: "att-1", data: [{ id: "n-1", body: "Ask about the failed deploy.", createdAt: "2026-12-20T00:00:00Z" }] });
+      }
+      if (path === "/api/v1/attempts/att-1/report") return json({ detail: "not found" }, 404);
+      return json({ detail: "not found" }, 404);
+    });
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+          <ScoringScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    expect(await screen.findByText("Ask about the failed deploy.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
+    expect(screen.getByText("These notes stay separate from the official score. Candidates do not see them.")).toBeTruthy();
   });
 });

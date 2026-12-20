@@ -84,6 +84,8 @@ EXPECTED_ROUTES = {
     "PUT /api/v1/attempts/{attempt_id}/items/{item_id}/draft": "attempts.take",
     "POST /api/v1/attempts/{attempt_id}:submit": "attempts.take",
     "GET /api/v1/attempts/{attempt_id}/items/{item_id}/evaluations": "assessments.score | assessments.monitor",
+    "GET /api/v1/attempts/{attempt_id}/notes": "assessments.score | assessments.monitor",
+    "POST /api/v1/attempts/{attempt_id}/notes": "assessments.score",
     "POST /api/v1/manual-reviews": "assessments.score",
     "POST /api/v1/attempts/{attempt_id}/report:publish": "reports.publish",
     "GET /api/v1/attempts/{attempt_id}/report": "reports.read",

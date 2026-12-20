@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from skillforge.challenges.markup import reject_html
 from skillforge.challenges.types import get as challenge_type
 from skillforge.challenges.types import public_projection
 from skillforge.config import get_settings
@@ -1938,6 +1939,85 @@ def add_manual_review(
         "comments": comments,
         "createdAt": stored["created_at"].isoformat(),
     }
+
+
+def _describe_follow_up_note(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "attemptId": str(row["attempt_id"]),
+        "authorUserId": str(row["author_user_id"]),
+        "body": row["body"],
+        "createdAt": row["created_at"].isoformat(),
+    }
+
+
+def list_follow_up_notes(session: Session, principal: dict[str, Any], attempt_id: UUID) -> dict[str, Any]:
+    require_any(principal, ("assessments.score", "assessments.monitor"))
+    if principal.get("candidate_id"):
+        raise PermissionDenied("follow-up notes are not available to a candidate")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    rows = _all(
+        session,
+        """
+        SELECT id, attempt_id, author_user_id, body, created_at
+        FROM attempt_follow_up_notes
+        WHERE attempt_id = :attempt_id
+        ORDER BY created_at, id
+        """,
+        {"attempt_id": attempt_id},
+    )
+    return {"attemptId": str(attempt["id"]), "data": [_describe_follow_up_note(row) for row in rows]}
+
+
+def add_follow_up_note(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    attempt_id: UUID,
+    body: str,
+    correlation_id: str,
+) -> dict[str, Any]:
+    require(principal, "assessments.score")
+    if principal.get("candidate_id"):
+        raise PermissionDenied("follow-up notes are not available to a candidate")
+    attempt = _attempt_for_principal(session, principal, attempt_id)
+    if attempt["state"] not in {"submitted", "evaluating", "evaluated"}:
+        raise Conflict("the attempt is not ready for a follow-up note")
+    stored_body = reject_html(body, field="/body")
+    note_id = uuid7()
+    stored = (
+        session.execute(
+            text(
+                """
+                INSERT INTO attempt_follow_up_notes (
+                  id, organization_id, attempt_id, author_user_id, body
+                ) VALUES (
+                  :id, :organization_id, :attempt_id, :author_user_id, :body
+                )
+                RETURNING id, attempt_id, author_user_id, body, created_at
+                """
+            ),
+            {
+                "id": note_id,
+                "organization_id": attempt["organization_id"],
+                "attempt_id": attempt_id,
+                "author_user_id": principal["user_id"],
+                "body": stored_body,
+            },
+        )
+        .mappings()
+        .one()
+    )
+    audit(
+        session,
+        organization_id=attempt["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="attempt.note_added",
+        resource_type="attempt",
+        resource_id=str(attempt_id),
+        correlation_id=correlation_id,
+    )
+    return _describe_follow_up_note(dict(stored))
 
 
 REPORT_STATEMENT = "A person is responsible for any employment decision. This report is evidence, not a hiring rank."
