@@ -341,6 +341,7 @@ def post_challenge(body: CreateChallengeRequest, request: Request, actor: dict =
         options=[option.model_dump(by_alias=True) for option in body.options],
         correct_option_ids=body.correct_option_ids,
         scoring=body.scoring,
+        penalize_extra=body.penalize_extra,
         rubric_max=body.rubric_max,
         skills=body.skills,
         tags=body.tags,

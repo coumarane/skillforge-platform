@@ -38,7 +38,13 @@ type VersionView = {
   title: string;
   instructionsMarkdown: string;
   publicConfig: { options?: { id: string; markdown: string }[] };
-  configuration?: { correctOptionIds?: string[]; correctBoolean?: boolean; scoring?: string; authorNotes?: string };
+  configuration?: {
+    correctOptionIds?: string[];
+    correctBoolean?: boolean;
+    scoring?: string;
+    penalizeExtra?: boolean;
+    authorNotes?: string;
+  };
   criteria?: StoredCriterion[];
   prerequisites?: string[];
   difficulty?: string;
@@ -80,6 +86,8 @@ const schema = z.object({
   optionB: z.string().trim().max(4000),
   optionC: z.string().trim().max(4000),
   correct: z.string().min(1, challengeMessages.required),
+  scoring: z.enum(["all_or_nothing", "proportional"]),
+  penalizeExtra: z.boolean(),
   difficulty: z.enum(DIFFICULTIES),
   estimatedDurationSeconds: z.string(),
   skills: z.string().max(800),
@@ -233,6 +241,8 @@ export function ChallengeEditorScreen() {
       optionB: "",
       optionC: "",
       correct: "a",
+      scoring: "all_or_nothing",
+      penalizeExtra: false,
       difficulty: "intermediate",
       estimatedDurationSeconds: "600",
       skills: "",
@@ -254,7 +264,12 @@ export function ChallengeEditorScreen() {
       optionA: options[0]?.markdown ?? "",
       optionB: options[1]?.markdown ?? "",
       optionC: options[2]?.markdown ?? "",
-      correct: version.configuration?.correctOptionIds?.[0] ?? (version.configuration?.correctBoolean === false ? "false" : "a"),
+      correct:
+        version.type === "multiple_choice"
+          ? (version.configuration?.correctOptionIds ?? []).join(",")
+          : (version.configuration?.correctOptionIds?.[0] ?? (version.configuration?.correctBoolean === false ? "false" : "a")),
+      scoring: version.configuration?.scoring === "proportional" ? "proportional" : "all_or_nothing",
+      penalizeExtra: Boolean(version.configuration?.penalizeExtra),
       difficulty: DIFFICULTIES.includes(version.difficulty as (typeof DIFFICULTIES)[number])
         ? (version.difficulty as (typeof DIFFICULTIES)[number])
         : "intermediate",
@@ -289,6 +304,10 @@ export function ChallengeEditorScreen() {
         if (values.optionC) options.push({ id: "c", markdown: values.optionC });
         body.options = options;
         body.correctOptionIds = version.type === "multiple_choice" ? values.correct.split(",").map((item) => item.trim()) : [values.correct];
+      }
+      if (version.type === "multiple_choice") {
+        body.scoring = values.scoring;
+        body.penalizeExtra = values.scoring === "proportional" && values.penalizeExtra;
       }
       if (version.type === "true_false") body.correctOptionIds = [values.correct];
       if (isRubricType(version.type)) {
@@ -465,6 +484,19 @@ export function ChallengeEditorScreen() {
                   </Field>
                 </>
               ) : null}
+              {version.type === "multiple_choice" ? (
+                <>
+                  <Field label={challengeMessages.scoring} error={form.formState.errors.scoring?.message}>
+                    <Select {...form.register("scoring")}>
+                      <option value="all_or_nothing">{challengeMessages.scoringAllOrNothing}</option>
+                      <option value="proportional">{challengeMessages.scoringProportional}</option>
+                    </Select>
+                  </Field>
+                  <Field label={challengeMessages.penalizeExtra} hint={challengeMessages.penalizeExtraHint}>
+                    <Checkbox {...form.register("penalizeExtra")} />
+                  </Field>
+                </>
+              ) : null}
               {version.type === "true_false" ? (
                 <Field label={challengeMessages.correct} error={form.formState.errors.correct?.message}>
                   <Select {...form.register("correct")}>
@@ -555,6 +587,13 @@ export function ChallengeEditorScreen() {
               <div className="mt-4">
                 <RubricSummary criteria={version.criteria ?? []} authorNotes={version.configuration?.authorNotes} />
               </div>
+            ) : null}
+            {version.type === "multiple_choice" && version.configuration?.scoring ? (
+              <p className="mt-4 text-sm">
+                {challengeMessages.scoring}:{" "}
+                {version.configuration.scoring === "proportional" ? challengeMessages.scoringProportional : challengeMessages.scoringAllOrNothing}
+                {version.configuration.penalizeExtra ? ` · ${challengeMessages.penalizeExtra}` : ""}
+              </p>
             ) : null}
           </CardBody>
         </Card>

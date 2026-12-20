@@ -414,6 +414,7 @@ def create_challenge(
     options: list[dict[str, str]],
     correct_option_ids: list[str],
     scoring: str,
+    penalize_extra: bool,
     rubric_max: Decimal,
     skills: list[str],
     tags: list[str],
@@ -439,7 +440,12 @@ def create_challenge(
     challenge_id = uuid7()
     version_id = uuid7()
     organization_id = principal["organization_id"]
-    configuration = spec.authoring_payload(options=options, correct_option_ids=correct_option_ids, scoring=scoring)
+    configuration = spec.authoring_payload(
+        options=options,
+        correct_option_ids=correct_option_ids,
+        scoring=scoring,
+        penalize_extra=penalize_extra,
+    )
     parsed = spec.parse_config(configuration)
     stored = parsed.model_dump(mode="json", by_alias=True)
     public_config = spec.public_projection(stored)

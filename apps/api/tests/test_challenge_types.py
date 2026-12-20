@@ -62,7 +62,7 @@ def test_a_fixture_type_registers_without_editing_create_challenge() -> None:
         def default_criteria(self, configuration: dict, rubric_max: Decimal) -> list[CriterionDraft]:
             return [CriterionDraft("manual_rubric", rubric_max, {"fixture": True})]
 
-        def authoring_payload(self, *, options: list, correct_option_ids: list[str], scoring: str) -> dict:
+        def authoring_payload(self, *, options: list, correct_option_ids: list[str], scoring: str, penalize_extra: bool = False) -> dict:
             return {}
 
     register(FixtureType())

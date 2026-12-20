@@ -185,4 +185,40 @@ describe("ChallengeCreateScreen", () => {
       ],
     });
   });
+
+  it("posts proportional scoring and an extra-selection penalty", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/challenge-categories" && init?.method !== "POST") return json({ data: [] });
+      if (path === "/api/v1/challenges" && init?.method === "POST") return json({ challengeId: "c-9", versionId: "v-9", state: "draft" });
+      return json({ detail: "not found" }, 404);
+    });
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+          <ChallengeCreateScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    await user.type(screen.getByLabelText("Slug"), "indexes");
+    await user.type(screen.getByLabelText("Title"), "Indexes");
+    await user.type(screen.getByLabelText("Instructions"), "Choose both.");
+    await user.selectOptions(screen.getByLabelText("Type"), "multiple_choice");
+    await user.type(screen.getByLabelText("Option A"), "B-tree");
+    await user.type(screen.getByLabelText("Option B"), "Hash");
+    await user.clear(screen.getByLabelText("Correct option"));
+    await user.type(screen.getByLabelText("Correct option"), "a,b");
+    await user.selectOptions(screen.getByLabelText("Scoring"), "proportional");
+    await user.click(screen.getByLabelText("Penalize extra selections"));
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/orgs/acme/challenges/c-9"));
+    const posted = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenges" && call[1]?.method === "POST");
+    expect(JSON.parse(String(posted?.[1]?.body))).toMatchObject({
+      type: "multiple_choice",
+      scoring: "proportional",
+      penalizeExtra: true,
+      correctOptionIds: ["a", "b"],
+    });
+  });
 });
