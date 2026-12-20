@@ -13,19 +13,15 @@ from skillforge.config import get_settings
 from skillforge.db import apply_context, session_factory
 from skillforge.errors import Conflict, NotFound
 from skillforge.ids import uuid7
-from skillforge.logs import logger, outbox_failure
+from skillforge.logs import logger
+from skillforge.outbox import DELETION, record_failure
 from skillforge.services import audit, require
 
-MAX_ATTEMPTS = 8
+MAX_ATTEMPTS = DELETION.max_attempts
 DELETION_EVENT = "candidate.deletion_requested"
 NOTIFICATION_EVENTS = ("notification.invitation", "notification.report_published")
 # Outcomes of one deletion run. Only "failed" is retried.
 DELETED, ALREADY_DELETED, HELD, MISSING = "deleted", "already_deleted", "held", "missing"
-
-
-def _backoff_seconds(attempts: int) -> int:
-    """30 s, 60 s, 120 s ... capped at one hour, so a short outage does not dead-letter a request."""
-    return int(min(30 * 2 ** (attempts - 1), 3600))
 
 
 def _queue(
@@ -314,27 +310,7 @@ def dispatch_deletions() -> int:
             except Exception as error:
                 session.rollback()
                 tenant()
-                attempts = int(row["attempts"]) + 1
-                outbox_failure(
-                    event_type=DELETION_EVENT,
-                    message_id=row["id"],
-                    organization_id=row["organization_id"],
-                    attempts=attempts,
-                    error=error,
-                    dead_lettered=attempts >= MAX_ATTEMPTS,
-                )
-                session.execute(
-                    text(
-                        """
-                        UPDATE outbox_messages
-                        SET attempts = :attempts,
-                            available_at = now() + make_interval(secs => :delay),
-                            dead_lettered_at = CASE WHEN :attempts >= :maximum THEN now() END
-                        WHERE id = :id
-                        """
-                    ),
-                    {"id": row["id"], "attempts": attempts, "delay": _backoff_seconds(attempts), "maximum": MAX_ATTEMPTS},
-                )
+                record_failure(session, row=dict(row), event_type=DELETION_EVENT, policy=DELETION, error=error)
                 session.commit()
                 continue
             if outcome == MISSING:

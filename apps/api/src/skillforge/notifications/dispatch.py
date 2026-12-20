@@ -9,9 +9,9 @@ from sqlalchemy import text
 
 from skillforge.config import get_settings
 from skillforge.db import apply_context, session_factory
-from skillforge.logs import outbox_failure
 from skillforge.notifications.crypto import decrypt_token
 from skillforge.notifications.mail import send_invitation, send_report_published
+from skillforge.outbox import MAIL, record_failure
 
 
 def dispatch_invitation_mail() -> int:
@@ -42,16 +42,27 @@ def dispatch_invitation_mail() -> int:
                     privacy_notice_url=str(payload.get("privacyNoticeUrl") or ""),
                 )
             except Exception as error:
-                attempts = session.execute(
-                    text("UPDATE outbox_messages SET attempts = attempts + 1 WHERE id = :id RETURNING attempts"),
-                    {"id": row["id"]},
-                ).scalar_one()
-                outbox_failure(
+                session.rollback()
+                apply_context(
+                    session,
+                    organization_id=str(row["organization_id"]),
+                    user_id=None,
+                    candidate_id=None,
+                    platform_admin=False,
+                )
+                # A dead-lettered invitation will never be sent, so its encrypted token is dropped.
+                record_failure(
+                    session,
+                    row=dict(row),
                     event_type="notification.invitation",
-                    message_id=row["id"],
-                    organization_id=row["organization_id"],
-                    attempts=int(attempts),
+                    policy=MAIL,
                     error=error,
+                    terminal_payload={
+                        "notificationId": payload["notificationId"],
+                        "assignmentId": payload.get("assignmentId"),
+                        "recipient": payload.get("recipient"),
+                        "undeliverable": True,
+                    },
                 )
                 session.execute(
                     text("UPDATE notifications SET state = 'failed' WHERE id = :id"),
@@ -125,17 +136,15 @@ def dispatch_report_mail() -> int:
                     assessment_title=payload["assessmentTitle"],
                 )
             except Exception as error:
-                attempts = session.execute(
-                    text("UPDATE outbox_messages SET attempts = attempts + 1 WHERE id = :id RETURNING attempts"),
-                    {"id": row["id"]},
-                ).scalar_one()
-                outbox_failure(
-                    event_type="notification.report_published",
-                    message_id=row["id"],
-                    organization_id=row["organization_id"],
-                    attempts=int(attempts),
-                    error=error,
+                session.rollback()
+                apply_context(
+                    session,
+                    organization_id=str(row["organization_id"]),
+                    user_id=None,
+                    candidate_id=None,
+                    platform_admin=False,
                 )
+                record_failure(session, row=dict(row), event_type="notification.report_published", policy=MAIL, error=error)
                 session.execute(
                     text("UPDATE notifications SET state = 'failed' WHERE id = :id"),
                     {"id": payload["notificationId"]},
