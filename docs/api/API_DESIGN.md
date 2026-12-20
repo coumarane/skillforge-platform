@@ -253,6 +253,7 @@ Response 201 includes the assignment id and the invitation expiry. It does **not
 | PUT | `/attempts/{id}/items/{itemId}/draft` | owner, body includes `draftVersion`. A stale `draftVersion` returns 409. |
 | POST | `/attempts/{id}:submit` | owner. The exam UI asks for confirmation before this call. A replay with the same `Idempotency-Key` returns the first body. Submit after `serverDeadlineAt` returns 409 `urn:skillforge:problem:deadline-passed` and moves an open attempt to `expired`. The response state is `submitted`. Official scores are not computed in this request. |
 | GET | `/attempts/{id}/items/{itemId}/evaluations` | `assessments.score` or `assessments.monitor`. Each automated row has `score`, `maxScore`, `strategyKey`, `strategyVersion`, `state`, and evidence without the answer key. The same response lists the item criteria and every `manualReviews` row, with `reviewerUserId`, `createdAt`, and `official` on the latest row per criterion. A candidate session receives 403. A foreign attempt or item returns 404. |
+| GET | `/attempts/{id}/submissions` | `assessments.score` in the active organization, or a platform administrator with an unexpired break-glass grant for the attempt's organization |
 | POST | `/manual-reviews` | `assessments.score`. Body `{ "attemptId", "itemId", "criterionId", "score", "comments" }`. `criterionId` may be omitted only when the item has one manual criterion. The row stores the reviewer id and time. A later review keeps the earlier row. The official score is the latest submitted manual score. Scoring before submit returns 409. |
 
 The worker expiry sweep runs every 15 seconds. A due attempt that was not submitted becomes `expired` exactly once. A submitted attempt stays readable and is not expired.
@@ -300,6 +301,7 @@ Submit requires the candidate confirmation in the exam UI. A second submit is id
 | GET | `/attempts/{id}/notes` | `assessments.score` or `assessments.monitor` |
 | POST | `/attempts/{id}/notes` | `assessments.score` |
 | GET | `/audit-events` | `org.audit.read` for the active organization, or `platform.audit.read` with `organizationId` |
+| GET | `/platform/audit-events` | `platform.audit.read`; the platform chain (events with no organization) |
 | POST | `/audit-events:verify` | `org.audit.read`; checks the organization's hash chain ([specs/003-audit-trail-integrity](../../specs/003-audit-trail-integrity/spec.md)) |
 
 `GET /audit-events` returns the active organization's events newest first, with cursor pagination and filters `action`, `resourceType`, `actorUserId`, `from` and `to`. The Audit log screen uses those filters and does not offer a control that fetches submission bodies. A platform administrator with `platform.audit.read` passes `organizationId` and can still read a suspended organization's trail. `POST /audit-events:verify` returns `{ verified, checked, legacy, firstFailure }`. Version 1 rows report as `legacy` rather than failing.
@@ -323,8 +325,12 @@ While `execution_enabled` is false, workspace routes return 404.
 | Method | Path | Permission |
 | --- | --- | --- |
 | POST | `/break-glass` | platform administrator, body `{ "organizationId", "reason", "durationMinutes" }` |
+| GET | `/break-glass?active=true` | `platform.organizations.manage`; the 50 most recent grants, or only active ones |
+| POST | `/break-glass/{id}:revoke` | `platform.organizations.manage`; any platform administrator can end any grant early. Idempotent: a revoked grant returns 200 unchanged. Unknown id 404. |
 
-Maximum duration 60 minutes. The session gains `app.break_glass=on` for that organization only. The insert into `audit_events` commits before the elevated session is returned.
+Maximum duration 60 minutes; the database enforces the window and allows only `revoked_at` to change, so a grant cannot be extended; a trigger lets `revoked_at` change only once, from null to a time, so a revoked grant cannot be reinstated. `break_glass.opened`, `break_glass.submission_read` and `break_glass.revoked` are written to the platform chain and to the affected organization's own chain, so its auditors see platform access to its data. The read gains `app.break_glass=on` for the grant's organization only. The grant and its `break_glass.opened` audit row commit in the `POST /break-glass` request, before any elevated read.
+
+Platform permissions require a session whose sign-in proved a second factor: the ID token's `amr` claim must name one of `PLATFORM_ADMIN_MFA_AMR` (default `otp,hwk,swk,mfa`). A platform administrator with no organization membership and no second factor is refused with `login_error=mfa_required`, audited as `auth.mfa_required`. One with a membership and no second factor gets an ordinary staff session without platform permissions. A platform administrator may sign in with no organization membership. `POST /organizations`, `GET /organizations` and `POST /organizations/{id}:suspend` require `platform.organizations.manage`. `GET /organizations` returns `{ data, page }`. `GET /platform/audit-events` requires `platform.audit.read`. `GET /attempts/{id}/submissions` is available to a scorer in the active organization. A platform administrator without an unexpired grant receives 403 and the denial is audited as `authz.break_glass_required`. An unknown attempt id is 404.
 
 ## 4. Realtime
 

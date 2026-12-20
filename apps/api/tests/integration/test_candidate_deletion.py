@@ -482,28 +482,32 @@ def test_asking_again_after_a_dead_lettered_deletion_queues_a_fresh_job(client: 
 
 
 def test_the_migration_collapses_duplicate_erasure_events(client: TestClient) -> None:
-    from alembic import command
-    from alembic.config import Config
+    # A later migration cannot be downgraded, so exercise 0021's collapse step directly: the same SQL the
+    # migration runs before it creates the unique index, against duplicates written with the index dropped.
+    import importlib.util
+    from pathlib import Path
 
-    config = Config("alembic.ini")
+    path = Path(__file__).resolve().parents[2] / "alembic" / "versions" / "0021_candidate_deletion.py"
+    spec = importlib.util.spec_from_file_location("migration_0021", path)
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
     with get_migration_engine().begin() as connection:
         organization_id = connection.execute(text("SELECT id FROM organizations WHERE slug = 'acme'")).scalar_one()
     subject = uuid4()
-    command.downgrade(config, "0020_follow_up_notes")
-    try:
-        with get_migration_engine().begin() as connection:
-            for offset in (0, 1):
-                connection.execute(
-                    text(
-                        """
-                        INSERT INTO erasure_events (id, organization_id, subject_id, erased_at)
-                        VALUES (:id, :organization_id, :subject_id, now() + make_interval(secs => :offset))
-                        """
-                    ),
-                    {"id": uuid4(), "organization_id": organization_id, "subject_id": subject, "offset": offset},
-                )
-    finally:
-        command.upgrade(config, "head")
     with get_migration_engine().begin() as connection:
+        connection.execute(text("DROP INDEX erasure_events_subject_uidx"))
+        for offset in (0, 1):
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO erasure_events (id, organization_id, subject_id, erased_at)
+                    VALUES (:id, :organization_id, :subject_id, now() + make_interval(secs => :offset))
+                    """
+                ),
+                {"id": uuid4(), "organization_id": organization_id, "subject_id": subject, "offset": offset},
+            )
+        connection.execute(text(migration.COLLAPSE_DUPLICATE_ERASURES))
+        connection.execute(text("CREATE UNIQUE INDEX erasure_events_subject_uidx ON erasure_events (organization_id, subject_id)"))
         count = connection.execute(text("SELECT count(*) FROM erasure_events WHERE subject_id = :id"), {"id": subject}).scalar_one()
     assert count == 1

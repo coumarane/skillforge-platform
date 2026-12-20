@@ -2,13 +2,18 @@
 """Per-worktree local services. Resources are identified by an unpredictable project id."""
 
 import argparse
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -24,18 +29,81 @@ PORTS = {
 KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak:26.8.3"
 REALM = "skillforge"
 CLIENT_ID = "skillforge-web"
-# Demo staff accounts; emails must match skillforge.services.STAFF_ACCOUNTS.
+# Demo accounts. Staff emails must match skillforge.services.STAFF_ACCOUNTS; the platform account matches PLATFORM_ACCOUNT.
 STAFF = [
     ("admin@acme.test", "Ada", "Admin"),
     ("author@acme.test", "Grace", "Author"),
     ("recruiter@acme.test", "Rick", "Recruiter"),
     ("interviewer@acme.test", "Ivy", "Interviewer"),
     ("auditor@acme.test", "Aud", "Auditor"),
+    ("platform@skillforge.test", "Pat", "Platform"),
 ]
 
 
-def keycloak_realm(client_secret, password):
+PLATFORM_EMAIL = "platform@skillforge.test"
+# Authentication references become the ID token's amr claim. SkillForge grants platform permissions only when amr
+# names a second factor (specs/004), so the browser flow tags the password and OTP steps.
+REFERENCE_MAX_AGE = "43200"
+
+
+def totp(secret, at=None):
+    """RFC 6238 code for a raw Keycloak OTP secret (local accounts only)."""
+    counter = struct.pack(">Q", int(time.time() if at is None else at) // 30)
+    digest = hmac.new(secret.encode(), counter, hashlib.sha1).digest()
+    offset = digest[-1] & 15
+    return f"{(struct.unpack('>I', digest[offset : offset + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def _browser_flow():
+    def step(authenticator, requirement, priority, config=None):
+        execution = {"authenticator": authenticator, "requirement": requirement, "priority": priority, "authenticatorFlow": False}
+        if config:
+            execution["authenticatorConfig"] = config
+        return execution
+
+    def subflow(alias, requirement, priority):
+        return {"flowAlias": alias, "requirement": requirement, "priority": priority, "authenticatorFlow": True}
+
+    return (
+        [
+            {
+                "alias": "skillforge-browser",
+                "providerId": "basic-flow",
+                "topLevel": True,
+                "builtIn": False,
+                "authenticationExecutions": [step("auth-cookie", "ALTERNATIVE", 10), subflow("skillforge-forms", "ALTERNATIVE", 20)],
+            },
+            {
+                "alias": "skillforge-forms",
+                "providerId": "basic-flow",
+                "topLevel": False,
+                "builtIn": False,
+                "authenticationExecutions": [
+                    step("auth-username-password-form", "REQUIRED", 10, "skillforge-pwd"),
+                    subflow("skillforge-otp", "CONDITIONAL", 20),
+                ],
+            },
+            {
+                "alias": "skillforge-otp",
+                "providerId": "basic-flow",
+                "topLevel": False,
+                "builtIn": False,
+                "authenticationExecutions": [
+                    step("conditional-user-configured", "REQUIRED", 10),
+                    step("auth-otp-form", "REQUIRED", 20, "skillforge-otp-ref"),
+                ],
+            },
+        ],
+        [
+            {"alias": "skillforge-pwd", "config": {"default.reference.value": "pwd", "default.reference.maxAge": REFERENCE_MAX_AGE}},
+            {"alias": "skillforge-otp-ref", "config": {"default.reference.value": "otp", "default.reference.maxAge": REFERENCE_MAX_AGE}},
+        ],
+    )
+
+
+def keycloak_realm(client_secret, password, otp_secret):
     """Local-only realm. Loopback redirect URIs match any port (RFC 8252)."""
+    flows, authenticator_config = _browser_flow()
     return {
         "realm": REALM,
         "enabled": True,
@@ -47,6 +115,13 @@ def keycloak_realm(client_secret, password):
         "resetPasswordAllowed": True,
         "rememberMe": False,
         "bruteForceProtected": True,
+        "otpPolicyType": "totp",
+        "otpPolicyAlgorithm": "HmacSHA1",
+        "otpPolicyDigits": 6,
+        "otpPolicyPeriod": 30,
+        "browserFlow": "skillforge-browser",
+        "authenticationFlows": flows,
+        "authenticatorConfig": authenticator_config,
         "smtpServer": {"host": "mailpit", "port": "1025", "from": "no-reply@skillforge.test", "fromDisplayName": "SkillForge"},
         "clients": [
             {
@@ -64,6 +139,14 @@ def keycloak_realm(client_secret, password):
                 "redirectUris": ["http://127.0.0.1/api/v1/auth/callback"],
                 "webOrigins": [],
                 "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://127.0.0.1/"},
+                "protocolMappers": [
+                    {
+                        "name": "amr",
+                        "protocol": "openid-connect",
+                        "protocolMapper": "oidc-amr-mapper",
+                        "config": {"id.token.claim": "true", "access.token.claim": "false", "introspection.token.claim": "false"},
+                    }
+                ],
             }
         ],
         "users": [
@@ -75,7 +158,19 @@ def keycloak_realm(client_secret, password):
                 "enabled": True,
                 "firstName": first,
                 "lastName": last,
-                "credentials": [{"type": "password", "value": password, "temporary": False}],
+                "credentials": [{"type": "password", "value": password, "temporary": False}]
+                + (
+                    [
+                        {
+                            "type": "otp",
+                            "userLabel": "local",
+                            "secretData": json.dumps({"value": otp_secret}),
+                            "credentialData": json.dumps({"subType": "totp", "digits": 6, "counter": 0, "period": 30, "algorithm": "HmacSHA1"}),
+                        }
+                    ]
+                    if email == PLATFORM_EMAIL
+                    else []
+                ),
             }
             for email, first, last in STAFF
         ],
@@ -94,6 +189,10 @@ def identity(state):
         "client_secret": realm["clients"][0]["secret"],
         "subjects": {user["email"]: user["id"] for user in realm["users"]},
         "password": realm["users"][0]["credentials"][0]["value"],
+        "otp_secret": next(
+            (json.loads(credential["secretData"])["value"] for user in realm["users"] for credential in user["credentials"] if credential["type"] == "otp"),
+            None,
+        ),
     }
 
 
@@ -195,7 +294,7 @@ def start(path=STATE):
     for name, service in services.items():
         service["ports"] = [dict(target=port, host_ip="127.0.0.1", published="0", protocol="tcp") for port in PORTS[name]]
         service["labels"] = {"skillforge.environment": project}
-    realm = keycloak_realm(secrets.token_urlsafe(32), secrets.token_urlsafe(12))
+    realm = keycloak_realm(secrets.token_urlsafe(32), secrets.token_urlsafe(12), secrets.token_hex(10))
     config = dict(services=services, volumes={"pg": {}, "objects": {}}, configs={"realm": {"content": json.dumps(realm)}})
     compose = Path(state["compose"])
     compose.write_text(json.dumps(config))
@@ -247,7 +346,7 @@ def health(state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["start", "endpoints", "accounts", "health", "stop", "cleanup", "serve"])
+    parser.add_argument("action", choices=["start", "endpoints", "accounts", "otp", "health", "stop", "cleanup", "serve"])
     args = parser.parse_args()
     if args.action == "start":
         if STATE.exists():
@@ -263,9 +362,23 @@ def main():
         details = identity(state)
         print("Sign-in accounts (local only, password shared by all):")
         for email, _, _ in STAFF:
-            print("  " + email + ("  (also in Globex Research: choose an organization after sign-in)" if email == "admin@acme.test" else ""))
+            extra = ""
+            if email == "admin@acme.test":
+                extra = "  (also in Globex Research: choose an organization after sign-in)"
+            elif email == PLATFORM_EMAIL:
+                extra = "  (platform administrator: also needs a one-time code, see below)"
+            print("  " + email + extra)
         print("Password: " + details["password"])
+        if details["otp_secret"]:
+            secret = base64.b32encode(details["otp_secret"].encode()).decode().rstrip("=")
+            print("Platform administrator OTP secret (base32, for an authenticator app): " + secret)
+            print("Current one-time code: python3 scripts/dev/environment.py otp")
         print("Keycloak admin console: " + details["issuer"].rsplit("/realms/", 1)[0] + "/admin/ (user admin, password in the Compose file)")
+    elif args.action == "otp":
+        secret = identity(state)["otp_secret"]
+        if not secret:
+            raise SystemExit("This environment predates the platform OTP credential. Clean up and start again.")
+        print(totp(secret))
     elif args.action == "health":
         health(state)
         print("services healthy")

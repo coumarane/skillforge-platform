@@ -62,6 +62,7 @@ def apply_context(
     user_id: str | None,
     candidate_id: str | None,
     platform_admin: bool,
+    break_glass: bool = False,
 ) -> None:
     values = {
         "app.current_organization_id": organization_id or "",
@@ -69,6 +70,7 @@ def apply_context(
         "app.current_candidate_id": candidate_id or "",
         "app.candidate_scope": "on" if candidate_id else "off",
         "app.platform_admin": "on" if platform_admin else "off",
+        "app.break_glass": "on" if break_glass else "off",
     }
     for key, value in values.items():
         session.execute(text("SELECT set_config(:key, :value, true)"), {"key": key, "value": value})

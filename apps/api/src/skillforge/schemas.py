@@ -349,3 +349,14 @@ class CreateTeamRequest(ApiModel):
 
 class AddTeamMemberRequest(ApiModel):
     membership_id: UUID
+
+
+class CreateOrganizationRequest(ApiModel):
+    slug: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class BreakGlassRequest(ApiModel):
+    organization_id: UUID
+    reason: str = Field(min_length=8, max_length=500)
+    duration_minutes: int = Field(default=30, ge=1, le=60)
