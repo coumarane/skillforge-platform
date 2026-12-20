@@ -48,7 +48,7 @@ const draft = {
   toolsPolicy: "",
   documentationPolicy: "",
   version: 1,
-  items: [] as { id: string; challengeVersionId: string; weight: string; position: number }[],
+  items: [] as { id: string; challengeVersionId: string; weight: string; position: number; mandatory: boolean }[],
   warnings: [] as { code: string }[],
 };
 
@@ -63,7 +63,11 @@ describe("TemplateEditorScreen", () => {
         return json({ data: [{ id: "c-1", title: "Primary key", state: "published", versionId: "v-1" }] });
       }
       if (path === "/api/v1/assessments/a-1/items" && init?.method === "POST") {
-        current = { ...current, items: [{ id: "i-1", challengeVersionId: "v-1", weight: "1", position: 1 }] };
+        const body = JSON.parse(String(init.body));
+        current = {
+          ...current,
+          items: [{ id: "i-1", challengeVersionId: "v-1", weight: "1", position: 1, mandatory: body.mandatory }],
+        };
         return json(current);
       }
       if (path === "/api/v1/events" && init?.method === "POST") {
@@ -84,9 +88,49 @@ describe("TemplateEditorScreen", () => {
     await user.selectOptions(screen.getByLabelText("Published version"), "v-1");
     await user.click(screen.getByRole("button", { name: "Add published item" }));
     await waitFor(() => expect(screen.getByText(/v-1/)).toBeTruthy());
+    expect(screen.getByText(/weight 1 · Mandatory/)).toBeTruthy();
+    const added = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/assessments/a-1/items" && call[1]?.method === "POST");
+    expect(JSON.parse(String(added?.[1]?.body))).toEqual({ challengeVersionId: "v-1", weight: 1, mandatory: true });
     await user.click(screen.getByRole("button", { name: "Open a window" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/orgs/acme/events/e-9"));
     expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/events" && call[1]?.method === "POST")).toBe(true);
+  });
+
+  it("adds an optional published item", async () => {
+    const user = userEvent.setup();
+    let current = { ...draft, items: [...draft.items] };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/assessments/a-1") return json(current);
+      if (path === "/api/v1/challenges") {
+        return json({ data: [{ id: "c-1", title: "Primary key", state: "published", versionId: "v-1" }] });
+      }
+      if (path === "/api/v1/assessments/a-1/items" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        current = {
+          ...current,
+          items: [{ id: "i-1", challengeVersionId: "v-1", weight: "1", position: 1, mandatory: body.mandatory }],
+        };
+        return json(current);
+      }
+      return json({ detail: "not found" }, 404);
+    });
+
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me, organization: acme, permissions: new Set(me.permissions) }}>
+          <TemplateEditorScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+
+    await screen.findByRole("heading", { name: "Backend screen" });
+    await user.selectOptions(screen.getByLabelText("Published version"), "v-1");
+    await user.click(screen.getByRole("checkbox", { name: "Mandatory item" }));
+    await user.click(screen.getByRole("button", { name: "Add published item" }));
+    await waitFor(() => expect(screen.getByText(/Optional/)).toBeTruthy());
+    const added = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/assessments/a-1/items" && call[1]?.method === "POST");
+    expect(JSON.parse(String(added?.[1]?.body))).toEqual({ challengeVersionId: "v-1", weight: 1, mandatory: false });
   });
 
   it("saves draft template details with the current version", async () => {
@@ -172,6 +216,8 @@ describe("TemplateEditorScreen", () => {
     expect(screen.getByText("Not set")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save template" })).toBeNull();
     expect(screen.queryByLabelText("Title")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add published item" })).toBeNull();
+    expect(screen.queryByLabelText("Mandatory item")).toBeNull();
   });
 
   it("shows completion counts without a ranking", async () => {

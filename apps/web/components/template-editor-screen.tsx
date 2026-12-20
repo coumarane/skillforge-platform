@@ -30,7 +30,7 @@ type Assessment = {
   toolsPolicy: string;
   documentationPolicy: string;
   version: number;
-  items: { id: string; challengeVersionId: string; weight: string; position: number }[];
+  items: { id: string; challengeVersionId: string; weight: string; position: number; mandatory: boolean }[];
   warnings: { code: string }[];
 };
 
@@ -47,6 +47,7 @@ type Completion = {
 const itemSchema = z.object({
   challengeVersionId: z.string().min(1, assessmentMessages.required),
   weight: z.string().refine((value) => Number(value) > 0, assessmentMessages.required),
+  mandatory: z.boolean(),
 });
 
 const windowSchema = z.object({
@@ -129,7 +130,7 @@ export function TemplateEditorScreen() {
   });
   const itemForm = useForm<z.infer<typeof itemSchema>>({
     resolver: zodResolver(itemSchema),
-    defaultValues: { challengeVersionId: "", weight: "1" },
+    defaultValues: { challengeVersionId: "", weight: "1", mandatory: true },
   });
   const windowForm = useForm<z.infer<typeof windowSchema>>({
     resolver: zodResolver(windowSchema),
@@ -179,11 +180,15 @@ export function TemplateEditorScreen() {
     mutationFn: (values: z.infer<typeof itemSchema>) =>
       api(`/api/v1/assessments/${assessmentId}/items`, {
         method: "POST",
-        body: JSON.stringify({ challengeVersionId: values.challengeVersionId, weight: Number(values.weight) }),
+        body: JSON.stringify({
+          challengeVersionId: values.challengeVersionId,
+          weight: Number(values.weight),
+          mandatory: values.mandatory,
+        }),
       }),
     onSuccess: async () => {
       notify.success(assessmentMessages.itemAdded);
-      itemForm.reset({ challengeVersionId: "", weight: "1" });
+      itemForm.reset({ challengeVersionId: "", weight: "1", mandatory: true });
       await queryClient.invalidateQueries({ queryKey: ["org", organization.slug] });
     },
     onError: (error) => notify.error(error),
@@ -317,7 +322,8 @@ export function TemplateEditorScreen() {
             <ol className="grid gap-2">
               {assessment.data.items.map((item) => (
                 <li key={item.id} className="rounded-md border border-border px-3 py-2 text-sm">
-                  {item.position}. {item.challengeVersionId} · weight {item.weight}
+                  {item.position}. {item.challengeVersionId} · weight {item.weight} ·{" "}
+                  {item.mandatory ? assessmentMessages.mandatory : assessmentMessages.optional}
                 </li>
               ))}
             </ol>
@@ -342,6 +348,10 @@ export function TemplateEditorScreen() {
               <Field label={assessmentMessages.weight} error={itemForm.formState.errors.weight?.message}>
                 <Input type="number" min={0.1} step="0.1" {...itemForm.register("weight")} />
               </Field>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox {...itemForm.register("mandatory")} />
+                {assessmentMessages.mandatoryFlag}
+              </label>
               <Button type="submit" pending={addItem.isPending}>
                 {assessmentMessages.addItem}
               </Button>
