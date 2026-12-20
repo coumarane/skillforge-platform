@@ -12,6 +12,7 @@ ACTIONS: dict[str, frozenset[str]] = {
     "assessment.schedule": frozenset(),
     "assessment.update": frozenset(),
     "assignment.accommodation": frozenset({"accommodationSeconds"}),
+    "attempt.note_added": frozenset(),
     "attempt.scored": frozenset(),
     "attempt.started": frozenset(),
     "attempt.submitted": frozenset(),
