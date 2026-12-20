@@ -27,6 +27,7 @@ type CandidateRow = {
   email: string | null;
   jobPositionId: string | null;
   status: string;
+  legalHold: boolean;
 };
 
 type PositionRow = { id: string; title: string };
@@ -101,6 +102,7 @@ export function CandidatesScreen() {
   const queryClient = useQueryClient();
   const canExport = permissions.has("candidates.export");
   const canWrite = permissions.has("candidates.write");
+  const canHold = permissions.has("candidates.delete");
   const [editing, setEditing] = useState<CandidateRow | null>(null);
   const candidatesKey = ["org", organization.slug, "candidates"] as const;
   const positionsKey = ["org", organization.slug, "positions"] as const;
@@ -136,6 +138,22 @@ export function CandidatesScreen() {
     mutationFn: (id: string) => api(`/api/v1/candidates/${id}:archive`, { method: "POST" }),
     onSuccess: async () => {
       notify.success(candidateMessages.archived);
+      await queryClient.invalidateQueries({ queryKey: candidatesKey });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const hold = useMutation({
+    mutationFn: (id: string) => api(`/api/v1/candidates/${id}:hold`, { method: "POST" }),
+    onSuccess: async () => {
+      notify.success(candidateMessages.held);
+      await queryClient.invalidateQueries({ queryKey: candidatesKey });
+    },
+    onError: (error) => notify.error(error),
+  });
+  const releaseHold = useMutation({
+    mutationFn: (id: string) => api(`/api/v1/candidates/${id}:release-hold`, { method: "POST" }),
+    onSuccess: async () => {
+      notify.success(candidateMessages.holdReleased);
       await queryClient.invalidateQueries({ queryKey: candidatesKey });
     },
     onError: (error) => notify.error(error),
@@ -208,7 +226,12 @@ export function CandidatesScreen() {
             { id: "email", header: candidateMessages.columnEmail, cell: (row) => row.email || "—" },
             { id: "position", header: candidateMessages.columnPosition, cell: (row) => positionTitle(positionRows, row.jobPositionId) },
             { id: "status", header: candidateMessages.columnStatus, cell: (row) => <StatusBadge>{row.status}</StatusBadge> },
-            ...(canWrite || canExport
+            {
+              id: "hold",
+              header: candidateMessages.columnHold,
+              cell: (row) => (row.legalHold ? candidateMessages.holdOn : candidateMessages.holdOff),
+            },
+            ...(canWrite || canExport || canHold
               ? [
                   {
                     id: "actions",
@@ -246,6 +269,32 @@ export function CandidatesScreen() {
                             confirmLabel={candidateMessages.archive}
                             tone="danger"
                             onConfirm={() => archive.mutateAsync(row.id)}
+                          />
+                        ) : null}
+                        {canHold && !row.legalHold ? (
+                          <ConfirmDialog
+                            trigger={
+                              <Button type="button" size="sm" variant="secondary">
+                                {candidateMessages.hold} {candidateName(row)}
+                              </Button>
+                            }
+                            title={candidateMessages.holdTitle}
+                            description={candidateMessages.holdBody}
+                            confirmLabel={candidateMessages.hold}
+                            onConfirm={() => hold.mutateAsync(row.id)}
+                          />
+                        ) : null}
+                        {canHold && row.legalHold ? (
+                          <ConfirmDialog
+                            trigger={
+                              <Button type="button" size="sm" variant="secondary">
+                                {candidateMessages.releaseHold} {candidateName(row)}
+                              </Button>
+                            }
+                            title={candidateMessages.releaseHoldTitle}
+                            description={candidateMessages.releaseHoldBody}
+                            confirmLabel={candidateMessages.releaseHold}
+                            onConfirm={() => releaseHold.mutateAsync(row.id)}
                           />
                         ) : null}
                         {canExport ? (

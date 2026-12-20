@@ -164,6 +164,19 @@ def test_legal_hold_blocks_deletion_until_released(client: TestClient) -> None:
     assert deleted.status_code == 200, deleted.text
 
 
+def test_recruiter_and_candidate_cannot_change_legal_hold(client: TestClient) -> None:
+    candidate_id = _invite_candidate(client, "hold-scope@example.test")
+    login(client, "recruiter@acme.test")
+    assert client.post(f"/api/v1/candidates/{candidate_id}:hold").status_code == 403
+    assert client.post(f"/api/v1/candidates/{candidate_id}:release-hold").status_code == 403
+    login(client, "interviewer@acme.test")
+    assert client.post(f"/api/v1/candidates/{candidate_id}:hold").status_code == 403
+    assert client.post(f"/api/v1/candidates/{candidate_id}:release-hold").status_code == 403
+    session = _candidate_session(client)
+    assert session.post(f"/api/v1/candidates/{candidate_id}:hold").status_code in {403, 404}
+    assert session.post(f"/api/v1/candidates/{candidate_id}:release-hold").status_code in {403, 404}
+
+
 def test_a_candidate_session_cannot_read_organization_settings(client: TestClient) -> None:
     session = _candidate_session(client)
     assert session.get(f"/api/v1/organizations/{_organization_id('acme')}").status_code == 404

@@ -37,7 +37,7 @@ function json(body: unknown) {
 }
 
 const listed = {
-  data: [{ id: "c-1", displayName: "Writer Candidate", email: "writer@example.test", jobPositionId: null, status: "active" }],
+  data: [{ id: "c-1", displayName: "Writer Candidate", email: "writer@example.test", jobPositionId: null, status: "active", legalHold: false }],
 };
 const positions = { data: [{ id: "p-1", title: "Backend engineer" }] };
 
@@ -70,7 +70,54 @@ describe("CandidatesScreen", () => {
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Withdraw Writer Candidate" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Create candidate" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hold Writer Candidate" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+  });
+
+  it("places and releases a legal hold when the session holds candidates.delete", async () => {
+    let held = false;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/candidates") {
+        return json({
+          data: [{ id: "c-1", displayName: "Writer Candidate", email: "writer@example.test", jobPositionId: null, status: "active", legalHold: held }],
+        });
+      }
+      if (path === "/api/v1/positions") return json(positions);
+      if (path === "/api/v1/candidates/c-1:hold" && init?.method === "POST") {
+        held = true;
+        return json({ candidateId: "c-1", legalHold: true });
+      }
+      if (path === "/api/v1/candidates/c-1:release-hold" && init?.method === "POST") {
+        held = false;
+        return json({ candidateId: "c-1", legalHold: false });
+      }
+      return json({ detail: "not found" });
+    });
+    const admin = me(["candidates.read", "candidates.write", "candidates.delete"], ["organization_administrator"]);
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me: admin, organization: acme, permissions: new Set(admin.permissions) }}>
+          <CandidatesScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Hold Writer Candidate" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "Not held" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Hold Writer Candidate" }));
+    await user.click(await screen.findByRole("button", { name: "Hold" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/candidates/c-1:hold")).toBe(true);
+    });
+    expect(await screen.findByRole("button", { name: "Release hold Writer Candidate" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "On hold" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Release hold Writer Candidate" }));
+    await user.click(await screen.findByRole("button", { name: "Release hold" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/candidates/c-1:release-hold")).toBe(true);
+    });
   });
 
   it("creates a candidate and edits display name and position", async () => {
@@ -107,6 +154,9 @@ describe("CandidatesScreen", () => {
       </QueryProvider>,
     );
     expect(await screen.findByRole("button", { name: "Edit Writer Candidate" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "Not held" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Hold Writer Candidate" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Email"), "ada@example.test");
     await user.type(screen.getByLabelText("Display name"), "Ada Lovelace");
