@@ -51,7 +51,7 @@ These are not owner-confirmed product choices. They are the defaults the design 
 | PD-02 | Phase 1 identity provider is Keycloak. Entra ID is configured through the same OIDC adapter in the enterprise phase. |
 | PD-03 | Phase 1 challenge libraries are private to the owning organization. |
 | PD-04 | A report cannot be published while a mandatory manual criterion on that attempt is unscored. |
-| PD-05 | Default retention is 180 days after the assessment event closes. The organization can set a different period. Legal hold suspends deletion. |
+| PD-05 | Owner decision 2026-12-20: no default retention period and no automatic deletion by default. An organization administrator activates automatic deletion with an explicit period, counted after the assessment event closes. Legal hold suspends deletion. |
 | PD-06 | The pass threshold is a percentage of the weighted maximum. If unset, the report has scores and no pass or fail flag. |
 | PD-07 | "Threshold met" is informational. The product shall not present it as a hiring decision. |
 | PD-08 | The deployment records one data region. Organization records store that region. Cross-region routing is future work. |

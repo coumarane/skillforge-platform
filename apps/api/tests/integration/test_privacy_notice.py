@@ -104,6 +104,7 @@ def test_invitation_mail_includes_retention_and_notice_and_omits_the_note(client
         json={
             "version": 1,
             "retentionDays": 90,
+            "retentionAutoDelete": True,
             "privacyNoticeUrl": "https://acme.example/privacy",
             "lawfulBasisNote": "Staff purpose note must stay off mail.",
         },

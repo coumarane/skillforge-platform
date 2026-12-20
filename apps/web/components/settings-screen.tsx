@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
-import { Input, Textarea } from "@/components/ui/input";
+import { Checkbox, Input, Textarea } from "@/components/ui/input";
 import { ErrorState, Skeleton } from "@/components/ui/state";
 import { Callout } from "@/components/ui/status";
 import { notify } from "@/components/ui/toast";
@@ -21,7 +21,8 @@ type OrganizationSettings = {
   id: string;
   name: string;
   region: string;
-  retentionDays: number;
+  retentionDays: number | null;
+  retentionAutoDelete: boolean;
   invitationTtlHours: number | null;
   quotas: { members?: number; activeAttempts?: number; workspaceSlots?: number };
   privacyNoticeUrl: string;
@@ -34,12 +35,13 @@ const optionalQuota = z
   .trim()
   .refine((value) => value === "" || (/^\d+$/.test(value) && Number(value) <= 1_000_000), settingsMessages.quotaRange);
 
-const settingsSchema = z.object({
+const settingsSchema = z
+  .object({
   retentionDays: z
     .string()
     .trim()
-    .min(1, settingsMessages.required)
-    .refine((value) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 3650, settingsMessages.retentionRange),
+    .refine((value) => value === "" || (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 3650), settingsMessages.retentionRange),
+  retentionAutoDelete: z.boolean(),
   region: z
     .string()
     .trim()
@@ -62,7 +64,11 @@ const settingsSchema = z.object({
     .string()
     .max(4000)
     .refine((value) => !/[<>]/.test(value), settingsMessages.lawfulBasisInvalid),
-});
+  })
+  .refine((values) => !values.retentionAutoDelete || values.retentionDays !== "", {
+    path: ["retentionDays"],
+    message: settingsMessages.retentionRequired,
+  });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
 
@@ -72,7 +78,8 @@ function quotaValue(value: number | undefined): string {
 
 function toValues(settings: OrganizationSettings): SettingsValues {
   return {
-    retentionDays: String(settings.retentionDays),
+    retentionDays: settings.retentionDays === null ? "" : String(settings.retentionDays),
+    retentionAutoDelete: settings.retentionAutoDelete,
     region: settings.region,
     invitationTtlHours: settings.invitationTtlHours === null ? "" : String(settings.invitationTtlHours),
     members: quotaValue(settings.quotas.members),
@@ -98,7 +105,8 @@ export function SettingsScreen() {
   const form = useForm<SettingsValues>({
     resolver: zodResolver(settingsSchema),
     defaultValues: {
-      retentionDays: "180",
+      retentionDays: "",
+      retentionAutoDelete: false,
       region: "local",
       invitationTtlHours: "",
       members: "",
@@ -121,11 +129,18 @@ export function SettingsScreen() {
         activeAttempts: optionalNumber(values.activeAttempts),
         workspaceSlots: optionalNumber(values.workspaceSlots),
       };
+      const retentionDays = values.retentionDays === "" ? null : Number(values.retentionDays);
+      // Retention fields need org.retention.manage, so they are sent only when they change. Activation always
+      // carries the period in the same request, as the API requires.
+      const retention =
+        retentionDays !== settings.data.retentionDays || values.retentionAutoDelete !== settings.data.retentionAutoDelete
+          ? { retentionDays, retentionAutoDelete: values.retentionAutoDelete }
+          : {};
       return api<OrganizationSettings>(`/api/v1/organizations/${organization.organizationId}`, {
         method: "PATCH",
         body: JSON.stringify({
           version: settings.data.version,
-          retentionDays: Number(values.retentionDays),
+          ...retention,
           region: values.region,
           invitationTtlHours: values.invitationTtlHours === "" ? null : Number(values.invitationTtlHours),
           quotas,
@@ -148,6 +163,8 @@ export function SettingsScreen() {
       notify.error(error);
     },
   });
+
+  const activating = form.watch("retentionAutoDelete") && !settings.data?.retentionAutoDelete;
 
   if (settings.isPending) {
     return (
@@ -175,9 +192,22 @@ export function SettingsScreen() {
         <CardHeader title={settings.data.name} description={settingsMessages.brandingDeferred} />
         <CardBody>
           <form className="grid max-w-xl gap-4" onSubmit={form.handleSubmit((values) => save.mutate(values))} noValidate>
-            <Field label={settingsMessages.retentionDays} hint={settingsMessages.retentionHint} error={form.formState.errors.retentionDays?.message}>
-              <Input inputMode="numeric" {...form.register("retentionDays")} />
-            </Field>
+            <fieldset className="grid gap-3">
+              <legend className="text-sm font-medium text-foreground">{settingsMessages.retentionTitle}</legend>
+              <p className="text-xs text-muted">{settings.data.retentionAutoDelete ? settingsMessages.retentionOn : settingsMessages.retentionOff}</p>
+              <Field label={settingsMessages.retentionDays} hint={settingsMessages.retentionHint} error={form.formState.errors.retentionDays?.message}>
+                <Input inputMode="numeric" {...form.register("retentionDays")} />
+              </Field>
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox className="mt-0.5" {...form.register("retentionAutoDelete")} />
+                {settingsMessages.retentionAutoDelete}
+              </label>
+              {activating ? (
+                <Callout tone="warning" title={settingsMessages.retentionWarningTitle}>
+                  {settingsMessages.retentionWarning}
+                </Callout>
+              ) : null}
+            </fieldset>
             <Field label={settingsMessages.region} hint={settingsMessages.regionHint} error={form.formState.errors.region?.message}>
               <Input {...form.register("region")} />
             </Field>

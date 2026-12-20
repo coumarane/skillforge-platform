@@ -8,7 +8,7 @@ def invitation(
     organization_name: str,
     assessment_title: str,
     link: str,
-    retention_days: int,
+    retention_days: int | None,
     privacy_notice_url: str = "",
 ) -> tuple[str, str]:
     subject = f"{organization_name}: {assessment_title}"
@@ -16,9 +16,9 @@ def invitation(
         f"{organization_name} invited you to {assessment_title}.",
         "",
         "This invitation is for a technical assessment. Your submission will be scored.",
-        "",
-        f"Retention period: {retention_days} days after the assessment event closes.",
     ]
+    if retention_days:
+        lines.extend(["", f"Retention period: {retention_days} days after the assessment event closes."])
     if privacy_notice_url:
         lines.extend(["", f"Privacy notice: {privacy_notice_url}"])
     lines.extend(["", "Open this single-use link to begin:", link, ""])

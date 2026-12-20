@@ -38,7 +38,7 @@ def dispatch_invitation_mail() -> int:
                     organization_name=payload["organizationName"],
                     assessment_title=payload["assessmentTitle"],
                     link=link,
-                    retention_days=int(payload.get("retentionDays") or 180),
+                    retention_days=int(payload["retentionDays"]) if payload.get("retentionDays") else None,
                     privacy_notice_url=str(payload.get("privacyNoticeUrl") or ""),
                 )
             except Exception as error:

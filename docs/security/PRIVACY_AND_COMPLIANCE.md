@@ -24,7 +24,7 @@ Phase 0 does not sign a DPA. The product must be capable of meeting one.
 | Data | Subject | Purpose | Proposed storage | Retention |
 | --- | --- | --- | --- | --- |
 | Staff name, email, OIDC subject | Employee or contractor | Authenticate and authorize | `users`, IdP | Life of the membership, then delete or anonymize |
-| Candidate name and email | Candidate | Invite, report, access requests | `candidates` | Organization retention, default 180 days after the event closes |
+| Candidate name and email | Candidate | Invite, report, access requests | `candidates` | Organization retention, if activated; otherwise until staff delete it |
 | Submissions and drafts | Candidate | Assess the attempt | `submissions`, objects | Same as the candidate retention |
 | Scores, rubrics, comments | Candidate | Explain the result | evaluations, reviews, reports | Same, unless the controller has a longer legal duty. The product supports legal hold. |
 | Session metadata, IP hash | User | Security | `sessions` | Session lifetime plus 7 days |
@@ -49,7 +49,7 @@ Invitation mail includes:
 - The organization name.
 - That the person is invited to a technical assessment and that the submission will be scored.
 - A link to the organization's privacy notice when a URL is stored.
-- The retention period in days, taken from the organization's current `retention_days`. The default remains the existing 180-day value. This document does not invent a legal retention period.
+- The retention period in days, only when the organization has activated automatic deletion. Otherwise the mail states no period. This document does not invent a legal retention period.
 
 The invitation screen is not required to repeat that copy in Phase 1.
 
@@ -76,7 +76,7 @@ Target time: deletion completes within 30 days of the request, and the job itsel
 
 ## 5. Retention and residency
 
-Default: 180 days after the assessment event closes, then delete. The automatic sweep that applies this is off unless the operator sets `SKILLFORGE_RETENTION_SWEEP=true`; until then retention dates are recorded but deletion is an explicit staff request. The organization can set `retention_days`. Closing the event writes `retention_delete_at` on the related candidates if they have no other open assignment. A candidate with a newer assignment keeps the later date. When an event was never closed, the sweep treats a null `retention_delete_at` as due after the last event `window_end` plus `retention_days`. A candidate never assigned to an event has no retention start and is not swept; deleting such a profile is a staff action. Deletion erases the name and email everywhere SkillForge stores them, including mail records, and clears answers, drafts, reviewer comments, follow-up notes and published report comments. Scores remain, attached to an anonymous candidate.
+Owner decision 2026-12-20: no organization deletes automatically by default, and no default period is approved. An organization administrator activates automatic deletion and gives `retention_days` in the same request; the change is audited. Until then deletion is an explicit staff request. The period is counted after the assessment event closes. Closing the event writes `retention_delete_at` on the related candidates if they have no other open assignment. A candidate with a newer assignment keeps the later date. When an event was never closed, the sweep treats a null `retention_delete_at` as due after the last event `window_end` plus `retention_days`. A candidate never assigned to an event has no retention start and is not swept; deleting such a profile is a staff action. Deletion erases the name and email everywhere SkillForge stores them, including mail records, and clears answers, drafts, reviewer comments, follow-up notes and published report comments. Scores remain, attached to an anonymous candidate.
 
 Legal hold blocks the job and is audited when set and cleared.
 
@@ -133,7 +133,7 @@ The product is for professional and employment assessment. It is not directed at
 
 | Item | Why it is open |
 | --- | --- |
-| Final retention default | 180 days is proposed |
+| Retention period | No default is approved. Each organization that activates automatic deletion chooses its period. |
 | Whether staff IP hashes are required | Security versus minimization |
 | Audit retention of 12 months | May need to match the operator's log policy |
 | DPIA | Controller document, not a code deliverable |

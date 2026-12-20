@@ -459,6 +459,23 @@ def close_event(session: Session, principal: dict[str, Any], event_id: UUID, cor
         text("SELECT retention_days FROM organizations WHERE id = :id"),
         {"id": principal["organization_id"]},
     ).scalar_one()
+    # No period recorded means no retention date. The sweep also requires the organization to activate deletion.
+    if retention_days is not None:
+        _schedule_retention(session, event_id, int(retention_days))
+    audit(
+        session,
+        organization_id=principal["organization_id"],
+        actor_user_id=principal["user_id"],
+        action="assessment.close",
+        resource_type="assessment_event",
+        resource_id=str(event_id),
+        correlation_id=correlation_id,
+    )
+    return get_event(session, principal, event_id)
+
+
+def _schedule_retention(session: Session, event_id: UUID, retention_days: int) -> None:
+    """Move each candidate's retention date to at least now plus the organization's period."""
     session.execute(
         text(
             """
@@ -491,18 +508,8 @@ def close_event(session: Session, principal: dict[str, Any], event_id: UUID, cor
               AND candidate.status <> 'deleted'
             """
         ),
-        {"event_id": event_id, "retention_days": int(retention_days)},
+        {"event_id": event_id, "retention_days": retention_days},
     )
-    audit(
-        session,
-        organization_id=principal["organization_id"],
-        actor_user_id=principal["user_id"],
-        action="assessment.close",
-        resource_type="assessment_event",
-        resource_id=str(event_id),
-        correlation_id=correlation_id,
-    )
-    return get_event(session, principal, event_id)
 
 
 def create_event(
