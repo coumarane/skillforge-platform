@@ -142,6 +142,52 @@ describe("ExamShell", () => {
     expect(document.body.textContent).not.toContain("correctOptionIds");
   });
 
+  it("exports only the signed-in candidate from the examination shell", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/attempts/att-1") return json(attempt);
+      if (path === "/api/v1/me") {
+        return json({
+          userId: "u-candidate",
+          email: null,
+          displayName: "Casey",
+          organizationId: "o-acme",
+          activeOrganization: null,
+          memberships: [],
+          candidateId: "cand-1",
+          permissions: ["attempts.take", "reports.read", "candidates.export"],
+        });
+      }
+      if (path === "/api/v1/candidates/cand-1:export" && init?.method === "POST") {
+        return json({
+          candidate: { id: "cand-1", email: "casey@example.test", displayName: "Casey", status: "active" },
+          assignments: [],
+          submissions: [],
+          publishedScores: [],
+        });
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    const createObjectURL = vi.fn(() => "blob:export");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: createObjectURL });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, writable: true, value: revokeObjectURL });
+    render(
+      <QueryProvider>
+        <ExamShell />
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Export my data" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Export my data" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/candidates/cand-1:export")).toBe(true);
+    });
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes("cand-2"))).toBe(false);
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("correctOptionIds");
+  });
+
   it("does not offer submit after the server deadline", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       json({ ...attempt, state: "expired", serverDeadlineAt: "2026-12-19T11:00:00Z" }),
