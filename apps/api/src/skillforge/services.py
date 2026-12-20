@@ -925,25 +925,38 @@ def invite_candidate(
         )
         candidate = {"id": candidate["id"], "user_id": user_id}
     _ensure_candidate_membership(session, organization_id, candidate["user_id"])
-    assignment_id = uuid7()
-    session.execute(
-        text(
-            """
-            INSERT INTO assignments (
-              id, organization_id, event_id, candidate_id, accommodation_seconds, status
-            ) VALUES (
-              :id, :organization_id, :event_id, :candidate_id, :accommodation_seconds, 'invited'
-            )
-            """
-        ),
-        {
-            "id": assignment_id,
-            "organization_id": organization_id,
-            "event_id": event_id,
-            "candidate_id": candidate["id"],
-            "accommodation_seconds": accommodation_seconds,
-        },
+    existing = _one(
+        session,
+        """
+        SELECT id FROM assignments
+        WHERE event_id = :event_id AND candidate_id = :candidate_id
+        """,
+        {"event_id": event_id, "candidate_id": candidate["id"]},
     )
+    if existing is not None:
+        raise Conflict("the candidate already has an assignment on this event")
+    assignment_id = uuid7()
+    try:
+        session.execute(
+            text(
+                """
+                INSERT INTO assignments (
+                  id, organization_id, event_id, candidate_id, accommodation_seconds, status
+                ) VALUES (
+                  :id, :organization_id, :event_id, :candidate_id, :accommodation_seconds, 'invited'
+                )
+                """
+            ),
+            {
+                "id": assignment_id,
+                "organization_id": organization_id,
+                "event_id": event_id,
+                "candidate_id": candidate["id"],
+                "accommodation_seconds": accommodation_seconds,
+            },
+        )
+    except IntegrityError as exc:
+        raise Conflict("the candidate already has an assignment on this event") from exc
     raw_token = secrets.token_urlsafe(32)
     session.execute(
         text(
