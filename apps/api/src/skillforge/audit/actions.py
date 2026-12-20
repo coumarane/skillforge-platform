@@ -20,6 +20,8 @@ ACTIONS: dict[str, frozenset[str]] = {
     "auth.organization_switched": frozenset({"via"}),
     "auth.sessions_revoked": frozenset({"count", "reason"}),
     "candidate.create": frozenset(),
+    "candidate.deletion_requested": frozenset({"source"}),
+    "candidate.deletion_skipped": frozenset({"reason"}),
     "candidate.erased": frozenset(),
     "candidate.export": frozenset(),
     "candidate.legal_hold_released": frozenset({"legalHold"}),

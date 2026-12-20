@@ -65,11 +65,19 @@ def _position(session: Session, position_id: UUID) -> dict[str, Any]:
     return row
 
 
-def list_candidates(session: Session, principal: dict[str, Any], *, limit: int, cursor: str | None, status: str | None) -> dict[str, Any]:
+def list_candidates(
+    session: Session,
+    principal: dict[str, Any],
+    *,
+    limit: int,
+    cursor: str | None,
+    status: str | None,
+    email: str | None = None,
+) -> dict[str, Any]:
     require(principal, "candidates.read")
     if limit < 1 or limit > 100:
         raise ValidationFailed("limit must be between 1 and 100")
-    params: dict[str, Any] = {"limit": limit + 1, "status": status}
+    params: dict[str, Any] = {"limit": limit + 1, "status": status, "email": normalize_email(email) if email else None}
     cursor_clause = ""
     if cursor:
         try:
@@ -89,6 +97,7 @@ def list_candidates(session: Session, principal: dict[str, Any], *, limit: int, 
                 SELECT * FROM candidates
                 WHERE status <> 'deleted'
                   AND (CAST(:status AS text) IS NULL OR status = CAST(:status AS text))
+                  AND (CAST(:email AS text) IS NULL OR email = CAST(:email AS text))
                   {cursor_clause}
                 ORDER BY created_at DESC, id DESC
                 LIMIT :limit

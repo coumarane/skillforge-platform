@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from tests.helpers import join_organization, login
+from tests.helpers import drain_deletions, join_organization, login
 
 from skillforge.db import get_migration_engine
 
@@ -163,7 +163,9 @@ def test_legal_hold_blocks_deletion_until_released(client: TestClient) -> None:
     assert released.status_code == 200
     assert released.json()["legalHold"] is False
     deleted = client.post(f"/api/v1/candidates/{candidate_id}:delete")
-    assert deleted.status_code == 200, deleted.text
+    assert deleted.status_code == 202, deleted.text
+    assert deleted.json()["status"] == "deletion_pending"
+    assert drain_deletions() == 1
 
 
 def test_recruiter_and_candidate_cannot_change_legal_hold(client: TestClient) -> None:

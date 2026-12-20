@@ -62,7 +62,6 @@ from skillforge.services import (
     candidate_view,
     create_challenge,
     dev_login,
-    erase_candidate,
     export_candidate,
     invite_candidate,
     invite_candidates_batch,
@@ -589,8 +588,11 @@ def post_export(
 
 
 @app.post("/api/v1/candidates/{candidate_id}:delete")
-def post_delete(candidate_id: UUID, request: Request, actor: dict = requires("candidates.delete"), session: Session = Depends(get_session)) -> dict:
-    return erase_candidate(session, actor, candidate_id, cid(request))
+def post_delete(candidate_id: UUID, request: Request, actor: dict = requires("candidates.delete"), session: Session = Depends(get_session)) -> JSONResponse:
+    from skillforge.candidates.deletion import request_deletion
+
+    body, status = request_deletion(session, actor, candidate_id, cid(request))
+    return JSONResponse(body, status_code=status)
 
 
 @app.post("/api/v1/attempts/{attempt_id}:observation")
