@@ -75,6 +75,9 @@ def test_confidential_upload_uses_the_confidential_bucket_and_hides_keys(client:
     started = client.post("/api/v1/attempts", json={"assignmentId": invited.json()["assignmentId"]})
     view = client.get(f"/api/v1/attempts/{started.json()['attemptId']}")
     encoded = view.text
+    item_assets = view.json()["items"][0]["assets"]
+    assert public["id"] in {item["id"] for item in item_assets}
+    assert all(item["visibility"] == "public" for item in item_assets)
     assert confidential["id"] not in encoded
     assert "objectKey" not in encoded
     assert "skillforge-confidential" not in encoded
@@ -83,6 +86,31 @@ def test_confidential_upload_uses_the_confidential_bucket_and_hides_keys(client:
     visible = client.get(f"/api/v1/assets/{public['id']}")
     assert visible.status_code == 200
     assert visible.content == b"public starter"
+
+
+def test_candidate_cannot_download_a_public_asset_from_another_attempt(client: TestClient) -> None:
+    login(client, "author@acme.test")
+    first = _draft(client)
+    second = _draft(client)
+    first_public = _upload(client, first["versionId"], "starter", b"first starter")
+    second_public = _upload(client, second["versionId"], "resource", b"second resource")
+    assert client.post(f"/api/v1/challenge-versions/{first['versionId']}:publish").status_code == 200
+    assert client.post(f"/api/v1/challenge-versions/{second['versionId']}:publish").status_code == 200
+    login(client, "recruiter@acme.test")
+    event = client.post(
+        "/api/v1/events",
+        json={"challengeVersionId": first["versionId"], "title": "Screen", "durationSeconds": 1800, **_window()},
+    )
+    invited = client.post("/api/v1/invitations", json={"eventId": event.json()["eventId"], "email": "scope@example.test"})
+    client.cookies.clear()
+    client.headers.pop("x-csrf-token", None)
+    redeemed = client.post("/api/v1/invitations:redeem", json={"token": invited.json()["token"]})
+    client.headers["x-csrf-token"] = redeemed.cookies["sf_csrf"]
+    started = client.post("/api/v1/attempts", json={"assignmentId": invited.json()["assignmentId"]})
+    assert started.status_code == 200, started.text
+    assert client.get(f"/api/v1/assets/{first_public['id']}").status_code == 200
+    hidden = client.get(f"/api/v1/assets/{second_public['id']}")
+    assert hidden.status_code == 404
 
 
 def test_a_second_organization_cannot_download_the_asset(client: TestClient) -> None:
