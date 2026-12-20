@@ -488,8 +488,16 @@ export const teamsMessages = {
 export const settingsMessages = {
   title: "Settings",
   description: "Retention, region, invitation lifetime, quotas and the recorded privacy notice for this organization.",
+  retentionTitle: "Candidate data retention",
   retentionDays: "Retention days",
-  retentionHint: "Counted after an assessment event closes. Default is 180.",
+  retentionHint: "Counted after an assessment event closes. Required to turn on automatic deletion.",
+  retentionAutoDelete: "Delete candidate data automatically after the retention period",
+  retentionOff: "Automatic deletion is off. Candidate data is kept until staff delete it, and invitation mail states no retention period.",
+  retentionOn: "Automatic deletion is on. Invitation mail states the retention period.",
+  retentionWarningTitle: "Deletion cannot be undone",
+  retentionWarning:
+    "When the period ends, SkillForge erases candidates' names, email addresses, answers and comments. Legal hold still applies. Check the period with whoever owns your retention policy before you save.",
+  retentionRequired: "Enter a retention period to turn on automatic deletion.",
   region: "Data region",
   regionHint: "A recorded label. Cross-region routing is out of scope.",
   invitationTtlHours: "Invitation lifetime override (hours)",

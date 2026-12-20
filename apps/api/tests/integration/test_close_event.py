@@ -45,7 +45,23 @@ def _open_event(client: TestClient, version_id: str | None = None) -> str:
     return event.json()["eventId"]
 
 
+def _set_retention_period(days: int | None) -> None:
+    with get_migration_engine().begin() as connection:
+        connection.execute(text("UPDATE organizations SET retention_days = :days WHERE slug = 'acme'"), {"days": days})
+
+
+def test_close_without_a_retention_period_sets_no_deletion_date(client: TestClient) -> None:
+    event_id = _open_event(client)
+    invited = client.post("/api/v1/invitations", json={"eventId": event_id, "email": f"nodate-{uuid4().hex[:8]}@example.test"})
+    assert invited.status_code == 200, invited.text
+    assert client.post(f"/api/v1/events/{event_id}:close").status_code == 200
+    with get_migration_engine().begin() as connection:
+        date = connection.execute(text("SELECT retention_delete_at FROM candidates WHERE id = :id"), {"id": UUID(invited.json()["candidateId"])}).scalar_one()
+    assert date is None
+
+
 def test_close_starts_retention_and_blocks_new_work(client: TestClient) -> None:
+    _set_retention_period(30)
     event_id = _open_event(client)
     email = f"close-{uuid4().hex[:8]}@example.test"
     invited = client.post("/api/v1/invitations", json={"eventId": event_id, "email": email, "displayName": "Close"})
@@ -97,6 +113,7 @@ def test_close_starts_retention_and_blocks_new_work(client: TestClient) -> None:
 
 
 def test_close_keeps_the_later_retention_date_when_another_event_is_open(client: TestClient) -> None:
+    _set_retention_period(30)
     version_id = _publish_choice(client)
     first = _open_event(client, version_id)
     email = f"later-{uuid4().hex[:8]}@example.test"

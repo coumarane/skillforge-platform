@@ -18,11 +18,11 @@ An authorized user, or the candidate for their own data, exports a documented JS
 - Deletion replaces email and display name with NULL; clears drafts and submission payloads; clears manual review comments, follow-up notes and published report comments; erases the recipient from mail notifications and mail outbox rows, cancelling unsent mail; removes stored idempotent responses that name the candidate or the assignment; revokes sessions and unused invitations; sets status `deleted`; and inserts `erasure_events`. Scores stay, attached to the anonymous candidate. Phase 1 candidates upload no objects, so there is nothing to delete from object storage.
 - A legal hold placed after the request wins: the job closes, the previous status is restored, and `candidate.deletion_skipped` is audited.
 - A failing job retries with exponential backoff (30 s to 1 h) and is dead-lettered after 8 attempts. A repeated request for a candidate whose job was dead-lettered queues a fresh job (`source: retry`).
-- The retention sweep runs only when the operator sets `SKILLFORGE_RETENTION_SWEEP=true` (owner decision on the 180-day default is open).
+- The retention sweep considers only organizations that activated `retention_auto_delete` with a period (Owner decision 2026-12-20, issue #232).
 - The request and each retention queueing are audited as `candidate.deletion_requested` with `source`, never name or email.
 - A second run is a no-op.
 - Legal hold skips the candidate.
-- Retention uses the organization `retention_days` default 180 after event close, plus the existing operational window default of 30 days after a deletion request (FR-PRIV-004). A candidate never assigned to an event has no retention start and is not swept.
+- Retention uses the organization `retention_days` after event close, plus the existing operational window default of 30 days after a deletion request (FR-PRIV-004). A candidate never assigned to an event has no retention start and is not swept.
 
 ## Technical design
 

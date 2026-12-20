@@ -32,7 +32,7 @@ def send_invitation(
     organization_name: str,
     assessment_title: str,
     link: str,
-    retention_days: int,
+    retention_days: int | None,
     privacy_notice_url: str = "",
 ) -> None:
     subject, body = invitation(

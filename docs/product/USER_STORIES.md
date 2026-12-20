@@ -75,7 +75,7 @@ Priority: **P0** required for the phase named, **P1** required for the product b
 **As an** Organization Administrator, **I can** set a retention period **so that** candidate profiles and attempts are deleted when the period ends.
 
 - Priority: P0, Phase 1. Requirements: FR-ORG-004, FR-PRIV-005, PD-05.
-- The default period is 180 days after the event closes.
+- There is no default period. Automatic deletion starts only when the administrator activates it with a period, counted after the event closes.
 - A legal hold on a candidate stops deletion until the hold is released.
 - The retention job is safe to run twice.
 

@@ -44,13 +44,14 @@ def _invite_candidate(client: TestClient, email: str) -> str:
     return invited.json()["candidateId"]
 
 
-def test_a_new_organization_defaults_to_180_retention_days(client: TestClient) -> None:
+def test_a_new_organization_has_no_retention_period_and_no_automatic_deletion(client: TestClient) -> None:
     login(client, "admin@acme.test")
     organization_id = _organization_id("acme")
     response = client.get(f"/api/v1/organizations/{organization_id}")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["retentionDays"] == 180
+    assert body["retentionDays"] is None
+    assert body["retentionAutoDelete"] is False
     assert body["region"] == "local"
     assert body["invitationTtlHours"] is None
     assert body["privacyNoticeUrl"] == "https://example.test/privacy"
@@ -82,6 +83,62 @@ def test_settings_round_trip_through_get_and_patch(client: TestClient) -> None:
     assert body["version"] == 2
     fetched = client.get(f"/api/v1/organizations/{organization_id}")
     assert fetched.json() == body
+
+
+def _audit(action: str, organization_id: str) -> list[dict]:
+    with get_migration_engine().begin() as connection:
+        rows = connection.execute(
+            text("SELECT metadata FROM audit_events WHERE action = :action AND organization_id = :org ORDER BY occurred_at, id"),
+            {"action": action, "org": organization_id},
+        )
+        return [dict(row[0]) for row in rows]
+
+
+def test_activating_automatic_deletion_needs_a_period_in_the_same_request(client: TestClient) -> None:
+    login(client, "admin@acme.test")
+    organization_id = _organization_id("acme")
+    url = f"/api/v1/organizations/{organization_id}"
+    refused = client.patch(url, json={"version": 1, "retentionAutoDelete": True})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["type"] == VALIDATION
+    # A period stored earlier is not consent to delete after it.
+    stored = client.patch(url, json={"version": 1, "retentionDays": 60})
+    assert stored.status_code == 200, stored.text
+    assert stored.json()["retentionAutoDelete"] is False
+    still_refused = client.patch(url, json={"version": 2, "retentionAutoDelete": True})
+    assert still_refused.status_code == 422
+    activated = client.patch(url, json={"version": 2, "retentionAutoDelete": True, "retentionDays": 45})
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["retentionDays"] == 45
+    assert activated.json()["retentionAutoDelete"] is True
+    cleared = client.patch(url, json={"version": 3, "retentionDays": None})
+    assert cleared.status_code == 422
+    deactivated = client.patch(url, json={"version": 3, "retentionAutoDelete": False})
+    assert deactivated.status_code == 200, deactivated.text
+    assert deactivated.json()["retentionAutoDelete"] is False
+    assert _audit("organization.retention_changed", organization_id) == [
+        {"autoDelete": False, "retentionDays": 60, "previousAutoDelete": False, "previousRetentionDays": None},
+        {"autoDelete": True, "retentionDays": 45, "previousAutoDelete": False, "previousRetentionDays": 60},
+        {"autoDelete": False, "retentionDays": 45, "previousAutoDelete": True, "previousRetentionDays": 45},
+    ]
+
+
+def test_only_a_retention_manager_can_activate_automatic_deletion(client: TestClient) -> None:
+    organization_id = _organization_id("acme")
+    login(client, "recruiter@acme.test")
+    denied = client.patch(f"/api/v1/organizations/{organization_id}", json={"version": 1, "retentionAutoDelete": True, "retentionDays": 30})
+    assert denied.status_code == 403
+    with get_migration_engine().begin() as connection:
+        active = connection.execute(text("SELECT retention_auto_delete FROM organizations WHERE id = :id"), {"id": organization_id}).scalar_one()
+    assert active is False
+
+
+def test_the_database_refuses_activation_without_a_period() -> None:
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    with pytest.raises(IntegrityError), get_migration_engine().begin() as connection:
+        connection.execute(text("UPDATE organizations SET retention_auto_delete = true, retention_days = NULL WHERE slug = 'acme'"))
 
 
 def test_out_of_range_settings_are_422(client: TestClient) -> None:
@@ -126,6 +183,7 @@ def test_cross_tenant_organization_and_candidate_ids_are_404(client: TestClient)
     # Platform manage may read another organization's settings; PATCH stays on the active tenant.
     assert client.get(f"/api/v1/organizations/{foreign}").status_code == 200
     assert client.patch(f"/api/v1/organizations/{foreign}", json={"version": 1, "retentionDays": 30}).status_code == 404
+    assert client.patch(f"/api/v1/organizations/{foreign}", json={"version": 1, "retentionAutoDelete": True, "retentionDays": 30}).status_code == 404
     login(client, "recruiter@acme.test")
     assert client.get(f"/api/v1/organizations/{foreign}").status_code == 404
     login(client, "admin@acme.test")
@@ -208,3 +266,24 @@ def _candidate_session(client: TestClient) -> TestClient:
     assert redeemed.status_code == 200, redeemed.text
     client.headers["x-csrf-token"] = redeemed.cookies["sf_csrf"]
     return client
+
+
+def test_the_invitation_states_a_retention_period_only_when_deletion_is_active(client: TestClient) -> None:
+    def stated_period(email: str) -> object:
+        with get_migration_engine().begin() as connection:
+            payload = connection.execute(
+                text("SELECT payload FROM outbox_messages WHERE event_type = 'notification.invitation' AND payload->>'recipient' = :email"),
+                {"email": email},
+            ).scalar_one()
+        return payload.get("retentionDays")
+
+    organization_id = _organization_id("acme")
+    login(client, "admin@acme.test")
+    assert client.patch(f"/api/v1/organizations/{organization_id}", json={"version": 1, "retentionDays": 60}).status_code == 200
+    _invite_candidate(client, "inactive@example.test")
+    assert stated_period("inactive@example.test") is None
+    login(client, "admin@acme.test")
+    activated = client.patch(f"/api/v1/organizations/{organization_id}", json={"version": 2, "retentionAutoDelete": True, "retentionDays": 45})
+    assert activated.status_code == 200, activated.text
+    _invite_candidate(client, "active@example.test")
+    assert stated_period("active@example.test") == 45

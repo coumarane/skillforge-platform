@@ -9,7 +9,6 @@ from uuid import UUID
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
-from skillforge.config import get_settings
 from skillforge.db import apply_context, session_factory
 from skillforge.errors import Conflict, NotFound
 from skillforge.ids import uuid7
@@ -342,10 +341,9 @@ def dispatch_deletions() -> int:
 def sweep_retention() -> int:
     """Queue deletion for candidates whose retention window has ended. Legal hold skips the row.
 
-    Off unless SKILLFORGE_RETENTION_SWEEP=true: the deletion it starts is irreversible.
+    Only organizations that activated automatic deletion with a period are considered (issue #232); the lookup
+    function filters on that, because the deletion it starts is irreversible.
     """
-    if not get_settings().retention_sweep_enabled:
-        return 0
     session = session_factory()()
     queued = 0
     try:

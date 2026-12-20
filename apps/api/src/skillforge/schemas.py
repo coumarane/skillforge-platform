@@ -239,6 +239,7 @@ class OrganizationQuotas(ApiModel):
 class PatchOrganizationRequest(ApiModel):
     version: int = Field(ge=1, le=1_000_000)
     retention_days: int | None = Field(default=None, ge=1, le=3650)
+    retention_auto_delete: bool | None = None
     region: str | None = Field(default=None, min_length=1, max_length=64)
     invitation_ttl_hours: int | None = Field(default=None, ge=1, le=720)
     quotas: OrganizationQuotas | None = None
@@ -290,7 +291,8 @@ class OrganizationResponse(ApiModel):
     name: str
     status: str
     region: str
-    retention_days: int
+    retention_days: int | None
+    retention_auto_delete: bool
     invitation_ttl_hours: int | None
     branding: dict[str, Any]
     quotas: dict[str, Any]

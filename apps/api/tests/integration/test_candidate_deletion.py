@@ -9,19 +9,19 @@ from sqlalchemy import text
 from tests.helpers import drain_deletions, drain_evaluations, join_organization, login
 
 from skillforge.candidates.deletion import MAX_ATTEMPTS, sweep_retention
-from skillforge.config import get_settings
 from skillforge.db import get_migration_engine
 
 FORBIDDEN = "urn:skillforge:problem:forbidden"
 
 
 @pytest.fixture
-def retention_sweep(monkeypatch):
-    monkeypatch.setenv("SKILLFORGE_RETENTION_SWEEP", "true")
-    get_settings.cache_clear()
+def retention_sweep():
+    """Acme activates automatic deletion with a 30-day period, as an administrator would."""
+    with get_migration_engine().begin() as connection:
+        connection.execute(text("UPDATE organizations SET retention_days = 30, retention_auto_delete = true WHERE slug = 'acme'"))
     yield
-    monkeypatch.delenv("SKILLFORGE_RETENTION_SWEEP")
-    get_settings.cache_clear()
+    with get_migration_engine().begin() as connection:
+        connection.execute(text("UPDATE organizations SET retention_auto_delete = false, retention_days = NULL WHERE slug = 'acme'"))
 
 
 def _window() -> dict[str, str]:
@@ -404,7 +404,7 @@ def test_an_unused_invitation_cannot_be_redeemed_after_deletion(client: TestClie
     assert client.post("/api/v1/invitations:redeem", json={"token": invited["token"]}).status_code == 404
 
 
-def test_the_retention_sweep_is_off_unless_the_operator_enables_it(client: TestClient) -> None:
+def test_an_organization_that_has_not_activated_deletion_is_never_swept(client: TestClient) -> None:
     email = f"sweep-off-{uuid4().hex[:8]}@example.test"
     candidate_id = _invite(client, email)
     with get_migration_engine().begin() as connection:
@@ -412,11 +412,31 @@ def test_the_retention_sweep_is_off_unless_the_operator_enables_it(client: TestC
             text("UPDATE candidates SET retention_delete_at = now() - interval '1 day' WHERE id = :id"),
             {"id": candidate_id},
         )
-    assert get_settings().retention_sweep_enabled is False
+        active = connection.execute(text("SELECT retention_auto_delete FROM organizations WHERE slug = 'acme'")).scalar_one()
+    assert active is False
+    assert sweep_retention() == 0
+    # A period alone, without activation, still deletes nothing.
+    with get_migration_engine().begin() as connection:
+        connection.execute(text("UPDATE organizations SET retention_days = 1 WHERE slug = 'acme'"))
     assert sweep_retention() == 0
     with get_migration_engine().begin() as connection:
         status = connection.execute(text("SELECT status FROM candidates WHERE id = :id"), {"id": candidate_id}).scalar_one()
     assert status not in {"deletion_pending", "deleted"}
+
+
+def test_deactivating_stops_the_sweep_for_that_organization_only(client: TestClient, retention_sweep) -> None:
+    email = f"sweep-stop-{uuid4().hex[:8]}@example.test"
+    candidate_id = _invite(client, email)
+    join_organization("admin@acme.test", "globex", "organization_administrator")
+    with get_migration_engine().begin() as connection:
+        connection.execute(
+            text("UPDATE candidates SET retention_delete_at = now() - interval '1 day' WHERE id = :id"),
+            {"id": candidate_id},
+        )
+        connection.execute(text("UPDATE organizations SET retention_auto_delete = false WHERE slug = 'acme'"))
+        connection.execute(text("UPDATE organizations SET retention_days = 1, retention_auto_delete = true WHERE slug = 'globex'"))
+    assert sweep_retention() == 0
+    assert email in _emails(client, email)
 
 
 def test_asking_again_after_a_dead_lettered_deletion_queues_a_fresh_job(client: TestClient, monkeypatch) -> None:

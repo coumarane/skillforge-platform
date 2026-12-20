@@ -94,6 +94,7 @@ def describe_organization(row: dict[str, Any]) -> dict[str, Any]:
         "status": row["status"],
         "region": row["region"],
         "retentionDays": row["retention_days"],
+        "retentionAutoDelete": bool(row["retention_auto_delete"]),
         "invitationTtlHours": row["invitation_ttl_hours"],
         "branding": branding,
         "quotas": quotas,
@@ -108,7 +109,7 @@ def _organization_row(session: Session, organization_id: UUID) -> dict[str, Any]
         session.execute(
             text(
                 """
-            SELECT id, slug, name, status, region, retention_days, invitation_ttl_hours,
+            SELECT id, slug, name, status, region, retention_days, retention_auto_delete, invitation_ttl_hours,
                    branding, quotas, settings, version
             FROM organizations
             WHERE id = :id
@@ -202,10 +203,10 @@ def update_organization(
 
     require(principal, "org.settings.manage")
     changed = body.model_fields_set - {"version"}
-    if "retention_days" in changed:
+    if changed & {"retention_days", "retention_auto_delete"}:
         require(principal, "org.retention.manage")
-        if body.retention_days is None:
-            raise ValidationFailed("retentionDays cannot be cleared")
+    if "retention_auto_delete" in changed and body.retention_auto_delete is None:
+        raise ValidationFailed("retentionAutoDelete cannot be cleared")
     if principal["organization_id"] != organization_id:
         raise NotFound("not found")
     current = _organization_row(session, organization_id)
@@ -216,6 +217,12 @@ def update_organization(
 
     region = current["region"] if "region" not in changed else body.region
     retention_days = current["retention_days"] if "retention_days" not in changed else body.retention_days
+    auto_delete = bool(current["retention_auto_delete"]) if "retention_auto_delete" not in changed else bool(body.retention_auto_delete)
+    if auto_delete and not current["retention_auto_delete"] and (body.retention_days is None or "retention_days" not in changed):
+        # Owner decision 2026-12-20: deletion is irreversible, so turning it on needs a period in the same request.
+        raise ValidationFailed("retentionDays is required in the request that activates automatic deletion")
+    if auto_delete and retention_days is None:
+        raise ValidationFailed("retentionDays cannot be cleared while automatic deletion is active")
     invitation_ttl_hours = current["invitation_ttl_hours"] if "invitation_ttl_hours" not in changed else body.invitation_ttl_hours
     quotas = current["quotas"] if "quotas" not in changed else (body.quotas.model_dump(mode="json", by_alias=True, exclude_none=True) if body.quotas else {})
     branding = current["branding"] if "branding" not in changed else (body.branding.model_dump(mode="json", by_alias=True) if body.branding else {})
@@ -233,6 +240,7 @@ def update_organization(
             UPDATE organizations
             SET region = :region,
                 retention_days = :retention_days,
+                retention_auto_delete = :retention_auto_delete,
                 invitation_ttl_hours = :invitation_ttl_hours,
                 quotas = CAST(:quotas AS jsonb),
                 branding = CAST(:branding AS jsonb),
@@ -240,7 +248,7 @@ def update_organization(
                 version = version + 1,
                 updated_at = now()
             WHERE id = :id AND version = :version
-            RETURNING id, slug, name, status, region, retention_days, invitation_ttl_hours,
+            RETURNING id, slug, name, status, region, retention_days, retention_auto_delete, invitation_ttl_hours,
                       branding, quotas, settings, version
             """
             ),
@@ -249,6 +257,7 @@ def update_organization(
                 "version": body.version,
                 "region": region,
                 "retention_days": retention_days,
+                "retention_auto_delete": auto_delete,
                 "invitation_ttl_hours": invitation_ttl_hours,
                 "quotas": json.dumps(quotas),
                 "branding": json.dumps(branding),
@@ -270,6 +279,22 @@ def update_organization(
         correlation_id=correlation_id,
         metadata={"fields": sorted(changed)},
     )
+    if (retention_days, auto_delete) != (current["retention_days"], bool(current["retention_auto_delete"])):
+        audit(
+            session,
+            organization_id=organization_id,
+            actor_user_id=principal["user_id"],
+            action="organization.retention_changed",
+            resource_type="organization",
+            resource_id=str(organization_id),
+            correlation_id=correlation_id,
+            metadata={
+                "autoDelete": auto_delete,
+                "retentionDays": retention_days,
+                "previousAutoDelete": bool(current["retention_auto_delete"]),
+                "previousRetentionDays": current["retention_days"],
+            },
+        )
     return describe_organization(dict(updated))
 
 

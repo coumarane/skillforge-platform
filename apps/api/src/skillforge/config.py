@@ -48,7 +48,6 @@ class Settings(BaseSettings):
     mail_key: str = Field(default="", alias="SKILLFORGE_MAIL_KEY")
     # Automatic retention deletion is irreversible. The 180-day organization default is still an open
     # owner/counsel item (PRIVACY_AND_COMPLIANCE section 11), so the operator switches the sweep on.
-    retention_sweep_enabled: bool = Field(default=False, alias="SKILLFORGE_RETENTION_SWEEP")
 
     def model_post_init(self, _context: object) -> None:
         if self.env == "production" and (not self.session_secret or self.dev_login_enabled):

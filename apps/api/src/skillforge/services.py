@@ -1004,7 +1004,7 @@ def invite_candidate(
     )
     organization = _one(
         session,
-        "SELECT name, retention_days, settings FROM organizations WHERE id = :id",
+        "SELECT name, retention_days, retention_auto_delete, settings FROM organizations WHERE id = :id",
         {"id": organization_id},
     )
     assessment = _one(session, "SELECT title FROM assessments WHERE id = :id", {"id": event["assessment_id"]})
@@ -1013,7 +1013,12 @@ def invite_candidate(
     mail_payload = {
         "organizationName": organization["name"] if organization else "",
         "assessmentTitle": assessment["title"] if assessment else "",
-        "retentionDays": int(organization["retention_days"]) if organization else 180,
+        # A period is stated only when the organization deletes automatically after it (issue #232).
+        "retentionDays": (
+            int(organization["retention_days"])
+            if organization and organization["retention_auto_delete"] and organization["retention_days"] is not None
+            else None
+        ),
         "privacyNoticeUrl": privacy_notice_url,
     }
     session.execute(
