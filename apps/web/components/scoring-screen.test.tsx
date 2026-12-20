@@ -41,7 +41,7 @@ const attempt = {
       id: "item-1",
       title: "Incident write-up",
       type: "free_text",
-      instructionsMarkdown: "Describe the failure.",
+      instructionsMarkdown: "## Failure\n\nDescribe **the** failure.\n\n<script>alert(1)</script>\n\n[run](javascript:alert(1))",
       draft: { text: "The deploy rolled out a bad config." },
     },
   ],
@@ -73,6 +73,11 @@ describe("ScoringScreen", () => {
       </QueryProvider>,
     );
     expect(await screen.findByText("The deploy rolled out a bad config.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Failure" })).toBeTruthy();
+    expect(screen.getByText("the").tagName).toBe("STRONG");
+    expect(document.querySelector("script")).toBeNull();
+    expect(screen.queryByText(/## Failure/)).toBeNull();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Publish report" })).toHaveProperty("disabled", true);
     expect(screen.getByText("Publish stays disabled until every required rubric row has a score.")).toBeTruthy();
   });
