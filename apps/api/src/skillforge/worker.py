@@ -1,10 +1,21 @@
 """Celery entrypoint. Submit writes the evaluation outbox; the worker scores."""
 
+from typing import Any
+
 from celery import Celery
+from celery.signals import setup_logging
 
 from skillforge.config import get_settings
 from skillforge.db import session_factory
+from skillforge.logs import configure as configure_logs
 from skillforge.services import evaluate_attempt
+
+
+@setup_logging.connect
+def _json_logs(**_: Any) -> None:
+    # Connecting this signal stops Celery from installing its own text logging.
+    configure_logs("worker")
+
 
 celery_app = Celery("skillforge", broker=get_settings().redis_url, backend=get_settings().redis_url)
 celery_app.conf.beat_schedule = {
