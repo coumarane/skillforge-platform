@@ -7,6 +7,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { z } from "zod";
+import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
 import { RubricFields, RubricSummary } from "@/components/rubric-fields";
 import { Button } from "@/components/ui/button";
@@ -131,12 +132,13 @@ function CandidatePreview({ preview }: { preview: PreviewView }) {
       </div>
       <p className="text-sm text-muted">{challengeMessages.previewHint}</p>
       <h3 className="text-lg font-semibold">{preview.title}</h3>
-      <p className="whitespace-pre-wrap text-sm">{preview.instructionsMarkdown}</p>
+      <Markdown source={preview.instructionsMarkdown} className="text-sm" />
       {options.length > 0 ? (
         <ol className="grid gap-2">
           {options.map((option) => (
             <li key={option.id} className="rounded-md border border-border px-3 py-2 text-sm">
-              <span className="font-medium uppercase">{option.id}.</span> {option.markdown}
+              <span className="font-medium uppercase">{option.id}.</span>{" "}
+              <Markdown inline source={option.markdown} />
             </li>
           ))}
         </ol>

@@ -74,7 +74,7 @@ The publish transaction sets `state = published`, `published_at`, and `content_d
 
 Duplicate copies the version into a new challenge or a new version number in `draft`, including confidential assets, and clears `published_at`.
 
-Preview builds the public projection and renders sanitized Markdown. It does not insert an attempt.
+Preview builds the public projection and renders sanitized Markdown with `react-markdown` and `rehype-sanitize`. It does not insert an attempt.
 
 Authors record prerequisites between published versions. Template assembly warns when a selected version's prerequisite is missing. Phase 1 does not block the item.
 
@@ -101,7 +101,7 @@ The public projection returns options with ids and markdown, never `correctOptio
 
 ## 5. Markdown and files
 
-Instructions are Markdown. The server stores the source. The client renders with a sanitizer that disallows raw HTML, or the server renders sanitized HTML. One of the two must be true before Phase 1 UI is called done. Proposed choice: render on the client with `react-markdown` and `rehype-sanitize`, and also reject null bytes and a maximum length of 100 KiB on write.
+Instructions are Markdown. The server stores the source and rejects raw HTML and null bytes on write. Instructions are capped at 20,000 characters. The examination shell and the author preview render that source on the client with `react-markdown`, `skipHtml`, and `rehype-sanitize`. Links keep only `http`, `https`, `mailto` and relative paths. The candidate never receives unsanitized HTML.
 
 Uploads:
 
