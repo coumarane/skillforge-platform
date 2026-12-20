@@ -1,6 +1,7 @@
 """OIDC sign-in, server sessions and logout against an in-process provider."""
 
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -213,3 +214,61 @@ def test_login_is_404_when_not_configured(client: TestClient, monkeypatch) -> No
     get_settings.cache_clear()
     identity.reset_provider()
     assert client.get("/api/v1/auth/login", follow_redirects=False).status_code == 404
+
+
+PLATFORM_SUBJECT = "4f1d6c1e-0000-4000-8000-0000000000aa"
+
+
+def _bind_platform_administrator(email: str = "platform@skillforge.test") -> None:
+    """Point the seeded platform administrator (or another user made one) at the fake provider."""
+    with get_migration_engine().begin() as connection:
+        previous = connection.execute(text("SELECT id, display_name FROM users WHERE email = :email"), {"email": email}).mappings().one()
+        replacement = connection.execute(text("SELECT gen_random_uuid()")).scalar_one()
+        connection.execute(text("UPDATE users SET email = NULL WHERE id = :id"), {"id": previous["id"]})
+        connection.execute(
+            text("INSERT INTO users (id, issuer, subject, email, display_name) VALUES (:id, :issuer, :subject, :email, :name)"),
+            {"id": replacement, "issuer": ISSUER, "subject": PLATFORM_SUBJECT, "email": email, "name": previous["display_name"]},
+        )
+        connection.execute(text("INSERT INTO platform_administrators (user_id) VALUES (:id)"), {"id": replacement})
+        connection.execute(
+            text("UPDATE organization_memberships SET user_id = :new WHERE user_id = :old"),
+            {"new": replacement, "old": previous["id"]},
+        )
+
+
+def _platform_sign_in(client: TestClient, fake: FakeProvider, amr: list[str] | None):
+    params = _start(client)
+    claims = {} if amr is None else {"amr": amr}
+    code = fake.authorize(subject=PLATFORM_SUBJECT, nonce=params["nonce"], challenge=params["code_challenge"], redirect_uri=params["redirect_uri"], **claims)
+    return client.get("/api/v1/auth/callback", params={"code": code, "state": params["state"]}, follow_redirects=False)
+
+
+@pytest.mark.parametrize("amr", [None, ["pwd"], "otp"])
+def test_platform_administrator_without_a_second_factor_gets_no_session(client: TestClient, fake: FakeProvider, amr) -> None:
+    _bind_platform_administrator()
+    response = _platform_sign_in(client, fake, amr)
+    assert _login_error(response) == "mfa_required"
+    assert not any(c.startswith("sf_session=") for c in response.headers.get_list("set-cookie"))
+    assert client.get("/api/v1/me").status_code == 401
+    with get_migration_engine().connect() as connection:
+        denied = connection.execute(text("SELECT count(*) FROM audit_events WHERE action = 'auth.mfa_required' AND organization_id IS NULL")).scalar_one()
+    assert denied >= 1
+
+
+def test_platform_administrator_with_otp_gets_platform_permissions(client: TestClient, fake: FakeProvider) -> None:
+    _bind_platform_administrator()
+    response = _platform_sign_in(client, fake, ["pwd", "otp"])
+    assert _login_error(response) is None
+    me = client.get("/api/v1/me").json()
+    assert {"platform.organizations.manage", "platform.audit.read"} <= set(me["permissions"])
+
+
+def test_platform_administrator_with_a_membership_and_no_mfa_keeps_only_staff_permissions(client: TestClient, fake: FakeProvider) -> None:
+    _bind_platform_administrator("admin@acme.test")
+    response = _platform_sign_in(client, fake, ["pwd"])
+    assert _login_error(response) is None
+    client.headers["x-csrf-token"] = client.cookies["sf_csrf"]
+    me = client.get("/api/v1/me").json()
+    assert not any(permission.startswith("platform.") for permission in me["permissions"])
+    assert client.post("/api/v1/organizations", json={"slug": f"nomfa-{uuid4().hex[:6]}", "name": "No MFA"}).status_code == 403
+    assert client.get("/api/v1/platform/audit-events").status_code == 403

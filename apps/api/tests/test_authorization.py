@@ -43,6 +43,14 @@ EXPECTED_ROUTES = {
     "GET /api/v1/me": "signed_in",
     "POST /api/v1/me/organization": "signed_in",
     "GET /api/v1/organizations/{organization_id}": "signed_in",
+    "POST /api/v1/organizations": "platform.organizations.manage",
+    "GET /api/v1/organizations": "platform.organizations.manage",
+    "POST /api/v1/organizations/{organization_id}:suspend": "platform.organizations.manage",
+    "POST /api/v1/break-glass": "platform.organizations.manage",
+    "GET /api/v1/break-glass": "platform.organizations.manage",
+    "POST /api/v1/break-glass/{grant_id}:revoke": "platform.organizations.manage",
+    "GET /api/v1/platform/audit-events": "platform.audit.read",
+    "GET /api/v1/attempts/{attempt_id}/submissions": "assessments.score | platform.organizations.manage",
     "PATCH /api/v1/organizations/{organization_id}": "org.settings.manage",
     "POST /api/v1/candidates/{candidate_id}:hold": "candidates.delete",
     "POST /api/v1/candidates/{candidate_id}:release-hold": "candidates.delete",
@@ -96,7 +104,6 @@ EXPECTED_ROUTES = {
     "POST /api/v1/attempts/{attempt_id}:observe": "workspaces.observe",
     "POST /api/v1/attempts/{attempt_id}/workspace": "attempts.take",
     "GET /api/v1/audit-events": "org.audit.read | platform.audit.read",
-    "POST /api/v1/organizations/{organization_id}:suspend": "platform.organizations.manage",
     "POST /api/v1/audit-events:verify": "org.audit.read",
     "GET /api/v1/members": "signed_in",
     "GET /api/v1/members/{membership_id}": "org.members.manage",
@@ -251,3 +258,7 @@ def test_organization_permissions_need_an_active_organization() -> None:
     with pytest.raises(OrganizationRequired):
         require_any(_principal({"org.audit.read"}, organization=False), ("org.audit.read",))
     require_any(_principal({"platform.audit.read"}, organization=False), ("platform.audit.read",))
+    require_any(
+        _principal({"platform.organizations.manage"}, organization=False),
+        ("assessments.score", "platform.organizations.manage"),
+    )

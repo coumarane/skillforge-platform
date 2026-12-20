@@ -63,6 +63,12 @@ with tempfile.TemporaryDirectory(prefix="skillforge-runtime-check-", dir=env.ROO
                 state = env.read_state(path)
                 identity = env.identity(state)
                 print(oidc_check.check_sign_in(web[1], identity["issuer"], "recruiter@acme.test", identity["password"]), flush=True)
+                print(
+                    oidc_check.check_platform_sign_in(
+                        web[1], identity["issuer"], env.PLATFORM_EMAIL, identity["password"], lambda: env.totp(identity["otp_secret"])
+                    ),
+                    flush=True,
+                )
                 servers.append({"api": api[1], "web": web[1]})
             assert len({url for pair in servers for url in pair.values()}) == 4
         print(

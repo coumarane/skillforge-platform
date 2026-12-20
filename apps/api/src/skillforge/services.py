@@ -92,6 +92,7 @@ STAFF_ACCOUNTS = {
     "interviewer@acme.test": ("Ivy Interviewer", "interviewer", False),
     "auditor@acme.test": ("Aud Auditor", "auditor", False),
 }
+PLATFORM_ACCOUNT = ("platform@skillforge.test", "Pat Platform")
 
 
 def seed(session: Session, identities: dict[str, tuple[str, str]] | None = None) -> dict[str, Any]:
@@ -209,6 +210,28 @@ def seed(session: Session, identities: dict[str, tuple[str, str]] | None = None)
                 "organization_id": organization_id,
             },
         )
+    platform_email, platform_name = PLATFORM_ACCOUNT
+    platform_id = uuid7()
+    issuer, subject = (identities or {}).get(platform_email, (LOCAL_ISSUER, platform_email))
+    session.execute(
+        text(
+            """
+            INSERT INTO users (id, issuer, subject, email, display_name)
+            VALUES (:id, :issuer, :subject, :email, :name)
+            ON CONFLICT (issuer, subject) DO NOTHING
+            """
+        ),
+        {"id": platform_id, "issuer": issuer, "subject": subject, "email": platform_email, "name": platform_name},
+    )
+    stored_platform = session.execute(
+        text("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject"),
+        {"issuer": issuer, "subject": subject},
+    ).scalar_one()
+    session.execute(
+        text("INSERT INTO platform_administrators (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING"),
+        {"user_id": stored_platform},
+    )
+    user_ids[platform_email] = stored_platform
     return {"organizationId": str(organization_id), "users": {key: str(value) for key, value in user_ids.items()}}
 
 
@@ -327,6 +350,8 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
     permissions = _permissions(session, row["user_id"], row["organization_id"])
     if row["candidate_id"] is not None:
         permissions |= ROLE_PERMISSIONS["candidate"]
+    # Platform power needs a session whose sign-in proved a second factor (S3).
+    platform = platform if row.get("mfa") else None
     if platform and row["candidate_id"] is None:
         permissions |= PLATFORM_ADMINISTRATOR_PERMISSIONS
         apply_context(
@@ -347,6 +372,7 @@ def issue_session(
     user_id: UUID,
     organization_id: UUID | None,
     candidate_id: UUID | None,
+    mfa: bool = False,
 ) -> dict[str, str]:
     raw = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(24)
@@ -354,9 +380,9 @@ def issue_session(
         text(
             """
             INSERT INTO sessions (
-              id, user_id, organization_id, candidate_id, token_hash, csrf_token, expires_at
+              id, user_id, organization_id, candidate_id, token_hash, csrf_token, expires_at, mfa
             ) VALUES (
-              :id, :user_id, :organization_id, :candidate_id, :token_hash, :csrf_token, :expires_at
+              :id, :user_id, :organization_id, :candidate_id, :token_hash, :csrf_token, :expires_at, :mfa
             )
             """
         ),
@@ -368,6 +394,7 @@ def issue_session(
             "token_hash": hash_secret(raw),
             "csrf_token": csrf,
             "expires_at": _now() + timedelta(hours=get_settings().session_ttl_hours),
+            "mfa": mfa,
         },
     )
     return {"token": raw, "csrf": csrf}
@@ -386,7 +413,9 @@ def dev_login(session: Session, email: str, correlation_id: str) -> dict[str, st
         raise NotFound("not found")
     from skillforge.identity import start_staff_session
 
-    return start_staff_session(session, user["id"], method="dev", correlation_id=correlation_id)
+    # Dev login bypasses the identity provider entirely and exists only in local test runs, so it stands in for
+    # an MFA sign-in. MFA enforcement itself is tested through the OIDC callback.
+    return start_staff_session(session, user["id"], method="dev", correlation_id=correlation_id, mfa=True)
 
 
 def require(principal: dict[str, Any], permission: str) -> None:
