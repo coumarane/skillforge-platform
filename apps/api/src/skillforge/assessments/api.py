@@ -164,6 +164,16 @@ def post_open_event(
     return service.open_event(session, actor, event_id, cid(request))
 
 
+@router.post("/api/v1/events/{event_id}:close")
+def post_close_event(
+    event_id: UUID,
+    request: Request,
+    actor: dict = requires("assessments.schedule"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return service.close_event(session, actor, event_id, cid(request))
+
+
 @router.post("/api/v1/events/{event_id}:cancel")
 def post_cancel_event(
     event_id: UUID,

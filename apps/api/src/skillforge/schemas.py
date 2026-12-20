@@ -15,7 +15,10 @@ from pydantic.alias_generators import to_camel
 _ACCENT = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _REGION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _HTML = re.compile(r"[<>]")
+_PRIVACY_URL = re.compile(r"^https?://[^\s<>]+$")
 BRANDING_MAX_BYTES = 2048
+PRIVACY_NOTICE_URL_MAX = 2000
+LAWFUL_BASIS_NOTE_MAX = 4000
 
 
 class ApiModel(BaseModel):
@@ -66,6 +69,7 @@ class CreateChallengeRequest(ApiModel):
     options: list[ChallengeOption] = Field(default_factory=list, max_length=50)
     correct_option_ids: list[str] = Field(default_factory=list, max_length=50)
     scoring: str = Field(default="all_or_nothing", max_length=64)
+    penalize_extra: bool = False
     rubric_max: Decimal = Field(default=Decimal("1"), gt=0, le=Decimal("1000"))
     skills: list[str] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=20)
@@ -83,6 +87,7 @@ class PatchChallengeVersionRequest(ApiModel):
     options: list[ChallengeOption] | None = Field(default=None, max_length=50)
     correct_option_ids: list[str] | None = Field(default=None, max_length=50)
     scoring: str | None = Field(default=None, max_length=64)
+    penalize_extra: bool | None = None
     rubric_max: Decimal | None = Field(default=None, gt=0, le=Decimal("1000"))
     skills: list[str] | None = Field(default=None, max_length=20)
     tags: list[str] | None = Field(default=None, max_length=20)
@@ -189,6 +194,14 @@ class ManualReviewRequest(ApiModel):
     comments: str = Field(default="", max_length=5000)
 
 
+class FollowUpNoteRequest(ApiModel):
+    body: str = Field(min_length=1, max_length=4000)
+
+
+class PublishReportRequest(ApiModel):
+    included_review_ids: list[UUID] = Field(default_factory=list, max_length=100)
+
+
 class ObservationRequest(ApiModel):
     enabled: bool
 
@@ -230,6 +243,8 @@ class PatchOrganizationRequest(ApiModel):
     invitation_ttl_hours: int | None = Field(default=None, ge=1, le=720)
     quotas: OrganizationQuotas | None = None
     branding: OrganizationBranding | None = None
+    privacy_notice_url: str | None = Field(default=None, max_length=PRIVACY_NOTICE_URL_MAX)
+    lawful_basis_note: str | None = Field(default=None, max_length=LAWFUL_BASIS_NOTE_MAX)
 
     @field_validator("region")
     @classmethod
@@ -238,6 +253,24 @@ class PatchOrganizationRequest(ApiModel):
             return value
         if not _REGION.fullmatch(value):
             raise ValueError("region must be a recorded label")
+        return value
+
+    @field_validator("privacy_notice_url")
+    @classmethod
+    def privacy_url_is_http_or_empty(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return value
+        if not _PRIVACY_URL.fullmatch(value):
+            raise ValueError("privacyNoticeUrl must be an http or https URL")
+        return value
+
+    @field_validator("lawful_basis_note")
+    @classmethod
+    def lawful_note_has_no_html(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if _HTML.search(value):
+            raise ValueError("lawfulBasisNote cannot store HTML")
         return value
 
     @field_validator("branding")
@@ -261,6 +294,8 @@ class OrganizationResponse(ApiModel):
     invitation_ttl_hours: int | None
     branding: dict[str, Any]
     quotas: dict[str, Any]
+    privacy_notice_url: str
+    lawful_basis_note: str
     version: int
 
 

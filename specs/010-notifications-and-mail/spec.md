@@ -1,7 +1,7 @@
 # Spec: notifications and mail
 
 - Spec id: `specs/010-notifications-and-mail`
-- Issues: #29 (E5-02), #54 (E9-04)
+- Issues: #29 (E5-02), #54 (E9-04), #206
 - Phase: 1
 - Requirements: FR-IAM-025, FR-NOT-001, FR-NOT-002, FR-PRIV-001, FR-PRIV-002
 - Status of this document: approved 2026-12-19. Task status lives on the GitHub issues.
@@ -9,7 +9,7 @@
 
 ## Outcome
 
-Candidate invitation mail and report-published mail go through the outbox. Local delivery lands in Mailpit. Templates include the organization name.
+Candidate invitation mail and report-published mail go through the outbox. Local delivery lands in Mailpit. Templates include the organization name. Invitation mail also names the assessment, states that the submission will be scored, includes the retention period, and includes the privacy notice URL when one is stored.
 
 ## Functional requirements
 
@@ -17,6 +17,7 @@ Candidate invitation mail and report-published mail go through the outbox. Local
 - Redeem is single use and creates a candidate-scoped session.
 - `#29` owns sending invitation mail.
 - `#54` owns the invitation and report templates, including organization name.
+- `#206` adds retention period, optional privacy notice URL, and the scoring statement to invitation mail. The staff purpose note stays off the mail.
 - Local sink is Mailpit. No public SMTP in local compose.
 
 ## Technical design
@@ -48,6 +49,7 @@ Second redeem fails. Mail failure marks the notification `failed` and retries th
 - Session cannot list other candidates.
 - Mailpit receives the invitation in local compose.
 - Templates include organization name.
+- Invitation mail includes retention period and the privacy notice URL when stored, and omits the lawful basis note, scores, and any token beyond the existing single-use link.
 
 ## Automated testing
 

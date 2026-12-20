@@ -62,6 +62,9 @@ def test_invitation_mail_hides_the_token_and_reaches_mailpit(client: TestClient,
     body = latest.get("Text") or latest.get("Snippet") or ""
     assert "Acme" in body or "acme" in body.lower()
     assert "Screening mail" in body
+    assert "180 days" in body
+    assert "https://example.test/privacy" in body
+    assert "will be scored" in body
     assert token in body
     with get_migration_engine().begin() as connection:
         after = connection.execute(text("SELECT payload FROM notifications")).scalars().all()

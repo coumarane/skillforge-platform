@@ -66,9 +66,27 @@ def select_organization(session: Session, principal: dict[str, Any], organizatio
     return describe_membership(chosen)
 
 
+def _settings_document(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value:
+        decoded = json.loads(value)
+        return decoded if isinstance(decoded, dict) else {}
+    return {}
+
+
+def privacy_fields(settings: Any) -> tuple[str, str]:
+    """Read the recorded notice URL and staff-only purpose note. Empty values are allowed."""
+    document = _settings_document(settings)
+    url = document.get("privacyNoticeUrl", document.get("privacy_notice_url", ""))
+    note = document.get("lawfulBasisNote", document.get("lawful_basis_note", ""))
+    return (str(url) if url else "", str(note) if note else "")
+
+
 def describe_organization(row: dict[str, Any]) -> dict[str, Any]:
     branding = row["branding"] if isinstance(row["branding"], dict) else {}
     quotas = row["quotas"] if isinstance(row["quotas"], dict) else {}
+    privacy_notice_url, lawful_basis_note = privacy_fields(row.get("settings"))
     return {
         "id": str(row["id"]),
         "slug": row["slug"],
@@ -79,6 +97,8 @@ def describe_organization(row: dict[str, Any]) -> dict[str, Any]:
         "invitationTtlHours": row["invitation_ttl_hours"],
         "branding": branding,
         "quotas": quotas,
+        "privacyNoticeUrl": privacy_notice_url,
+        "lawfulBasisNote": lawful_basis_note,
         "version": row["version"],
     }
 
@@ -89,7 +109,7 @@ def _organization_row(session: Session, organization_id: UUID) -> dict[str, Any]
             text(
                 """
             SELECT id, slug, name, status, region, retention_days, invitation_ttl_hours,
-                   branding, quotas, version
+                   branding, quotas, settings, version
             FROM organizations
             WHERE id = :id
             """
@@ -199,6 +219,13 @@ def update_organization(
     invitation_ttl_hours = current["invitation_ttl_hours"] if "invitation_ttl_hours" not in changed else body.invitation_ttl_hours
     quotas = current["quotas"] if "quotas" not in changed else (body.quotas.model_dump(mode="json", by_alias=True, exclude_none=True) if body.quotas else {})
     branding = current["branding"] if "branding" not in changed else (body.branding.model_dump(mode="json", by_alias=True) if body.branding else {})
+    settings = dict(_settings_document(current.get("settings")))
+    if "privacy_notice_url" in changed:
+        settings["privacyNoticeUrl"] = body.privacy_notice_url or ""
+        settings.pop("privacy_notice_url", None)
+    if "lawful_basis_note" in changed:
+        settings["lawfulBasisNote"] = body.lawful_basis_note or ""
+        settings.pop("lawful_basis_note", None)
     updated = (
         session.execute(
             text(
@@ -209,11 +236,12 @@ def update_organization(
                 invitation_ttl_hours = :invitation_ttl_hours,
                 quotas = CAST(:quotas AS jsonb),
                 branding = CAST(:branding AS jsonb),
+                settings = CAST(:settings AS jsonb),
                 version = version + 1,
                 updated_at = now()
             WHERE id = :id AND version = :version
             RETURNING id, slug, name, status, region, retention_days, invitation_ttl_hours,
-                      branding, quotas, version
+                      branding, quotas, settings, version
             """
             ),
             {
@@ -224,6 +252,7 @@ def update_organization(
                 "invitation_ttl_hours": invitation_ttl_hours,
                 "quotas": json.dumps(quotas),
                 "branding": json.dumps(branding),
+                "settings": json.dumps(settings),
             },
         )
         .mappings()

@@ -10,6 +10,11 @@ _HTML = re.compile(r"<")
 
 
 def reject_html(value: str, *, field: str) -> str:
+    if "\x00" in value:
+        raise ValidationFailed(
+            "null bytes are not allowed",
+            errors=[{"field": field, "code": "null_byte", "message": "null bytes are not allowed"}],
+        )
     if _HTML.search(value):
         raise ValidationFailed(
             "raw HTML is not allowed",

@@ -40,11 +40,13 @@ from skillforge.schemas import (
     CreateChallengeRequest,
     CreateInvitationRequest,
     DevLoginRequest,
+    FollowUpNoteRequest,
     ManualReviewRequest,
     ObservationRequest,
     OrganizationResponse,
     PatchAssignmentRequest,
     PatchOrganizationRequest,
+    PublishReportRequest,
     RedeemInvitationRequest,
     SaveDraftRequest,
     StaffInvitationLoginRequest,
@@ -52,6 +54,7 @@ from skillforge.schemas import (
     WorkspaceRequest,
 )
 from skillforge.services import (
+    add_follow_up_note,
     add_manual_review,
     candidate_view,
     create_challenge,
@@ -59,6 +62,7 @@ from skillforge.services import (
     export_candidate,
     invite_candidate,
     invite_candidates_batch,
+    list_follow_up_notes,
     list_item_evaluations,
     open_observation,
     publish_report,
@@ -340,6 +344,7 @@ def post_challenge(body: CreateChallengeRequest, request: Request, actor: dict =
         options=[option.model_dump(by_alias=True) for option in body.options],
         correct_option_ids=body.correct_option_ids,
         scoring=body.scoring,
+        penalize_extra=body.penalize_extra,
         rubric_max=body.rubric_max,
         skills=body.skills,
         tags=body.tags,
@@ -479,6 +484,26 @@ def get_item_evaluations(
     return list_item_evaluations(session, actor, attempt_id, item_id)
 
 
+@app.get("/api/v1/attempts/{attempt_id}/notes")
+def get_follow_up_notes(
+    attempt_id: UUID,
+    actor: dict = requires("assessments.score", "assessments.monitor"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return list_follow_up_notes(session, actor, attempt_id)
+
+
+@app.post("/api/v1/attempts/{attempt_id}/notes")
+def post_follow_up_note(
+    attempt_id: UUID,
+    body: FollowUpNoteRequest,
+    request: Request,
+    actor: dict = requires("assessments.score"),
+    session: Session = Depends(get_session),
+) -> dict:
+    return add_follow_up_note(session, actor, attempt_id=attempt_id, body=body.body, correlation_id=cid(request))
+
+
 @app.post("/api/v1/manual-reviews")
 def post_review(body: ManualReviewRequest, request: Request, actor: dict = requires("assessments.score"), session: Session = Depends(get_session)) -> dict:
     return add_manual_review(
@@ -494,13 +519,20 @@ def post_review(body: ManualReviewRequest, request: Request, actor: dict = requi
 
 
 @app.post("/api/v1/attempts/{attempt_id}/report:publish")
-def post_report(attempt_id: UUID, request: Request, actor: dict = requires("reports.publish"), session: Session = Depends(get_session)) -> JSONResponse:
+def post_report(
+    attempt_id: UUID,
+    request: Request,
+    actor: dict = requires("reports.publish"),
+    session: Session = Depends(get_session),
+    body: PublishReportRequest | None = None,
+) -> JSONResponse:
+    included = [] if body is None else [str(review_id) for review_id in body.included_review_ids]
     return _idempotent(
         request,
         session,
         actor,
-        {"attemptId": str(attempt_id)},
-        lambda: publish_report(session, actor, attempt_id, cid(request)),
+        {"attemptId": str(attempt_id), "includedReviewIds": included},
+        lambda: publish_report(session, actor, attempt_id, cid(request), included_review_ids=included),
     )
 
 

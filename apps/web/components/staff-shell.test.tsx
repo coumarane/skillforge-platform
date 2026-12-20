@@ -84,6 +84,15 @@ describe("StaffShell", () => {
     expect(within(mainNavigation()!).queryByRole("link", { name: "Members" })).toBeNull();
   });
 
+  it("answers not found for the teams page when the role cannot manage teams", async () => {
+    navigation.pathname = "/orgs/acme/settings/teams";
+    respond(200, me());
+    renderShell();
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeTruthy();
+    expect(screen.queryByText("Page body")).toBeNull();
+    expect(within(mainNavigation()!).queryByRole("link", { name: "Teams" })).toBeNull();
+  });
+
   it("answers not found for an organization the user does not belong to, without navigation", async () => {
     navigation.pathname = "/orgs/initech";
     respond(200, me());

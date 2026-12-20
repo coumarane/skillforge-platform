@@ -53,6 +53,7 @@ def test_interviewer_lists_assignments_without_email(client: TestClient) -> None
     assert rows[0]["id"] == invited.json()["assignmentId"]
     assert rows[0]["displayName"] == "Listed Candidate"
     assert rows[0]["attemptId"] is None
+    assert rows[0]["accommodationSeconds"] == 0
     assert "email" not in listed.text
     assert "listed-candidate@example.test" not in listed.text
     assert "correctOptionIds" not in listed.text

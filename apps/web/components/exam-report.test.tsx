@@ -31,7 +31,11 @@ describe("ExamReport", () => {
           scoreMax: 5,
           statement: "A person decides employment outcomes.",
           items: [{ itemId: "item-1", score: 4, criteria: [{ criterionKey: "clarity", score: 4, maxScore: 5, skills: [] }] }],
-          skillGroups: [],
+          skillGroups: [{ skillKey: "sql", skillName: "SQL", score: 4, maxScore: 5 }],
+          strengths: [{ skillKey: "sql", skillName: "SQL", score: 4, maxScore: 5 }],
+          weaknesses: [],
+          skillListing: "Strengths and weaknesses list higher- and lower-scoring skills from the published scores. They are descriptive and are not a hiring rank.",
+          comments: [{ reviewId: "r-1", itemId: "item-1", criterionKey: "clarity", comments: "Clear write-up." }],
         },
       }),
     );
@@ -42,5 +46,8 @@ describe("ExamReport", () => {
     );
     expect(await screen.findByText("Score: 4 / 5")).toBeTruthy();
     expect(screen.getByText("A person decides employment outcomes.")).toBeTruthy();
+    expect(screen.getAllByText("SQL: 4 / 5").length).toBeGreaterThan(0);
+    expect(screen.getByText(/not a hiring rank/)).toBeTruthy();
+    expect(screen.getByText("clarity: Clear write-up.")).toBeTruthy();
   });
 });

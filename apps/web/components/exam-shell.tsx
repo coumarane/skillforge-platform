@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "@/components/brand";
+import { Markdown } from "@/components/markdown";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
@@ -12,12 +13,15 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { Checkbox, Radio, Textarea } from "@/components/ui/input";
 import { ErrorState, Skeleton } from "@/components/ui/state";
 import { Callout } from "@/components/ui/status";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, idempotencyKeyFor, releaseIdempotencyKey } from "@/lib/api";
 import { formatDateTime } from "@/lib/dates";
 import { formatRemaining, remainingSeconds } from "@/lib/deadline";
 import { examMessages } from "@/lib/messages";
+import { fetchMe } from "@/lib/session";
 
 type Draft = { optionId?: string; optionIds?: string[]; text?: string };
+
+type AssetRow = { id: string; kind: string; visibility: string; mediaType: string; byteSize: number };
 
 type Item = {
   id: string;
@@ -28,6 +32,7 @@ type Item = {
   draft: Draft | null;
   draftVersion: number;
   publicConfig: { options?: { id: string; markdown: string }[] };
+  assets?: AssetRow[];
 };
 
 type Attempt = {
@@ -40,6 +45,50 @@ type Attempt = {
 };
 
 type SaveState = "idle" | "saving" | "saved" | "offline" | "conflict";
+
+async function downloadCandidateExport(candidateId: string) {
+  const csrf = document.cookie
+    .split("; ")
+    .find((part) => part.startsWith("sf_csrf="))
+    ?.slice("sf_csrf=".length);
+  const path = `/api/v1/candidates/${candidateId}:export`;
+  const body = "{}";
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      "x-csrf-token": decodeURIComponent(csrf || ""),
+      "idempotency-key": idempotencyKeyFor("POST", path, body),
+    },
+    body,
+  });
+  if (!response.ok) {
+    throw new ApiError(`Request failed (${response.status})`, response.status, response.headers.get("x-correlation-id"));
+  }
+  releaseIdempotencyKey("POST", path, body);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `my-data-${candidateId}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function downloadAsset(asset: AssetRow) {
+  const response = await fetch(`/api/v1/assets/${asset.id}`, { credentials: "include" });
+  if (!response.ok) {
+    throw new ApiError(`Request failed (${response.status})`, response.status, response.headers.get("x-correlation-id"));
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = asset.kind;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 function answered(item: Item, draft: Draft | undefined): boolean {
   const value = draft ?? item.draft ?? {};
@@ -58,6 +107,8 @@ export function ExamShell() {
   const [receivedAt, setReceivedAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [assetError, setAssetError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [result, setResult] = useState<{ state: string } | null>(null);
   const timers = useRef<Record<string, number>>({});
   const dirty = useRef<Record<string, boolean>>({});
@@ -66,6 +117,10 @@ export function ExamShell() {
     queryKey: ["attempt", attemptId],
     queryFn: () => api<Attempt>(`/api/v1/attempts/${attemptId}`),
     refetchInterval: 15_000,
+  });
+  const meQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
   });
 
   const attempt = attemptQuery.data;
@@ -193,6 +248,27 @@ export function ExamShell() {
       deadline={attempt.serverDeadlineAt}
       warning={remaining > 0 && remaining < 300}
     >
+      {meQuery.data?.candidateId ? (
+        <Card className="mb-6">
+          <CardBody>
+            <h2 className="text-sm font-semibold">{examMessages.exportData}</h2>
+            <p className="mt-2 text-sm text-muted">{examMessages.exportHint}</p>
+            <Button
+              className="mt-3"
+              variant="secondary"
+              onClick={() => {
+                const candidateId = meQuery.data?.candidateId;
+                if (!candidateId) return;
+                setExportError(null);
+                void downloadCandidateExport(candidateId).catch(() => setExportError(examMessages.exportFailed));
+              }}
+            >
+              {examMessages.exportData}
+            </Button>
+            {exportError ? <p className="mt-2 text-sm text-danger">{exportError}</p> : null}
+          </CardBody>
+        </Card>
+      ) : null}
       {submitted ? (
         <Callout tone="success" title={examMessages.submitted}>
           <p>
@@ -214,7 +290,36 @@ export function ExamShell() {
             {examMessages.question} {index + 1} {examMessages.of} {attempt.items.length}
           </p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{item.title}</h1>
-          <p className="mt-3 text-foreground">{item.instructionsMarkdown}</p>
+          <Markdown source={item.instructionsMarkdown} className="mt-3 text-foreground" />
+          {(item.assets ?? []).length > 0 ? (
+            <Card className="mt-6">
+              <CardBody>
+                <h2 className="text-sm font-semibold">{examMessages.assets}</h2>
+                <ul className="mt-3 grid gap-2">
+                  {(item.assets ?? []).map((asset) => (
+                    <li key={asset.id} className="flex flex-wrap items-center gap-3 text-sm">
+                      <span>
+                        {asset.kind} · {asset.mediaType}
+                      </span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setAssetError(null);
+                          void downloadAsset(asset).catch((error: unknown) => {
+                            setAssetError(error instanceof Error ? error.message : examMessages.downloadFailed);
+                          });
+                        }}
+                      >
+                        {examMessages.downloadAsset} {asset.kind}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                {assetError ? <p className="mt-3 text-sm text-danger">{assetError}</p> : null}
+              </CardBody>
+            </Card>
+          ) : null}
           <Card className="mt-6">
             <CardBody>
               <h2 className="text-sm font-semibold">{examMessages.rules}</h2>
@@ -348,7 +453,7 @@ function ItemAnswer({ item, draft, onChange }: { item: Item; draft: Draft; onCha
                 onChange({ optionIds: [...next] });
               }}
             />
-            <span>{option.markdown}</span>
+            <Markdown inline source={option.markdown} />
           </label>
         ))}
       </fieldset>
@@ -368,7 +473,7 @@ function ItemAnswer({ item, draft, onChange }: { item: Item; draft: Draft; onCha
             checked={draft.optionId === option.id}
             onChange={() => onChange({ optionId: option.id })}
           />
-          <span>{option.markdown}</span>
+          <Markdown inline source={option.markdown} />
         </label>
       ))}
     </fieldset>

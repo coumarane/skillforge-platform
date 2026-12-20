@@ -44,14 +44,16 @@ Data minimization rules:
 
 The software does not choose the lawful basis. It gives the controller a place to record it.
 
-Proposed invitation screen and email include:
+Invitation mail includes:
 
 - The organization name.
-- That the person is invited to a technical assessment.
-- A link to the organization's privacy notice (URL configured per organization, optional in local dev, required in production before invitations send).
-- The retention period in days.
+- That the person is invited to a technical assessment and that the submission will be scored.
+- A link to the organization's privacy notice when a URL is stored.
+- The retention period in days, taken from the organization's current `retention_days`. The default remains the existing 180-day value. This document does not invent a legal retention period.
 
-`organizations.settings.privacy_notice_url` and `organizations.settings.lawful_basis_note` are the fields. The note is shown to staff, not treated as legal advice.
+The invitation screen is not required to repeat that copy in Phase 1.
+
+`organizations.settings.privacyNoticeUrl` and `organizations.settings.lawfulBasisNote` are the fields. Empty values are allowed. The note is shown to staff, not mailed, and not treated as legal advice.
 
 For employees assessed internally, the controller may rely on a different basis than for external applicants. The product does not need two code paths. It needs the notice URL to be accurate, which is the controller's text.
 
@@ -61,7 +63,7 @@ Consent, where the controller decides consent is the basis, must be as easy to w
 
 | Right | Product behavior |
 | --- | --- |
-| Access and portability | `POST /candidates/{id}:export` produces JSON of profile, attempts, submissions, and published reports. CSV of scores is a second file. No other candidate is included. |
+| Access and portability | `POST /candidates/{id}:export` produces JSON of profile, attempts, submissions, and published reports. The examination shell offers that export to the candidate for their own id. CSV of scores is a second file. No other candidate is included. |
 | Rectification | Staff with `candidates.write` can correct name and email. Attempt snapshots are not silently rewritten; corrections to identity do not change historical submission bytes. |
 | Erasure | Deletion job anonymizes or removes personal data, honors legal hold, writes a non-identifying audit event. |
 | Restriction | Legal hold plus candidate status `archived` stops processing other than storage. Proposed: archived candidates cannot be invited to new events. |
@@ -74,7 +76,7 @@ Target time: deletion completes within 30 days of the request, and the job itsel
 
 ## 5. Retention and residency
 
-Default: 180 days after the assessment event closes, then delete. The organization can set `retention_days`. Closing the event writes `retention_delete_at` on the related candidates if they have no other open assignment. A candidate with a newer assignment keeps the later date. Until that close path writes the column, the retention sweep treats a null `retention_delete_at` as due after the later of the last event `window_end` or the candidate `created_at`, plus `retention_days`.
+Default: 180 days after the assessment event closes, then delete. The organization can set `retention_days`. Closing the event writes `retention_delete_at` on the related candidates if they have no other open assignment. A candidate with a newer assignment keeps the later date. When an event was never closed, the sweep treats a null `retention_delete_at` as due after the last event `window_end` plus `retention_days`. A candidate never assigned to an event has no retention start and is not swept; deleting such a profile is a staff action. Deletion erases the name and email everywhere SkillForge stores them, including mail records, and clears answers, drafts, reviewer comments, follow-up notes and published report comments. Scores remain, attached to an anonymous candidate.
 
 Legal hold blocks the job and is audited when set and cleared.
 
@@ -115,7 +117,7 @@ Bias: objective items can still be biased in content. The product does not claim
 
 When AI is off and the install is self-hosted, subprocessors are chosen by the operator: hosting, backup, email, identity. The software does not phone home. There is no telemetry to a SkillForge vendor in this design. If telemetry is ever added, it defaults off and contains no candidate content. That would be a new ADR.
 
-Email content includes the candidate's address, the organization name, and the invite link. Mail providers are therefore in the data path. Local development uses Mailpit and sends nothing externally.
+Email content includes the candidate's address, the organization name, the assessment title, the retention period, the invite link, and the privacy notice URL when one is stored. It does not include the staff purpose note or scores. Mail providers are therefore in the data path. Local development uses Mailpit and sends nothing externally.
 
 ## 9. Security measures relevant to GDPR Article 32
 

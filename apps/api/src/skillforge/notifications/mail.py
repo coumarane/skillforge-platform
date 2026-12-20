@@ -26,8 +26,22 @@ def _send(*, recipient: str, subject: str, body: str) -> None:
         raise Unavailable("mail delivery failed") from error
 
 
-def send_invitation(*, recipient: str, organization_name: str, assessment_title: str, link: str) -> None:
-    subject, body = invitation(organization_name=organization_name, assessment_title=assessment_title, link=link)
+def send_invitation(
+    *,
+    recipient: str,
+    organization_name: str,
+    assessment_title: str,
+    link: str,
+    retention_days: int,
+    privacy_notice_url: str = "",
+) -> None:
+    subject, body = invitation(
+        organization_name=organization_name,
+        assessment_title=assessment_title,
+        link=link,
+        retention_days=retention_days,
+        privacy_notice_url=privacy_notice_url,
+    )
     _send(recipient=recipient, subject=subject, body=body)
 
 

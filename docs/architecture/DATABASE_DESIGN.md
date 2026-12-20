@@ -96,6 +96,8 @@ Invitation-only candidates may have a user row with `issuer = 'urn:skillforge:in
 
 `id`, `slug` unique, `name`, `status` in `active | suspended | archived`, `region`, `retention_days` default 180, `invitation_ttl_hours` nullable, `branding jsonb`, `quotas jsonb`, `settings jsonb`, `version`, timestamps.
 
+`settings.privacyNoticeUrl` and `settings.lawfulBasisNote` are the recorded privacy notice URL and the staff-only purpose note. Empty values are allowed. The note is not mailed and is not legal advice.
+
 A suspended organization rejects new staff sessions, invitation redemption, and new attempts. `skillforge_organization_status(id)` returns only the status so a candidate session can learn that its organization is no longer active.
 
 ### 3.3 `organization_memberships`
@@ -236,11 +238,11 @@ If `randomize_order` is true, attempt start shuffles the items once and writes t
 
 The item's `challenge_version_id` must reference a `published` version. Enforced in the service and with a trigger, because a foreign key cannot express "target row's state". The same trigger rejects item inserts, updates, and deletes when the parent assessment is not `draft`. Prototype event creation inserts the assessment as `draft`, adds the item, then publishes the assessment.
 
-`assessment_events(id, organization_id, assessment_id, mode asynchronous|live, window_start, window_end, status draft|scheduled|open|closed|cancelled, timestamps)`. Cancel sets `cancelled` and leaves submitted attempts in place. Reschedule updates the window only. Completion counts for a template read attempt states across that template's events. Submitted, expired and cancelled are counted separately. The response has no candidate ranking.
+`assessment_events(id, organization_id, assessment_id, mode asynchronous|live, window_start, window_end, status draft|scheduled|open|closed|cancelled, timestamps)`. Cancel sets `cancelled` and leaves submitted attempts in place. Close sets `closed` and writes `retention_delete_at` for candidates with no other open assignment. Reschedule updates the window only. Completion counts for a template read attempt states across that template's events. Submitted, expired and cancelled are counted separately. The response has no candidate ranking.
 
 `assignments(id, organization_id, event_id, candidate_id, accommodation_seconds default 0, status pending|invited|accepted|in_progress|submitted|expired|cancelled, timestamps)`. The attempt snapshot copies `tools_policy` and `documentation_policy` at start. Later template edits do not change that frozen text. Staff with `assessments.invite` may raise `accommodation_seconds`. If the attempt is in progress and the new deadline is later, `attempts.server_deadline_at` moves to `server_started_at` plus snapshot duration plus the new accommodation. Candidate sessions cannot change the deadline.
 
-Unique `(event_id, candidate_id)`.
+Unique `(event_id, candidate_id)`. A second invitation for that pair returns 409 and does not change the stored assignment.
 
 `invitations(id, organization_id, assignment_id unique, token_hash unique, expires_at, used_at, revoked_at, created_at)`. A batch invite commits each successful row on its own. A later failed address does not delete those assignment or invitation rows.
 
@@ -272,9 +274,11 @@ Small knowledge answers live in `payload`. Files live in the object store and `p
 
 The latest manual review for a criterion is official. Earlier rows stay. Each insert stores `reviewer_user_id` and `created_at`. A second reviewer adds a row; the previous row is retained.
 
+`attempt_follow_up_notes(id, organization_id, attempt_id, author_user_id, body, created_at)`. Notes are append-only, staff-visible under forced row-level security, and never stored on the official score or the published snapshot. Candidate sessions cannot select the table.
+
 `reports(id, attempt_id unique, organization_id, candidate_id, state draft|published, snapshot jsonb, published_at, published_by)`.
 
-When every required criterion is scored, the worker or the last manual review writes a `draft` report. Publishing copies the scores into `reports.snapshot` so a later rescore does not rewrite a report the candidate already received. Candidate sessions see only their own `published` row (`0017_report_drafts`). CSV export reads that published snapshot and does not store a second copy. A rescore creates a new publication only through an explicit new report action; Phase 1 allows one published report. Reopening is a later story.
+When every required criterion is scored, the worker or the last manual review writes a `draft` report. The draft snapshot includes scores, skill groups and descriptive strength and weakness listings, and it leaves `comments` empty. Publishing copies the scores and the publisher's chosen official comments into `reports.snapshot` so a later rescore does not rewrite a report the candidate already received. Candidate sessions see only their own `published` row (`0017_report_drafts`). CSV export reads that published snapshot and does not store a second copy. A rescore creates a new publication only through an explicit new report action; Phase 1 allows one published report. Reopening is a later story.
 
 ### 3.11 Workspaces, outbox, idempotency, audit
 
@@ -286,7 +290,7 @@ When every required criterion is scored, the worker or the last manual review wr
 
 `outbox_messages(id, organization_id, event_type, payload jsonb, created_at, published_at, attempts integer, dead_lettered_at)`.
 
-Invitation mail uses `event_type = notification.invitation`. The payload holds an encrypted token until send succeeds, then the worker replaces it with recipient and template fields. `skillforge_unpublished_invitation_mail()` returns unpublished invitation rows to the worker.
+Invitation mail uses `event_type = notification.invitation`. The payload holds an encrypted token until send succeeds, then the worker replaces it with recipient and template fields, including organization name, assessment title, retention days and the privacy notice URL when one is stored. The lawful basis note is not stored on the invitation payload. `skillforge_unpublished_invitation_mail()` returns unpublished invitation rows to the worker.
 
 Report-published mail uses `event_type = notification.report_published`. The payload holds the recipient, organization name and assessment title. `skillforge_unpublished_report_mail()` returns unpublished report rows to the worker.
 
@@ -405,7 +409,7 @@ Seeded permission keys and role keys are the catalog in the requirements specifi
 
 ## 8. Retention execution
 
-A scheduled job selects candidates where `legal_hold = false` and `status` is not `deleted` or `deletion_pending`, and either `retention_delete_at < now()` or `retention_delete_at` is null and the candidate has no open event window and the later of the last event `window_end` or `created_at` plus `organizations.retention_days` is in the past. The job queues the same outbox deletion used by `POST /candidates/{id}:delete`.
+A scheduled job selects candidates where `legal_hold = false` and `status` is not `deleted` or `deletion_pending`, and either `retention_delete_at < now()` or `retention_delete_at` is null, the candidate has an assignment, no event window is open, and the last event `window_end` plus `organizations.retention_days` is in the past. A candidate never assigned is not swept. `outbox_messages.available_at` delays a retried deletion job. `skillforge_erase_candidate_residue(candidate, email)` is a `SECURITY DEFINER` function that removes insert-only follow-up notes and creator-scoped idempotency responses, and refuses unless the candidate is already `deleted` in the current organization. The job queues the same outbox deletion used by `POST /candidates/{id}:delete`.
 
 For each candidate, in one transaction:
 

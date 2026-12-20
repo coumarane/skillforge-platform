@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from tests.helpers import drain_deletions, join_organization, login
+from tests.helpers import drain_deletions, drain_evaluations, join_organization, login
 
 from skillforge.candidates.deletion import sweep_retention
 from skillforge.db import get_migration_engine
@@ -158,3 +158,236 @@ def test_cross_tenant_delete_returns_404(client: TestClient) -> None:
         status = connection.execute(text("SELECT status FROM candidates WHERE id = :id"), {"id": candidate_id}).scalar_one()
     assert status != "deleted"
     assert status != "deletion_pending"
+
+
+def _take_and_publish(client: TestClient, email: str, name: str) -> tuple[str, str]:
+    """Invite with an Idempotency-Key, take, submit, score, note, review and publish. Returns candidate and attempt ids."""
+    login(client, "author@acme.test")
+    created = client.post(
+        "/api/v1/challenges",
+        json={
+            "slug": f"erase-all-{uuid4().hex[:8]}",
+            "type": "single_choice",
+            "title": "Erase all",
+            "options": [{"id": "a", "markdown": "a"}, {"id": "b", "markdown": "b"}],
+            "correctOptionIds": ["a"],
+        },
+    )
+    version_id = created.json()["versionId"]
+    assert client.post(f"/api/v1/challenge-versions/{version_id}:publish").status_code == 200
+    login(client, "recruiter@acme.test")
+    event = client.post("/api/v1/events", json={"challengeVersionId": version_id, "title": "Erase", "durationSeconds": 1800, **_window()})
+    invited = client.post(
+        "/api/v1/invitations",
+        json={"eventId": event.json()["eventId"], "email": email, "displayName": name},
+        headers={"Idempotency-Key": f"erase-{uuid4().hex}"},
+    )
+    assert invited.status_code == 200, invited.text
+    client.cookies.clear()
+    client.headers.pop("x-csrf-token", None)
+    redeemed = client.post("/api/v1/invitations:redeem", json={"token": invited.json()["token"]})
+    client.headers["x-csrf-token"] = redeemed.cookies["sf_csrf"]
+    attempt_id = client.post("/api/v1/attempts", json={"assignmentId": invited.json()["assignmentId"]}).json()["attemptId"]
+    view = client.get(f"/api/v1/attempts/{attempt_id}").json()
+    item = view["items"][0]
+    client.put(
+        f"/api/v1/attempts/{attempt_id}/items/{item['id']}/draft",
+        json={"draft": {"optionId": "a", "note": f"answer by {name}"}, "draftVersion": item["draftVersion"]},
+    )
+    assert client.post(f"/api/v1/attempts/{attempt_id}:submit").status_code == 200
+    drain_evaluations()
+    login(client, "interviewer@acme.test")
+    noted = client.post(f"/api/v1/attempts/{attempt_id}/notes", json={"body": f"Ask {name} about indexes."})
+    assert noted.status_code in (200, 201), noted.text
+    login(client, "recruiter@acme.test")
+    assert client.post(f"/api/v1/attempts/{attempt_id}/report:publish").status_code == 200
+    with get_migration_engine().begin() as connection:
+        candidate_id = str(connection.execute(text("SELECT candidate_id FROM attempts WHERE id = :id"), {"id": attempt_id}).scalar_one())
+        row = connection.execute(
+            text(
+                """
+                SELECT e.attempt_item_id, e.criterion_id, e.organization_id
+                FROM evaluations e JOIN attempt_items i ON i.id = e.attempt_item_id
+                WHERE i.attempt_id = :id LIMIT 1
+                """
+            ),
+            {"id": attempt_id},
+        ).one()
+        reviewer = connection.execute(text("SELECT id FROM users WHERE email = 'interviewer@acme.test'")).scalar_one()
+        connection.execute(
+            text(
+                """
+                INSERT INTO manual_reviews (id, attempt_item_id, criterion_id, organization_id, reviewer_user_id, score, comments)
+                VALUES (gen_random_uuid(), :item, :criterion, :org, :reviewer, 1, :comments)
+                """
+            ),
+            {"item": row[0], "criterion": row[1], "org": row[2], "reviewer": reviewer, "comments": f"{name} explained it well."},
+        )
+        connection.execute(
+            text("UPDATE reports SET snapshot = jsonb_set(snapshot, '{comments}', CAST(:c AS jsonb)) WHERE attempt_id = :id"),
+            {"id": attempt_id, "c": f'["{name} explained it well."]'},
+        )
+    return candidate_id, attempt_id
+
+
+def _rows_mentioning(needle: str) -> dict[str, int]:
+    """Every public table, scanned as text, for a candidate's email or name."""
+    found: dict[str, int] = {}
+    with get_migration_engine().begin() as connection:
+        tables = connection.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'")).scalars()
+        for table in tables:
+            count = connection.execute(
+                text(f'SELECT count(*) FROM "{table}" AS t WHERE position(lower(:needle) IN lower(t::text)) > 0'),
+                {"needle": needle},
+            ).scalar_one()
+            if count:
+                found[table] = count
+    return found
+
+
+def test_deletion_leaves_no_email_or_name_anywhere_in_the_database(client: TestClient) -> None:
+    email = f"erase-all-{uuid4().hex[:8]}@example.test"
+    name = f"Ada {uuid4().hex[:8]}"
+    candidate_id, attempt_id = _take_and_publish(client, email, name)
+    before = _rows_mentioning(email)
+    assert {"candidates", "notifications", "outbox_messages"} <= set(before), before
+    with get_migration_engine().begin() as connection:
+        assignment_id = str(connection.execute(text("SELECT assignment_id FROM attempts WHERE id = :id"), {"id": attempt_id}).scalar_one())
+    assert "idempotency_keys" in _rows_mentioning(assignment_id)
+    assert {"attempt_follow_up_notes", "manual_reviews", "reports", "attempt_items"} <= set(_rows_mentioning(name))
+    login(client, "admin@acme.test")
+    assert client.post(f"/api/v1/candidates/{candidate_id}:delete").status_code == 202
+    assert drain_deletions() == 1
+    assert _rows_mentioning(email) == {}
+    assert _rows_mentioning(name) == {}
+    assert "idempotency_keys" not in _rows_mentioning(assignment_id)
+    with get_migration_engine().begin() as connection:
+        payloads = (
+            connection.execute(
+                text(
+                    """
+                SELECT s.payload::text FROM submissions s JOIN attempt_items i ON i.id = s.attempt_item_id
+                WHERE i.attempt_id = :id
+                """
+                ),
+                {"id": attempt_id},
+            )
+            .scalars()
+            .all()
+        )
+        score = connection.execute(text("SELECT score_total FROM attempts WHERE id = :id"), {"id": attempt_id}).scalar_one()
+    assert payloads and all(payload == "{}" for payload in payloads)
+    assert score is not None
+
+
+def test_a_hold_placed_after_the_request_wins_and_closes_the_job(client: TestClient) -> None:
+    email = f"late-hold-{uuid4().hex[:8]}@example.test"
+    candidate_id = _invite(client, email)
+    login(client, "admin@acme.test")
+    assert client.post(f"/api/v1/candidates/{candidate_id}:delete").status_code == 202
+    assert client.post(f"/api/v1/candidates/{candidate_id}:hold").status_code == 200
+    assert drain_deletions() == 0
+    with get_migration_engine().begin() as connection:
+        status = connection.execute(text("SELECT status FROM candidates WHERE id = :id"), {"id": candidate_id}).scalar_one()
+        open_jobs = connection.execute(
+            text(
+                """
+                SELECT count(*) FROM outbox_messages
+                WHERE event_type = 'candidate.deletion_requested' AND payload ->> 'candidateId' = :id
+                  AND published_at IS NULL AND dead_lettered_at IS NULL
+                """
+            ),
+            {"id": candidate_id},
+        ).scalar_one()
+        skipped = connection.execute(
+            text("SELECT count(*) FROM audit_events WHERE action = 'candidate.deletion_skipped' AND resource_id = :id"),
+            {"id": candidate_id},
+        ).scalar_one()
+    assert status == "invited"
+    assert open_jobs == 0
+    assert skipped == 1
+    assert email in _emails(client, email)
+
+
+def test_a_failing_deletion_backs_off_instead_of_dead_lettering(client: TestClient, monkeypatch) -> None:
+    from skillforge.candidates import deletion
+
+    candidate_id = _invite(client, f"retry-{uuid4().hex[:8]}@example.test")
+    login(client, "admin@acme.test")
+    assert client.post(f"/api/v1/candidates/{candidate_id}:delete").status_code == 202
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("storage unavailable")
+
+    monkeypatch.setattr(deletion, "perform_deletion", broken)
+    assert drain_deletions() == 0
+    assert drain_deletions() == 0
+    with get_migration_engine().begin() as connection:
+        job = (
+            connection.execute(
+                text(
+                    """
+                    SELECT attempts, available_at > now() AS waiting, dead_lettered_at
+                    FROM outbox_messages
+                    WHERE event_type = 'candidate.deletion_requested' AND payload ->> 'candidateId' = :id
+                    """
+                ),
+                {"id": candidate_id},
+            )
+            .mappings()
+            .one()
+        )
+    assert job["attempts"] == 1
+    assert job["waiting"] is True
+    assert job["dead_lettered_at"] is None
+    monkeypatch.undo()
+    with get_migration_engine().begin() as connection:
+        connection.execute(
+            text("UPDATE outbox_messages SET available_at = now() WHERE payload ->> 'candidateId' = :id"),
+            {"id": candidate_id},
+        )
+    assert drain_deletions() == 1
+
+
+def test_retention_does_not_sweep_a_candidate_never_assigned(client: TestClient) -> None:
+    login(client, "recruiter@acme.test")
+    email = f"profile-only-{uuid4().hex[:8]}@example.test"
+    created = client.post("/api/v1/candidates", json={"email": email, "displayName": "Profile only"})
+    assert created.status_code in (200, 201), created.text
+    with get_migration_engine().begin() as connection:
+        connection.execute(
+            text("UPDATE candidates SET created_at = now() - interval '400 days' WHERE email = :email"),
+            {"email": email},
+        )
+    sweep_retention()
+    with get_migration_engine().begin() as connection:
+        status = connection.execute(text("SELECT status FROM candidates WHERE email = :email"), {"email": email}).scalar_one()
+    assert status not in {"deletion_pending", "deleted"}
+
+
+def test_an_unused_invitation_cannot_be_redeemed_after_deletion(client: TestClient) -> None:
+    login(client, "author@acme.test")
+    created = client.post(
+        "/api/v1/challenges",
+        json={
+            "slug": f"unused-{uuid4().hex[:8]}",
+            "type": "single_choice",
+            "title": "Unused",
+            "options": [{"id": "a", "markdown": "a"}, {"id": "b", "markdown": "b"}],
+            "correctOptionIds": ["a"],
+        },
+    )
+    version_id = created.json()["versionId"]
+    client.post(f"/api/v1/challenge-versions/{version_id}:publish")
+    login(client, "recruiter@acme.test")
+    event = client.post("/api/v1/events", json={"challengeVersionId": version_id, "title": "Unused", "durationSeconds": 1800, **_window()})
+    invited = client.post("/api/v1/invitations", json={"eventId": event.json()["eventId"], "email": f"unused-{uuid4().hex[:8]}@example.test"}).json()
+    with get_migration_engine().begin() as connection:
+        candidate_id = str(connection.execute(text("SELECT candidate_id FROM assignments WHERE id = :id"), {"id": invited["assignmentId"]}).scalar_one())
+    login(client, "admin@acme.test")
+    assert client.post(f"/api/v1/candidates/{candidate_id}:delete").status_code == 202
+    client.cookies.clear()
+    client.headers.pop("x-csrf-token", None)
+    assert client.post("/api/v1/invitations:redeem", json={"token": invited["token"]}).status_code == 404
+    assert drain_deletions() == 1
+    assert client.post("/api/v1/invitations:redeem", json={"token": invited["token"]}).status_code == 404

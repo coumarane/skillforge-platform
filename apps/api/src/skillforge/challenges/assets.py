@@ -108,7 +108,23 @@ def download_asset(session: Session, principal: dict[str, Any], asset_id: UUID) 
         raise NotFound("asset not found")
     if row["visibility"] == "confidential" and "challenges.solutions.read" not in principal["permissions"]:
         raise NotFound("asset not found")
-    if principal["candidate_id"] is not None and row["visibility"] != "public":
-        raise NotFound("asset not found")
+    if principal["candidate_id"] is not None:
+        if row["visibility"] != "public":
+            raise NotFound("asset not found")
+        owned = session.execute(
+            text(
+                """
+                SELECT 1
+                FROM attempts a
+                JOIN attempt_items i ON i.attempt_id = a.id
+                WHERE a.candidate_id = :candidate_id
+                  AND i.challenge_version_id = :version_id
+                LIMIT 1
+                """
+            ),
+            {"candidate_id": principal["candidate_id"], "version_id": row["challenge_version_id"]},
+        ).first()
+        if owned is None:
+            raise NotFound("asset not found")
     body = storage.get_object(bucket=row["bucket"], key=row["object_key"])
     return describe(dict(row)), body

@@ -93,6 +93,7 @@ def patch_version(
         options=[option.model_dump(by_alias=True) for option in body.options] if body.options is not None else None,
         correct_option_ids=body.correct_option_ids,
         scoring=body.scoring,
+        penalize_extra=body.penalize_extra,
         rubric_max=body.rubric_max,
         skills=body.skills,
         tags=body.tags,

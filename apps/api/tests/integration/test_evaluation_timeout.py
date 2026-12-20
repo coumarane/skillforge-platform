@@ -31,7 +31,7 @@ class _TimeoutType:
     def default_criteria(self, configuration: dict, rubric_max: Decimal) -> list[CriterionDraft]:
         return [CriterionDraft("fixture_timeout", rubric_max, {})]
 
-    def authoring_payload(self, *, options: list, correct_option_ids: list[str], scoring: str) -> dict:
+    def authoring_payload(self, *, options: list, correct_option_ids: list[str], scoring: str, penalize_extra: bool = False) -> dict:
         return {}
 
 
