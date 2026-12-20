@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerText, automatedEvaluations, evidenceText, rubricComplete, type ItemEvaluations } from "./report";
+import { answerText, automatedEvaluations, evidenceText, officialComments, rubricComplete, type ItemEvaluations } from "./report";
 
 const incomplete: ItemEvaluations = {
   attemptId: "att-1",
@@ -49,5 +49,19 @@ describe("report helpers", () => {
     });
     expect(rows).toHaveLength(1);
     expect(evidenceText(rows[0].evidence)).toBe("matched: false");
+  });
+
+  it("lists official comments that a publisher can include", () => {
+    expect(
+      officialComments([
+        {
+          ...incomplete,
+          manualReviews: [
+            { id: "r-1", criterionId: "c-1", score: 4, comments: "Clear.", official: true },
+            { id: "r-0", criterionId: "c-1", score: 3, comments: "Earlier.", official: false },
+          ],
+        },
+      ]),
+    ).toEqual([{ reviewId: "r-1", criterionName: "Clarity", comments: "Clear." }]);
   });
 });

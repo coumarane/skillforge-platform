@@ -2021,6 +2021,10 @@ def add_follow_up_note(
 
 
 REPORT_STATEMENT = "A person is responsible for any employment decision. This report is evidence, not a hiring rank."
+SKILL_LISTING_STATEMENT = (
+    "Strengths and weaknesses list higher- and lower-scoring skills from the published scores. They are descriptive and are not a hiring rank."
+)
+DEFAULT_SKILL_LISTING_THRESHOLD = Decimal("50")
 
 
 def _require_complete_manual_scores(session: Session, attempt_id: UUID) -> dict[str, Any]:
@@ -2053,7 +2057,104 @@ def _require_complete_manual_scores(session: Session, attempt_id: UUID) -> dict[
     return attempt
 
 
-def _report_snapshot(session: Session, attempt: dict[str, Any]) -> dict[str, Any]:
+def _skill_listing_threshold(session: Session, attempt: dict[str, Any]) -> Decimal:
+    assignment = _one(session, "SELECT event_id FROM assignments WHERE id = :id", {"id": attempt["assignment_id"]})
+    if assignment is None:
+        return DEFAULT_SKILL_LISTING_THRESHOLD
+    event = _one(session, "SELECT assessment_id FROM assessment_events WHERE id = :id", {"id": assignment["event_id"]})
+    if event is None:
+        return DEFAULT_SKILL_LISTING_THRESHOLD
+    assessment = _one(
+        session,
+        "SELECT passing_threshold_percent FROM assessments WHERE id = :id",
+        {"id": event["assessment_id"]},
+    )
+    if assessment is None or assessment["passing_threshold_percent"] is None:
+        return DEFAULT_SKILL_LISTING_THRESHOLD
+    return Decimal(str(assessment["passing_threshold_percent"]))
+
+
+def _skill_listings(skill_groups: list[dict[str, Any]], threshold: Decimal) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    strengths: list[dict[str, Any]] = []
+    weaknesses: list[dict[str, Any]] = []
+    for group in skill_groups:
+        max_score = Decimal(str(group["maxScore"]))
+        if max_score <= 0:
+            continue
+        ratio = (Decimal(str(group["score"])) / max_score) * Decimal("100")
+        row = {
+            "skillKey": group["skillKey"],
+            "skillName": group["skillName"],
+            "score": group["score"],
+            "maxScore": group["maxScore"],
+        }
+        if ratio >= threshold:
+            strengths.append(row)
+        else:
+            weaknesses.append(row)
+    return strengths, weaknesses
+
+
+def _official_reviews(session: Session, attempt_id: UUID) -> list[dict[str, Any]]:
+    items = _all(session, "SELECT id, challenge_version_id FROM attempt_items WHERE attempt_id = :id", {"id": attempt_id})
+    official: list[dict[str, Any]] = []
+    for item in items:
+        reviews = _all(
+            session,
+            """
+            SELECT id, criterion_id, comments, created_at
+            FROM manual_reviews
+            WHERE attempt_item_id = :item_id
+            ORDER BY created_at, id
+            """,
+            {"item_id": item["id"]},
+        )
+        latest: dict[str, dict[str, Any]] = {}
+        for review in reviews:
+            latest[str(review["criterion_id"])] = review
+        for criterion_id, review in latest.items():
+            criterion = _one(
+                session,
+                "SELECT key FROM evaluation_criteria WHERE id = :id",
+                {"id": criterion_id},
+            )
+            official.append(
+                {
+                    "reviewId": str(review["id"]),
+                    "itemId": str(item["id"]),
+                    "criterionKey": criterion["key"] if criterion else "",
+                    "comments": review["comments"] or "",
+                }
+            )
+    return official
+
+
+def _published_comments(session: Session, attempt_id: UUID, included_review_ids: list[str]) -> list[dict[str, Any]]:
+    official = {row["reviewId"]: row for row in _official_reviews(session, attempt_id)}
+    unknown = [review_id for review_id in included_review_ids if review_id not in official]
+    if unknown:
+        raise ValidationFailed(
+            "included comments must be official reviews on this attempt",
+            errors=[{"field": "/includedReviewIds", "code": "invalid", "message": "unknown or unofficial review"}],
+        )
+    published = []
+    for review_id in included_review_ids:
+        row = official[review_id]
+        if not str(row["comments"]).strip():
+            raise ValidationFailed(
+                "an included comment cannot be empty",
+                errors=[{"field": "/includedReviewIds", "code": "empty", "message": "empty comment"}],
+            )
+        published.append(row)
+    return published
+
+
+def _report_snapshot(
+    session: Session,
+    attempt: dict[str, Any],
+    *,
+    included_review_ids: list[str] | None = None,
+) -> dict[str, Any]:
     items = _all(session, "SELECT * FROM attempt_items WHERE attempt_id = :id ORDER BY position", {"id": attempt["id"]})
     projected = []
     skill_groups: dict[str, dict[str, Any]] = {}
@@ -2135,12 +2236,18 @@ def _report_snapshot(session: Session, attempt: dict[str, Any]) -> dict[str, Any
                 "criteria": rows,
             }
         )
+    grouped = [skill_groups[key] for key in sorted(skill_groups)]
+    strengths, weaknesses = _skill_listings(grouped, _skill_listing_threshold(session, attempt))
     snapshot = {
         "scoreTotal": float(attempt["score_total"]),
         "scoreMax": float(attempt["score_max"]),
         "statement": REPORT_STATEMENT,
         "items": projected,
-        "skillGroups": [skill_groups[key] for key in sorted(skill_groups)],
+        "skillGroups": grouped,
+        "strengths": strengths,
+        "weaknesses": weaknesses,
+        "skillListing": SKILL_LISTING_STATEMENT,
+        "comments": _published_comments(session, attempt["id"], included_review_ids or []),
     }
     encoded = json.dumps(snapshot)
     if "correctOptionIds" in encoded:
@@ -2179,7 +2286,13 @@ def ensure_draft_report(session: Session, attempt_id: UUID) -> None:
     )
 
 
-def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID, correlation_id: str) -> dict[str, Any]:
+def publish_report(
+    session: Session,
+    principal: dict[str, Any],
+    attempt_id: UUID,
+    correlation_id: str,
+    included_review_ids: list[str] | None = None,
+) -> dict[str, Any]:
     require(principal, "reports.publish")
     _attempt_for_principal(session, principal, attempt_id)
     attempt = _require_complete_manual_scores(session, attempt_id)
@@ -2187,7 +2300,7 @@ def publish_report(session: Session, principal: dict[str, Any], attempt_id: UUID
     if existing and existing["state"] == "published":
         return {"reportId": str(existing["id"]), "state": "published", "replayed": True}
     report_id = existing["id"] if existing else uuid7()
-    snapshot = _report_snapshot(session, attempt)
+    snapshot = _report_snapshot(session, attempt, included_review_ids=included_review_ids or [])
     if existing:
         session.execute(
             text(
@@ -2314,7 +2427,8 @@ def report_csv(session: Session, principal: dict[str, Any], attempt_id: UUID) ->
     snapshot = report["snapshot"]
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(["attemptId", "scoreTotal", "scoreMax", "itemId", "itemScore", "criterionKey", "score", "maxScore", "skills"])
+    writer.writerow(["attemptId", "scoreTotal", "scoreMax", "itemId", "itemScore", "criterionKey", "score", "maxScore", "skills", "comments"])
+    included = {(str(row.get("itemId", "")), str(row.get("criterionKey", ""))): str(row.get("comments", "")) for row in snapshot.get("comments") or []}
     for item in snapshot.get("items") or []:
         criteria = item.get("criteria") or [{}]
         for criterion in criteria:
@@ -2330,6 +2444,7 @@ def report_csv(session: Session, principal: dict[str, Any], attempt_id: UUID) ->
                     _csv_figure(criterion.get("score")),
                     _csv_figure(criterion.get("maxScore")),
                     ";".join(str(skill) for skill in skills),
+                    included.get((str(item.get("itemId", "")), str(criterion.get("criterionKey", ""))), ""),
                 ]
             )
     body = buffer.getvalue()

@@ -18,6 +18,7 @@ CSV_COLUMNS = [
     "score",
     "maxScore",
     "skills",
+    "comments",
 ]
 SOLUTION_MARKERS = ("correctOptionIds", "hiddenTests", "solution", "answerKey")
 
@@ -119,6 +120,7 @@ def test_csv_columns_match_published_figures_and_omit_solutions(client: TestClie
                     "score": str(criterion["score"]),
                     "maxScore": str(criterion["maxScore"]),
                     "skills": ";".join(criterion["skills"]),
+                    "comments": "",
                 }
             )
     assert rows == expected

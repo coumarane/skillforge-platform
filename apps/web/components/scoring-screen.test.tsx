@@ -106,6 +106,7 @@ describe("ScoringScreen", () => {
     );
     expect(await screen.findByText("Official: 4 / 5 — Clear.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Publish report" })).toHaveProperty("disabled", false);
+    expect(screen.getByText("Include this comment in the published report: Clarity — Clear.")).toBeTruthy();
   });
 
   it("shows an automated criterion score with strategy and evidence", async () => {

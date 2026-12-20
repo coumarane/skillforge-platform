@@ -195,6 +195,10 @@ class FollowUpNoteRequest(ApiModel):
     body: str = Field(min_length=1, max_length=4000)
 
 
+class PublishReportRequest(ApiModel):
+    included_review_ids: list[UUID] = Field(default_factory=list, max_length=100)
+
+
 class ObservationRequest(ApiModel):
     enabled: bool
 
