@@ -13,10 +13,11 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { Checkbox, Radio, Textarea } from "@/components/ui/input";
 import { ErrorState, Skeleton } from "@/components/ui/state";
 import { Callout } from "@/components/ui/status";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, idempotencyKeyFor, releaseIdempotencyKey } from "@/lib/api";
 import { formatDateTime } from "@/lib/dates";
 import { formatRemaining, remainingSeconds } from "@/lib/deadline";
 import { examMessages } from "@/lib/messages";
+import { fetchMe } from "@/lib/session";
 
 type Draft = { optionId?: string; optionIds?: string[]; text?: string };
 
@@ -44,6 +45,36 @@ type Attempt = {
 };
 
 type SaveState = "idle" | "saving" | "saved" | "offline" | "conflict";
+
+async function downloadCandidateExport(candidateId: string) {
+  const csrf = document.cookie
+    .split("; ")
+    .find((part) => part.startsWith("sf_csrf="))
+    ?.slice("sf_csrf=".length);
+  const path = `/api/v1/candidates/${candidateId}:export`;
+  const body = "{}";
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      "x-csrf-token": decodeURIComponent(csrf || ""),
+      "idempotency-key": idempotencyKeyFor("POST", path, body),
+    },
+    body,
+  });
+  if (!response.ok) {
+    throw new ApiError(`Request failed (${response.status})`, response.status, response.headers.get("x-correlation-id"));
+  }
+  releaseIdempotencyKey("POST", path, body);
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `my-data-${candidateId}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 async function downloadAsset(asset: AssetRow) {
   const response = await fetch(`/api/v1/assets/${asset.id}`, { credentials: "include" });
@@ -77,6 +108,7 @@ export function ExamShell() {
   const [remaining, setRemaining] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [assetError, setAssetError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [result, setResult] = useState<{ state: string } | null>(null);
   const timers = useRef<Record<string, number>>({});
   const dirty = useRef<Record<string, boolean>>({});
@@ -85,6 +117,10 @@ export function ExamShell() {
     queryKey: ["attempt", attemptId],
     queryFn: () => api<Attempt>(`/api/v1/attempts/${attemptId}`),
     refetchInterval: 15_000,
+  });
+  const meQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
   });
 
   const attempt = attemptQuery.data;
@@ -212,6 +248,27 @@ export function ExamShell() {
       deadline={attempt.serverDeadlineAt}
       warning={remaining > 0 && remaining < 300}
     >
+      {meQuery.data?.candidateId ? (
+        <Card className="mb-6">
+          <CardBody>
+            <h2 className="text-sm font-semibold">{examMessages.exportData}</h2>
+            <p className="mt-2 text-sm text-muted">{examMessages.exportHint}</p>
+            <Button
+              className="mt-3"
+              variant="secondary"
+              onClick={() => {
+                const candidateId = meQuery.data?.candidateId;
+                if (!candidateId) return;
+                setExportError(null);
+                void downloadCandidateExport(candidateId).catch(() => setExportError(examMessages.exportFailed));
+              }}
+            >
+              {examMessages.exportData}
+            </Button>
+            {exportError ? <p className="mt-2 text-sm text-danger">{exportError}</p> : null}
+          </CardBody>
+        </Card>
+      ) : null}
       {submitted ? (
         <Callout tone="success" title={examMessages.submitted}>
           <p>

@@ -371,6 +371,9 @@ export const examMessages = {
   reportComments: "Included comments",
   reportEmptySkills: "No skills in this listing.",
   viewReport: "View report",
+  exportData: "Export my data",
+  exportHint: "Download the profile, assignments, submitted answers and published scores this organization holds about you.",
+  exportFailed: "Your data could not be exported.",
 } as const;
 
 export const reportMessages = {

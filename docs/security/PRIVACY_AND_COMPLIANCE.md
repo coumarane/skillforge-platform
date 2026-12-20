@@ -63,7 +63,7 @@ Consent, where the controller decides consent is the basis, must be as easy to w
 
 | Right | Product behavior |
 | --- | --- |
-| Access and portability | `POST /candidates/{id}:export` produces JSON of profile, attempts, submissions, and published reports. CSV of scores is a second file. No other candidate is included. |
+| Access and portability | `POST /candidates/{id}:export` produces JSON of profile, attempts, submissions, and published reports. The examination shell offers that export to the candidate for their own id. CSV of scores is a second file. No other candidate is included. |
 | Rectification | Staff with `candidates.write` can correct name and email. Attempt snapshots are not silently rewritten; corrections to identity do not change historical submission bytes. |
 | Erasure | Deletion job anonymizes or removes personal data, honors legal hold, writes a non-identifying audit event. |
 | Restriction | Legal hold plus candidate status `archived` stops processing other than storage. Proposed: archived candidates cannot be invited to new events. |
