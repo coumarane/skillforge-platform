@@ -57,7 +57,7 @@ test("invite, take, score and publish through Mailpit", async ({ browser, page }
   await expect(authorPage.getByRole("button", { name: "Publish" })).toBeVisible();
   await authorPage.getByRole("button", { name: "Publish" }).click();
   await authorPage.getByRole("button", { name: "Publish" }).last().click();
-  await expect(authorPage.locator("#content").getByText("Published")).toBeVisible();
+  await expect(authorPage.locator("#content").getByText("Published", { exact: true })).toBeVisible();
   await author.close();
 
   const recruiter = await browser.newContext();
@@ -111,7 +111,7 @@ test("invite, take, score and publish through Mailpit", async ({ browser, page }
   await interviewerPage.getByRole("button", { name: "Save score" }).click();
   await expect(interviewerPage.getByRole("button", { name: "Publish report" })).toBeEnabled();
   await interviewerPage.getByRole("button", { name: "Publish report" }).click();
-  await expect(interviewerPage.locator("#content").getByText("Published")).toBeVisible();
+  await expect(interviewerPage.locator("#content").getByText("Published", { exact: true })).toBeVisible();
   await interviewer.close();
 
   await candidatePage.goto(`${attemptUrl.replace(/\/$/, "")}/report`);

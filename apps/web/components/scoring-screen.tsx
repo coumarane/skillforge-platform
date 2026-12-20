@@ -4,6 +4,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
 import { ReportSnapshotView } from "@/components/report-snapshot";
 import { Button } from "@/components/ui/button";
@@ -161,8 +162,9 @@ export function ScoringScreen() {
         const text = answerText(item.draft);
         return (
           <Card key={item.id}>
-            <CardHeader title={`${index + 1}. ${item.title}`} description={item.instructionsMarkdown} />
+            <CardHeader title={`${index + 1}. ${item.title}`} />
             <CardBody className="grid gap-4">
+              <Markdown source={item.instructionsMarkdown} className="text-sm text-muted" />
               <div>
                 <h3 className="text-sm font-semibold">{reportMessages.answer}</h3>
                 <p className="mt-2 whitespace-pre-wrap text-sm">{text || reportMessages.noAnswer}</p>
