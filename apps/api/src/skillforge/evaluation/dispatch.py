@@ -8,10 +8,10 @@ from uuid import UUID
 from sqlalchemy import text
 
 from skillforge.db import apply_context, session_factory
-from skillforge.logs import outbox_failure
+from skillforge.outbox import EVALUATION, record_failure
 from skillforge.services import evaluate_attempt
 
-MAX_ATTEMPTS = 5
+MAX_ATTEMPTS = EVALUATION.max_attempts
 
 
 def dispatch_evaluations() -> int:
@@ -41,31 +41,7 @@ def dispatch_evaluations() -> int:
                     candidate_id=None,
                     platform_admin=False,
                 )
-                attempts = int(row["attempts"]) + 1
-                outbox_failure(
-                    event_type="evaluation.requested",
-                    message_id=row["id"],
-                    organization_id=row["organization_id"],
-                    attempts=attempts,
-                    error=error,
-                    dead_lettered=attempts >= MAX_ATTEMPTS,
-                )
-                if attempts >= MAX_ATTEMPTS:
-                    session.execute(
-                        text(
-                            """
-                            UPDATE outbox_messages
-                            SET attempts = :attempts, dead_lettered_at = now()
-                            WHERE id = :id
-                            """
-                        ),
-                        {"id": row["id"], "attempts": attempts},
-                    )
-                else:
-                    session.execute(
-                        text("UPDATE outbox_messages SET attempts = :attempts WHERE id = :id"),
-                        {"id": row["id"], "attempts": attempts},
-                    )
+                record_failure(session, row=dict(row), event_type="evaluation.requested", policy=EVALUATION, error=error)
                 session.commit()
                 continue
             session.execute(
