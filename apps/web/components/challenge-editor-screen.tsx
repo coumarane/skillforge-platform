@@ -5,9 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useFieldArray, useForm } from "react-hook-form";
 import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
+import { RubricFields, RubricSummary } from "@/components/rubric-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -20,6 +21,7 @@ import { ApiError, api } from "@/lib/api";
 import { DIFFICULTIES, joinList, splitList } from "@/lib/challenge-metadata";
 import { challengeMessages } from "@/lib/messages";
 import { organizationHref } from "@/lib/navigation";
+import { DEFAULT_RUBRIC, isRubricType, rubricFromStored, rubricPayload, rubricRowsValid, type StoredCriterion } from "@/lib/rubric";
 import { useStaffSession } from "@/lib/session";
 
 type ChallengeDetail = {
@@ -36,7 +38,8 @@ type VersionView = {
   title: string;
   instructionsMarkdown: string;
   publicConfig: { options?: { id: string; markdown: string }[] };
-  configuration?: { correctOptionIds?: string[]; correctBoolean?: boolean; scoring?: string };
+  configuration?: { correctOptionIds?: string[]; correctBoolean?: boolean; scoring?: string; authorNotes?: string };
+  criteria?: StoredCriterion[];
   prerequisites?: string[];
   difficulty?: string;
   estimatedDurationSeconds?: number;
@@ -82,6 +85,16 @@ const schema = z.object({
   skills: z.string().max(800),
   tags: z.string().max(800),
   categoryName: z.string().trim().max(80),
+  criteria: z.array(
+    z.object({
+      key: z.string(),
+      name: z.string(),
+      weight: z.string(),
+      maxScore: z.string(),
+      notes: z.string().max(4000),
+    }),
+  ),
+  authorNotes: z.string().max(8000),
 }).superRefine((value, ctx) => {
   const duration = Number(value.estimatedDurationSeconds);
   if (!Number.isInteger(duration) || duration < 60 || duration > 86400) {
@@ -225,8 +238,11 @@ export function ChallengeEditorScreen() {
       skills: "",
       tags: "",
       categoryName: "",
+      criteria: DEFAULT_RUBRIC.map((row) => ({ ...row })),
+      authorNotes: "",
     },
   });
+  const criteriaFields = useFieldArray({ control: form.control, name: "criteria" });
 
   useEffect(() => {
     const version = versionQuery.data;
@@ -246,6 +262,8 @@ export function ChallengeEditorScreen() {
       skills: joinList(version.skills),
       tags: joinList(version.tags),
       categoryName: "",
+      criteria: rubricFromStored(version.criteria),
+      authorNotes: version.configuration?.authorNotes ?? "",
     });
     setSelectedPrerequisites(version.prerequisites ?? []);
   }, [form, versionQuery.data]);
@@ -273,6 +291,11 @@ export function ChallengeEditorScreen() {
         body.correctOptionIds = version.type === "multiple_choice" ? values.correct.split(",").map((item) => item.trim()) : [values.correct];
       }
       if (version.type === "true_false") body.correctOptionIds = [values.correct];
+      if (isRubricType(version.type)) {
+        if (!rubricRowsValid(values.criteria)) throw new Error(challengeMessages.rubricInvalid);
+        body.criteria = rubricPayload(values.criteria);
+        body.authorNotes = values.authorNotes.trim();
+      }
       return api<VersionView>(`/api/v1/challenge-versions/${version.id}`, { method: "PATCH", body: JSON.stringify(body) });
     },
     onSuccess: async () => {
@@ -450,6 +473,15 @@ export function ChallengeEditorScreen() {
                   </Select>
                 </Field>
               ) : null}
+              {isRubricType(version.type) ? (
+                <RubricFields
+                  fields={criteriaFields.fields}
+                  register={form.register}
+                  errors={form.formState.errors}
+                  append={criteriaFields.append}
+                  remove={criteriaFields.remove}
+                />
+              ) : null}
               <Field label={challengeMessages.difficulty} error={form.formState.errors.difficulty?.message}>
                 <Select {...form.register("difficulty")}>
                   <option value="beginner">{challengeMessages.difficultyBeginner}</option>
@@ -519,6 +551,11 @@ export function ChallengeEditorScreen() {
                 <dd>{version.categoryName || challengeMessages.categoryNone}</dd>
               </div>
             </dl>
+            {isRubricType(version.type) ? (
+              <div className="mt-4">
+                <RubricSummary criteria={version.criteria ?? []} authorNotes={version.configuration?.authorNotes} />
+              </div>
+            ) : null}
           </CardBody>
         </Card>
       ) : canPublish && (version.state === "draft" || version.state === "in_review") ? (

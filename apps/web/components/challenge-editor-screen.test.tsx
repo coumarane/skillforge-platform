@@ -299,4 +299,54 @@ describe("ChallengeEditorScreen", () => {
     expect(await screen.findByText("A published or archived version cannot receive new assets.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Upload asset" })).toBeNull();
   });
+
+  it("saves named rubric criteria and keeps notes out of the candidate preview", async () => {
+    const scenarioVersion = {
+      ...draftVersion,
+      type: "scenario",
+      title: "Incident write-up",
+      instructionsMarkdown: "Describe the failure.",
+      publicConfig: {},
+      configuration: { authorNotes: "Score the reasoning." },
+      criteria: [
+        { key: "clarity", name: "Clarity", weight: 2, maxScore: 5, notes: "Look for structure." },
+        { key: "depth", name: "Depth", weight: 3, maxScore: 5, notes: "Look for trade-offs." },
+      ],
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/challenges") {
+        return json({ data: [{ id: "c-1", slug: "incident", title: "Incident write-up", type: "scenario", state: "draft", versionId: "v-1", versionNumber: 1 }] });
+      }
+      if (path === "/api/v1/challenges/c-1") {
+        return json({ id: "c-1", slug: "incident", versions: [{ id: "v-1", versionNumber: 1, state: "draft", type: "scenario", title: "Incident write-up" }] });
+      }
+      if (path === "/api/v1/challenge-categories") return json({ data: [] });
+      if (path === "/api/v1/challenge-versions/v-1" && init?.method === "PATCH") return json({ ...scenarioVersion, version: 2 });
+      if (path === "/api/v1/challenge-versions/v-1") return json(scenarioVersion);
+      if (path === "/api/v1/challenge-versions/v-1:preview") {
+        return json({ id: "v-1", type: "scenario", title: "Incident write-up", instructionsMarkdown: "Describe the failure.", publicConfig: {}, assets: [] });
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    renderEditor();
+    const preview = await screen.findByRole("region", { name: "Candidate preview" });
+    expect(within(preview).queryByText("Look for structure.")).toBeNull();
+    expect(within(preview).queryByText("Score the reasoning.")).toBeNull();
+    expect(await screen.findByDisplayValue("Clarity")).toBeTruthy();
+    const user = userEvent.setup();
+    await user.clear(screen.getByLabelText("Weight 1"));
+    await user.type(screen.getByLabelText("Weight 1"), "4");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      const patched = fetchMock.mock.calls.find((call) => String(call[0]) === "/api/v1/challenge-versions/v-1" && call[1]?.method === "PATCH");
+      expect(JSON.parse(String(patched?.[1]?.body))).toMatchObject({
+        authorNotes: "Score the reasoning.",
+        criteria: [
+          { key: "clarity", name: "Clarity", weight: 4, maxScore: 5, notes: "Look for structure." },
+          { key: "depth", name: "Depth", weight: 3, maxScore: 5, notes: "Look for trade-offs." },
+        ],
+      });
+    });
+  });
 });
