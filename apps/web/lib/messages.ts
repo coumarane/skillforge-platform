@@ -484,7 +484,7 @@ export const teamsMessages = {
 
 export const settingsMessages = {
   title: "Settings",
-  description: "Retention, region, invitation lifetime and quotas for this organization.",
+  description: "Retention, region, invitation lifetime, quotas and the recorded privacy notice for this organization.",
   retentionDays: "Retention days",
   retentionHint: "Counted after an assessment event closes. Default is 180.",
   region: "Data region",
@@ -507,6 +507,12 @@ export const settingsMessages = {
   invitationRange: "Invitation lifetime must be between 1 and 720 hours.",
   quotaRange: "A quota must be a whole number from 0 to 1000000.",
   regionInvalid: "Region must be a recorded label.",
+  privacyNoticeUrl: "Privacy notice URL",
+  privacyNoticeHint: "Included in invitation mail when a URL is stored. Leave empty if the organization has not published one.",
+  privacyNoticeInvalid: "Enter an http or https URL, or leave the field empty.",
+  lawfulBasisNote: "Purpose note",
+  lawfulBasisHint: "Shown to staff only. This note is not legal advice, and the product does not choose a lawful basis.",
+  lawfulBasisInvalid: "The purpose note cannot contain HTML.",
 } as const;
 
 export const candidateMessages = {

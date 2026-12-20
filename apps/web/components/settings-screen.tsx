@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { ErrorState, Skeleton } from "@/components/ui/state";
 import { Callout } from "@/components/ui/status";
 import { notify } from "@/components/ui/toast";
@@ -24,6 +24,8 @@ type OrganizationSettings = {
   retentionDays: number;
   invitationTtlHours: number | null;
   quotas: { members?: number; activeAttempts?: number; workspaceSlots?: number };
+  privacyNoticeUrl: string;
+  lawfulBasisNote: string;
   version: number;
 };
 
@@ -51,6 +53,15 @@ const settingsSchema = z.object({
   members: optionalQuota,
   activeAttempts: optionalQuota,
   workspaceSlots: optionalQuota,
+  privacyNoticeUrl: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine((value) => value === "" || /^https?:\/\/\S+$/.test(value), settingsMessages.privacyNoticeInvalid),
+  lawfulBasisNote: z
+    .string()
+    .max(4000)
+    .refine((value) => !/[<>]/.test(value), settingsMessages.lawfulBasisInvalid),
 });
 
 type SettingsValues = z.infer<typeof settingsSchema>;
@@ -67,6 +78,8 @@ function toValues(settings: OrganizationSettings): SettingsValues {
     members: quotaValue(settings.quotas.members),
     activeAttempts: quotaValue(settings.quotas.activeAttempts),
     workspaceSlots: quotaValue(settings.quotas.workspaceSlots),
+    privacyNoticeUrl: settings.privacyNoticeUrl,
+    lawfulBasisNote: settings.lawfulBasisNote,
   };
 }
 
@@ -91,6 +104,8 @@ export function SettingsScreen() {
       members: "",
       activeAttempts: "",
       workspaceSlots: "",
+      privacyNoticeUrl: "",
+      lawfulBasisNote: "",
     },
   });
 
@@ -114,6 +129,8 @@ export function SettingsScreen() {
           region: values.region,
           invitationTtlHours: values.invitationTtlHours === "" ? null : Number(values.invitationTtlHours),
           quotas,
+          privacyNoticeUrl: values.privacyNoticeUrl,
+          lawfulBasisNote: values.lawfulBasisNote,
         }),
       });
     },
@@ -170,6 +187,20 @@ export function SettingsScreen() {
               error={form.formState.errors.invitationTtlHours?.message}
             >
               <Input inputMode="numeric" {...form.register("invitationTtlHours")} />
+            </Field>
+            <Field
+              label={settingsMessages.privacyNoticeUrl}
+              hint={settingsMessages.privacyNoticeHint}
+              error={form.formState.errors.privacyNoticeUrl?.message}
+            >
+              <Input {...form.register("privacyNoticeUrl")} />
+            </Field>
+            <Field
+              label={settingsMessages.lawfulBasisNote}
+              hint={settingsMessages.lawfulBasisHint}
+              error={form.formState.errors.lawfulBasisNote?.message}
+            >
+              <Textarea {...form.register("lawfulBasisNote")} />
             </Field>
             <fieldset className="grid gap-4">
               <legend className="text-sm font-medium text-foreground">{settingsMessages.quotasTitle}</legend>

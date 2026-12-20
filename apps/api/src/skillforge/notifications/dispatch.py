@@ -37,6 +37,8 @@ def dispatch_invitation_mail() -> int:
                     organization_name=payload["organizationName"],
                     assessment_title=payload["assessmentTitle"],
                     link=link,
+                    retention_days=int(payload.get("retentionDays") or 180),
+                    privacy_notice_url=str(payload.get("privacyNoticeUrl") or ""),
                 )
             except Exception:
                 session.execute(
@@ -55,6 +57,8 @@ def dispatch_invitation_mail() -> int:
                 "recipient": payload["recipient"],
                 "organizationName": payload["organizationName"],
                 "assessmentTitle": payload["assessmentTitle"],
+                "retentionDays": payload.get("retentionDays"),
+                "privacyNoticeUrl": payload.get("privacyNoticeUrl") or "",
             }
             session.execute(
                 text("UPDATE outbox_messages SET published_at = now(), payload = CAST(:payload AS jsonb) WHERE id = :id"),
@@ -74,6 +78,8 @@ def dispatch_invitation_mail() -> int:
                         {
                             "organizationName": payload["organizationName"],
                             "assessmentTitle": payload["assessmentTitle"],
+                            "retentionDays": payload.get("retentionDays"),
+                            "privacyNoticeUrl": payload.get("privacyNoticeUrl") or "",
                         }
                     ),
                 },

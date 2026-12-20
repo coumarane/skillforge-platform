@@ -96,6 +96,8 @@ Invitation-only candidates may have a user row with `issuer = 'urn:skillforge:in
 
 `id`, `slug` unique, `name`, `status` in `active | suspended | archived`, `region`, `retention_days` default 180, `invitation_ttl_hours` nullable, `branding jsonb`, `quotas jsonb`, `settings jsonb`, `version`, timestamps.
 
+`settings.privacyNoticeUrl` and `settings.lawfulBasisNote` are the recorded privacy notice URL and the staff-only purpose note. Empty values are allowed. The note is not mailed and is not legal advice.
+
 A suspended organization rejects new staff sessions, invitation redemption, and new attempts. `skillforge_organization_status(id)` returns only the status so a candidate session can learn that its organization is no longer active.
 
 ### 3.3 `organization_memberships`
@@ -288,7 +290,7 @@ When every required criterion is scored, the worker or the last manual review wr
 
 `outbox_messages(id, organization_id, event_type, payload jsonb, created_at, published_at, attempts integer, dead_lettered_at)`.
 
-Invitation mail uses `event_type = notification.invitation`. The payload holds an encrypted token until send succeeds, then the worker replaces it with recipient and template fields. `skillforge_unpublished_invitation_mail()` returns unpublished invitation rows to the worker.
+Invitation mail uses `event_type = notification.invitation`. The payload holds an encrypted token until send succeeds, then the worker replaces it with recipient and template fields, including organization name, assessment title, retention days and the privacy notice URL when one is stored. The lawful basis note is not stored on the invitation payload. `skillforge_unpublished_invitation_mail()` returns unpublished invitation rows to the worker.
 
 Report-published mail uses `event_type = notification.report_published`. The payload holds the recipient, organization name and assessment title. `skillforge_unpublished_report_mail()` returns unpublished report rows to the worker.
 

@@ -6,5 +6,6 @@ GitHub Issues are the status board. This file has no status column and no checkb
 | --- | --- |
 | Implement the issue against this spec | #16 |
 | Implement the issue against this spec | #18 |
+| Record the privacy notice URL and staff-only purpose note | #206 |
 
 Each issue has one implementation owner. Dependencies are other issue numbers, listed on those issues.

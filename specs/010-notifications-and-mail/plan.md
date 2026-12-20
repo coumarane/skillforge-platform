@@ -1,7 +1,7 @@
 # Plan: 010-notifications-and-mail
 
 - Spec: `specs/010-notifications-and-mail/spec.md`
-- Issue: #29, #54
+- Issue: #29, #54, #206
 
 ## Approach
 

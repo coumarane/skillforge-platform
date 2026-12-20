@@ -1,7 +1,7 @@
 # Plan: 006-organization-settings
 
 - Spec: `specs/006-organization-settings/spec.md`
-- Issue: #16, #18
+- Issue: #16, #18, #206
 
 ## Approach
 

@@ -25,6 +25,8 @@ const loaded = {
   retentionDays: 180,
   invitationTtlHours: null,
   quotas: { members: 25 },
+  privacyNoticeUrl: "",
+  lawfulBasisNote: "",
   version: 3,
 };
 
@@ -52,7 +54,13 @@ describe("SettingsScreen", () => {
         return json(loaded);
       }
       if (path === `/api/v1/organizations/${acme.organizationId}` && init?.method === "PATCH") {
-        return json({ ...loaded, retentionDays: 90, version: 4 });
+        return json({
+          ...loaded,
+          retentionDays: 90,
+          privacyNoticeUrl: "https://acme.example/privacy",
+          lawfulBasisNote: "Hiring screen recorded by the controller.",
+          version: 4,
+        });
       }
       return json({ title: "not found" }, 404);
     });
@@ -64,12 +72,22 @@ describe("SettingsScreen", () => {
     const retention = screen.getByLabelText("Retention days");
     await user.clear(retention);
     await user.type(retention, "90");
+    const notice = screen.getByLabelText("Privacy notice URL");
+    await user.type(notice, "https://acme.example/privacy");
+    const note = screen.getByLabelText("Purpose note");
+    await user.type(note, "Hiring screen recorded by the controller.");
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => {
       expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === "PATCH")).toBe(true);
     });
     const patch = fetchMock.mock.calls.find((call) => (call[1] as RequestInit | undefined)?.method === "PATCH");
-    expect(JSON.parse(String((patch?.[1] as RequestInit).body))).toMatchObject({ version: 3, retentionDays: 90, region: "local" });
+    expect(JSON.parse(String((patch?.[1] as RequestInit).body))).toMatchObject({
+      version: 3,
+      retentionDays: 90,
+      region: "local",
+      privacyNoticeUrl: "https://acme.example/privacy",
+      lawfulBasisNote: "Hiring screen recorded by the controller.",
+    });
     expect(await screen.findByRole("status")).toBeTruthy();
   });
 
