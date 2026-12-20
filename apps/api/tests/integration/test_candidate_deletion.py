@@ -3,14 +3,25 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from tests.helpers import drain_deletions, drain_evaluations, join_organization, login
 
-from skillforge.candidates.deletion import sweep_retention
+from skillforge.candidates.deletion import MAX_ATTEMPTS, sweep_retention
+from skillforge.config import get_settings
 from skillforge.db import get_migration_engine
 
 FORBIDDEN = "urn:skillforge:problem:forbidden"
+
+
+@pytest.fixture
+def retention_sweep(monkeypatch):
+    monkeypatch.setenv("SKILLFORGE_RETENTION_SWEEP", "true")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.delenv("SKILLFORGE_RETENTION_SWEEP")
+    get_settings.cache_clear()
 
 
 def _window() -> dict[str, str]:
@@ -123,7 +134,7 @@ def test_admin_deletion_is_idempotent_and_hides_the_email(client: TestClient) ->
     assert events[0]["resource_id"] == candidate_id
 
 
-def test_legal_hold_skips_deletion_and_retention(client: TestClient) -> None:
+def test_legal_hold_skips_deletion_and_retention(client: TestClient, retention_sweep) -> None:
     email = f"held-{uuid4().hex[:8]}@example.test"
     candidate_id = _invite(client, email)
     login(client, "admin@acme.test")
@@ -349,7 +360,7 @@ def test_a_failing_deletion_backs_off_instead_of_dead_lettering(client: TestClie
     assert drain_deletions() == 1
 
 
-def test_retention_does_not_sweep_a_candidate_never_assigned(client: TestClient) -> None:
+def test_retention_does_not_sweep_a_candidate_never_assigned(client: TestClient, retention_sweep) -> None:
     login(client, "recruiter@acme.test")
     email = f"profile-only-{uuid4().hex[:8]}@example.test"
     created = client.post("/api/v1/candidates", json={"email": email, "displayName": "Profile only"})
@@ -391,3 +402,108 @@ def test_an_unused_invitation_cannot_be_redeemed_after_deletion(client: TestClie
     assert client.post("/api/v1/invitations:redeem", json={"token": invited["token"]}).status_code == 404
     assert drain_deletions() == 1
     assert client.post("/api/v1/invitations:redeem", json={"token": invited["token"]}).status_code == 404
+
+
+def test_the_retention_sweep_is_off_unless_the_operator_enables_it(client: TestClient) -> None:
+    email = f"sweep-off-{uuid4().hex[:8]}@example.test"
+    candidate_id = _invite(client, email)
+    with get_migration_engine().begin() as connection:
+        connection.execute(
+            text("UPDATE candidates SET retention_delete_at = now() - interval '1 day' WHERE id = :id"),
+            {"id": candidate_id},
+        )
+    assert get_settings().retention_sweep_enabled is False
+    assert sweep_retention() == 0
+    with get_migration_engine().begin() as connection:
+        status = connection.execute(text("SELECT status FROM candidates WHERE id = :id"), {"id": candidate_id}).scalar_one()
+    assert status not in {"deletion_pending", "deleted"}
+
+
+def test_asking_again_after_a_dead_lettered_deletion_queues_a_fresh_job(client: TestClient, monkeypatch) -> None:
+    import io
+    import json
+    import logging
+
+    from skillforge.candidates import deletion
+    from skillforge.logs import JsonFormatter
+
+    email = f"dead-{uuid4().hex[:8]}@example.test"
+    candidate_id = _invite(client, email)
+    login(client, "admin@acme.test")
+    first = client.post(f"/api/v1/candidates/{candidate_id}:delete")
+    assert first.status_code == 202
+    with get_migration_engine().begin() as connection:
+        connection.execute(
+            text("UPDATE outbox_messages SET attempts = :attempts WHERE id = :id"),
+            {"attempts": MAX_ATTEMPTS - 1, "id": first.json()["jobId"]},
+        )
+
+    def broken(*args, **kwargs):
+        raise RuntimeError(f"storage unavailable for {email}")
+
+    monkeypatch.setattr(deletion, "perform_deletion", broken)
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter("worker"))
+    logging.getLogger().addHandler(handler)
+    try:
+        assert drain_deletions() == 0
+    finally:
+        logging.getLogger().removeHandler(handler)
+    monkeypatch.undo()
+    failure = next(json.loads(line) for line in stream.getvalue().splitlines() if "outbox message failed" in line)
+    assert failure["dead_lettered"] is True
+    assert failure["event_type"] == "candidate.deletion_requested"
+    assert email not in stream.getvalue()
+    assert drain_deletions() == 0
+    assert email in _emails(client, email)
+
+    again = client.post(f"/api/v1/candidates/{candidate_id}:delete")
+    assert again.status_code == 202, again.text
+    assert again.json()["jobId"] != first.json()["jobId"]
+    assert drain_deletions() == 1
+    assert _emails(client, email) == []
+    with get_migration_engine().begin() as connection:
+        sources = (
+            connection.execute(
+                text(
+                    """
+                    SELECT metadata ->> 'source' FROM audit_events
+                    WHERE action = 'candidate.deletion_requested' AND resource_id = :id
+                    ORDER BY seq
+                    """
+                ),
+                {"id": candidate_id},
+            )
+            .scalars()
+            .all()
+        )
+    assert sources == ["request", "retry"]
+
+
+def test_the_migration_collapses_duplicate_erasure_events(client: TestClient) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config("alembic.ini")
+    with get_migration_engine().begin() as connection:
+        organization_id = connection.execute(text("SELECT id FROM organizations WHERE slug = 'acme'")).scalar_one()
+    subject = uuid4()
+    command.downgrade(config, "0020_follow_up_notes")
+    try:
+        with get_migration_engine().begin() as connection:
+            for offset in (0, 1):
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO erasure_events (id, organization_id, subject_id, erased_at)
+                        VALUES (:id, :organization_id, :subject_id, now() + make_interval(secs => :offset))
+                        """
+                    ),
+                    {"id": uuid4(), "organization_id": organization_id, "subject_id": subject, "offset": offset},
+                )
+    finally:
+        command.upgrade(config, "head")
+    with get_migration_engine().begin() as connection:
+        count = connection.execute(text("SELECT count(*) FROM erasure_events WHERE subject_id = :id"), {"id": subject}).scalar_one()
+    assert count == 1

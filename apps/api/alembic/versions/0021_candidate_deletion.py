@@ -11,6 +11,13 @@ depends_on = None
 def upgrade() -> None:
     op.execute(
         """
+        -- The earlier synchronous delete recorded one erasure per call, so a repeated call left duplicates.
+        -- Keep the first erasure of each subject; later rows carry no extra information.
+        DELETE FROM erasure_events AS later
+        USING erasure_events AS earlier
+        WHERE later.organization_id = earlier.organization_id
+          AND later.subject_id = earlier.subject_id
+          AND (later.erased_at, later.id) > (earlier.erased_at, earlier.id);
         CREATE UNIQUE INDEX erasure_events_subject_uidx
           ON erasure_events (organization_id, subject_id);
         -- Retry backoff for the deletion queue. Other outbox consumers ignore it.

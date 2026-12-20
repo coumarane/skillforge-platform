@@ -17,7 +17,8 @@ An authorized user, or the candidate for their own data, exports a documented JS
 - Export is audited.
 - Deletion replaces email and display name with NULL; clears drafts and submission payloads; clears manual review comments, follow-up notes and published report comments; erases the recipient from mail notifications and mail outbox rows, cancelling unsent mail; removes stored idempotent responses that name the candidate or the assignment; revokes sessions and unused invitations; sets status `deleted`; and inserts `erasure_events`. Scores stay, attached to the anonymous candidate. Phase 1 candidates upload no objects, so there is nothing to delete from object storage.
 - A legal hold placed after the request wins: the job closes, the previous status is restored, and `candidate.deletion_skipped` is audited.
-- A failing job retries with exponential backoff (30 s to 1 h) and is dead-lettered after 8 attempts.
+- A failing job retries with exponential backoff (30 s to 1 h) and is dead-lettered after 8 attempts. A repeated request for a candidate whose job was dead-lettered queues a fresh job (`source: retry`).
+- The retention sweep runs only when the operator sets `SKILLFORGE_RETENTION_SWEEP=true` (owner decision on the 180-day default is open).
 - The request and each retention queueing are audited as `candidate.deletion_requested` with `source`, never name or email.
 - A second run is a no-op.
 - Legal hold skips the candidate.

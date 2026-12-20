@@ -9,9 +9,11 @@ from uuid import UUID
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
+from skillforge.config import get_settings
 from skillforge.db import apply_context, session_factory
 from skillforge.errors import Conflict, NotFound
 from skillforge.ids import uuid7
+from skillforge.logs import logger, outbox_failure
 from skillforge.services import audit, require
 
 MAX_ATTEMPTS = 8
@@ -26,7 +28,16 @@ def _backoff_seconds(attempts: int) -> int:
     return int(min(30 * 2 ** (attempts - 1), 3600))
 
 
-def _queue(session: Session, *, organization_id: Any, candidate: dict[str, Any], correlation_id: str, source: str, actor: Any) -> UUID:
+def _queue(
+    session: Session,
+    *,
+    organization_id: Any,
+    candidate: dict[str, Any],
+    correlation_id: str,
+    source: str,
+    actor: Any,
+    previous_status: str | None = None,
+) -> UUID:
     """Mark the candidate deletion_pending, write the outbox row and audit who asked. No name or email is stored."""
     job_id = uuid7()
     session.execute(
@@ -44,7 +55,9 @@ def _queue(session: Session, *, organization_id: Any, candidate: dict[str, Any],
             "id": job_id,
             "organization_id": organization_id,
             "event_type": DELETION_EVENT,
-            "payload": json.dumps({"candidateId": str(candidate["id"]), "correlationId": correlation_id, "previousStatus": candidate["status"]}),
+            "payload": json.dumps(
+                {"candidateId": str(candidate["id"]), "correlationId": correlation_id, "previousStatus": previous_status or candidate["status"]}
+            ),
         },
     )
     audit(
@@ -87,13 +100,35 @@ def request_deletion(
             WHERE event_type = :event_type
               AND payload ->> 'candidateId' = :candidate_id
               AND published_at IS NULL
+              AND dead_lettered_at IS NULL
             ORDER BY created_at
             LIMIT 1
             """,
             {"event_type": DELETION_EVENT, "candidate_id": str(candidate_id)},
         )
-        existing_job = str(pending["id"]) if pending is not None else str(candidate_id)
-        return {"jobId": existing_job, "candidateId": str(candidate_id), "status": "deletion_pending"}, 202
+        if pending is not None:
+            return {"jobId": str(pending["id"]), "candidateId": str(candidate_id), "status": "deletion_pending"}, 202
+        # The earlier job was dead-lettered: asking again queues a fresh one. The dead row stays as history.
+        previous = _one(
+            session,
+            """
+            SELECT payload ->> 'previousStatus' AS previous_status FROM outbox_messages
+            WHERE event_type = :event_type AND payload ->> 'candidateId' = :candidate_id
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            {"event_type": DELETION_EVENT, "candidate_id": str(candidate_id)},
+        )
+        job_id = _queue(
+            session,
+            organization_id=candidate["organization_id"],
+            candidate=candidate,
+            correlation_id=correlation_id,
+            source="retry",
+            actor=principal["user_id"],
+            previous_status=previous["previous_status"] if previous else None,
+        )
+        return {"jobId": str(job_id), "candidateId": str(candidate_id), "status": "deletion_pending"}, 202
     job_id = _queue(
         session,
         organization_id=candidate["organization_id"],
@@ -276,10 +311,18 @@ def dispatch_deletions() -> int:
                 outcome = perform_deletion(session, UUID(str(row["organization_id"])), UUID(str(payload["candidateId"])), correlation_id)
                 if outcome == HELD:
                     _skip_held(session, dict(row), payload, correlation_id)
-            except Exception:
+            except Exception as error:
                 session.rollback()
                 tenant()
                 attempts = int(row["attempts"]) + 1
+                outbox_failure(
+                    event_type=DELETION_EVENT,
+                    message_id=row["id"],
+                    organization_id=row["organization_id"],
+                    attempts=attempts,
+                    error=error,
+                    dead_lettered=attempts >= MAX_ATTEMPTS,
+                )
                 session.execute(
                     text(
                         """
@@ -296,6 +339,10 @@ def dispatch_deletions() -> int:
                 continue
             if outcome == MISSING:
                 # Wrong tenant or no such candidate: nothing to delete, and retrying cannot change that.
+                logger().warning(
+                    "deletion job has no candidate",
+                    extra={"event_type": DELETION_EVENT, "message_id": str(row["id"]), "organization_id": str(row["organization_id"]), "dead_lettered": True},
+                )
                 session.execute(
                     text("UPDATE outbox_messages SET dead_lettered_at = now() WHERE id = :id"),
                     {"id": row["id"]},
@@ -317,7 +364,12 @@ def dispatch_deletions() -> int:
 
 
 def sweep_retention() -> int:
-    """Queue deletion for candidates whose retention window has ended. Legal hold skips the row."""
+    """Queue deletion for candidates whose retention window has ended. Legal hold skips the row.
+
+    Off unless SKILLFORGE_RETENTION_SWEEP=true: the deletion it starts is irreversible.
+    """
+    if not get_settings().retention_sweep_enabled:
+        return 0
     session = session_factory()()
     queued = 0
     try:
