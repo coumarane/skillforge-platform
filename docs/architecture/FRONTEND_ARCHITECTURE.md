@@ -150,8 +150,8 @@ The deadline component reads `serverDeadlineAt` and `serverNow` from the attempt
 | Template builder | Implemented: create a template, add published versions, set weights and duration, and show completion counts without a ranking. |
 | Event board | Implemented: open a window as asynchronous or live, invite one or several candidates, record an accommodation, reschedule, cancel, close, and show assignment status. The invitation token is not shown. |
 | Exam | Implemented: redeem, navigate items, list and download public assets, autosave, countdown from the server deadline, confirm submit, refuse submit after expiry. |
-| Scoring | Implemented: automated criterion scores with strategy and evidence, a rubric form per manual criterion, and follow-up notes that stay off the official score. Publish stays disabled until the rubric is complete. |
-| Report | Implemented: publish gate and candidate read-only view of the published snapshot. |
+| Scoring | Implemented: automated criterion scores with strategy and evidence, a rubric form per manual criterion, follow-up notes that stay off the official score, and a publisher choice of which official comments to include. Publish stays disabled until the rubric is complete. |
+| Report | Implemented: publish gate, descriptive skill listings, included comments, and candidate read-only view of the published snapshot. |
 | Audit | Implemented: filter by action and time, verify the chain. The auditor screen has no submission export. |
 
 Phase 1 does not mount Monaco, xterm.js, React Flow, or Recharts. Adding the dependencies before the screens exist creates an unused attack and maintenance surface. Phase 2 adds Monaco and xterm.js on the exam route only, lazy-loaded. Phase 3 adds React Flow for diagrams. Phase 4 adds Recharts for the skill radar.

@@ -366,6 +366,10 @@ export const examMessages = {
   reportPendingHint: "You can close this page. The report appears here after a reviewer publishes it.",
   reportScore: "Score",
   reportSkills: "Skills",
+  reportStrengths: "Strengths",
+  reportWeaknesses: "Weaknesses",
+  reportComments: "Included comments",
+  reportEmptySkills: "No skills in this listing.",
   viewReport: "View report",
 } as const;
 
@@ -413,6 +417,12 @@ export const reportMessages = {
   publishedState: "Published",
   scoreTotal: "Total",
   skills: "Skills",
+  strengths: "Strengths",
+  weaknesses: "Weaknesses",
+  includedComments: "Included comments",
+  emptySkills: "No skills in this listing.",
+  includeComment: "Include this comment in the published report",
+  includeCommentsHint: "Chosen comments appear on the published report. Unchosen comments stay on this scoring screen.",
   readOnly: "You can read reports. Scoring requires interviewer access.",
   required: "Enter a score.",
   unnamed: "Candidate",

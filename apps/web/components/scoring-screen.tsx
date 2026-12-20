@@ -16,7 +16,7 @@ import { notify } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
 import { reportMessages } from "@/lib/messages";
 import { organizationHref } from "@/lib/navigation";
-import { answerText, automatedEvaluations, evidenceText, officialReview, rubricComplete, type ItemEvaluations, type ReportView } from "@/lib/report";
+import { answerText, automatedEvaluations, evidenceText, officialComments, officialReview, rubricComplete, type ItemEvaluations, type ReportView } from "@/lib/report";
 import { useStaffSession } from "@/lib/session";
 
 type AttemptItem = {
@@ -45,6 +45,7 @@ export function ScoringScreen() {
   const [scores, setScores] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
   const [noteBody, setNoteBody] = useState("");
+  const [includedReviewIds, setIncludedReviewIds] = useState<string[]>([]);
 
   const attempt = useQuery({
     queryKey: ["org", organization.slug, "attempts", attemptId],
@@ -99,7 +100,11 @@ export function ScoringScreen() {
     },
   });
   const publish = useMutation({
-    mutationFn: () => api(`/api/v1/attempts/${attemptId}/report:publish`, { method: "POST" }),
+    mutationFn: () =>
+      api(`/api/v1/attempts/${attemptId}/report:publish`, {
+        method: "POST",
+        body: JSON.stringify({ includedReviewIds }),
+      }),
     onSuccess: async () => {
       notify.success(reportMessages.published);
       await queryClient.invalidateQueries({ queryKey: ["org", organization.slug, "attempts", attemptId, "report"] });
@@ -268,6 +273,29 @@ export function ScoringScreen() {
         </CardBody>
       </Card>
       {!complete ? <Callout tone="warning" title={reportMessages.publishBlocked} /> : null}
+      {canPublish && !published && officialComments(evaluations).length > 0 ? (
+        <Card>
+          <CardHeader title={reportMessages.includedComments} description={reportMessages.includeCommentsHint} />
+          <CardBody className="grid gap-3">
+            {officialComments(evaluations).map((row) => (
+              <label key={row.reviewId} className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={includedReviewIds.includes(row.reviewId)}
+                  onChange={(event) =>
+                    setIncludedReviewIds((current) =>
+                      event.target.checked ? [...current, row.reviewId] : current.filter((id) => id !== row.reviewId),
+                    )
+                  }
+                />
+                <span>
+                  {reportMessages.includeComment}: {row.criterionName} — {row.comments}
+                </span>
+              </label>
+            ))}
+          </CardBody>
+        </Card>
+      ) : null}
       {canPublish ? (
         <Button type="button" disabled={!publishReady} pending={publish.isPending} onClick={() => publish.mutate()}>
           {reportMessages.publish}
@@ -275,13 +303,29 @@ export function ScoringScreen() {
       ) : null}
       {published && report.data ? (
         <>
-          <ReportSnapshotView snapshot={report.data.snapshot} scoreLabel={reportMessages.scoreTotal} skillsLabel={reportMessages.skills} />
+          <ReportSnapshotView
+            snapshot={report.data.snapshot}
+            scoreLabel={reportMessages.scoreTotal}
+            skillsLabel={reportMessages.skills}
+            strengthsLabel={reportMessages.strengths}
+            weaknessesLabel={reportMessages.weaknesses}
+            commentsLabel={reportMessages.includedComments}
+            emptySkillsLabel={reportMessages.emptySkills}
+          />
           <a className="text-sm text-accent underline" href={`/api/v1/attempts/${attemptId}/report.csv`}>
             {reportMessages.downloadCsv}
           </a>
         </>
       ) : report.data ? (
-        <ReportSnapshotView snapshot={report.data.snapshot} scoreLabel={reportMessages.scoreTotal} skillsLabel={reportMessages.skills} />
+        <ReportSnapshotView
+          snapshot={report.data.snapshot}
+          scoreLabel={reportMessages.scoreTotal}
+          skillsLabel={reportMessages.skills}
+          strengthsLabel={reportMessages.strengths}
+          weaknessesLabel={reportMessages.weaknesses}
+          commentsLabel={reportMessages.includedComments}
+          emptySkillsLabel={reportMessages.emptySkills}
+        />
       ) : null}
       {save.isError ? (
         <ErrorState message={save.error instanceof ApiError ? save.error.message : undefined} correlationId={save.error instanceof ApiError ? save.error.correlationId : null} />

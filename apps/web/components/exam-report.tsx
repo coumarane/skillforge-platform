@@ -43,7 +43,15 @@ export function ExamReport({ attemptId }: { attemptId: string }) {
             onRetry={() => void report.refetch()}
           />
         ) : report.data ? (
-          <ReportSnapshotView snapshot={report.data.snapshot} scoreLabel={examMessages.reportScore} skillsLabel={examMessages.reportSkills} />
+          <ReportSnapshotView
+            snapshot={report.data.snapshot}
+            scoreLabel={examMessages.reportScore}
+            skillsLabel={examMessages.reportSkills}
+            strengthsLabel={examMessages.reportStrengths}
+            weaknessesLabel={examMessages.reportWeaknesses}
+            commentsLabel={examMessages.reportComments}
+            emptySkillsLabel={examMessages.reportEmptySkills}
+          />
         ) : (
           <Callout tone="info" title={examMessages.reportPending}>
             {examMessages.reportPendingHint}

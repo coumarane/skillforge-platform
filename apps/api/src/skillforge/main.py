@@ -46,6 +46,7 @@ from skillforge.schemas import (
     OrganizationResponse,
     PatchAssignmentRequest,
     PatchOrganizationRequest,
+    PublishReportRequest,
     RedeemInvitationRequest,
     SaveDraftRequest,
     StaffInvitationLoginRequest,
@@ -519,13 +520,20 @@ def post_review(body: ManualReviewRequest, request: Request, actor: dict = requi
 
 
 @app.post("/api/v1/attempts/{attempt_id}/report:publish")
-def post_report(attempt_id: UUID, request: Request, actor: dict = requires("reports.publish"), session: Session = Depends(get_session)) -> JSONResponse:
+def post_report(
+    attempt_id: UUID,
+    request: Request,
+    actor: dict = requires("reports.publish"),
+    session: Session = Depends(get_session),
+    body: PublishReportRequest | None = None,
+) -> JSONResponse:
+    included = [] if body is None else [str(review_id) for review_id in body.included_review_ids]
     return _idempotent(
         request,
         session,
         actor,
-        {"attemptId": str(attempt_id)},
-        lambda: publish_report(session, actor, attempt_id, cid(request)),
+        {"attemptId": str(attempt_id), "includedReviewIds": included},
+        lambda: publish_report(session, actor, attempt_id, cid(request), included_review_ids=included),
     )
 
 
