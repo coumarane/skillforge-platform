@@ -9,10 +9,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | Starting `main` | `e80340cd0a27976db06a2a8aef215bdfd8175590` |
 | `main` at continuation | `82ab39d5f52bff4fe6759340909ff2df924fdfce` |
 | `main` at autonomous-mode start | `935f56b7a65be45c7e2694befd6c400de5996694` |
-| `main` at this snapshot | `da5b1cae1525c882d06834b0627cd94ead8a540e` |
+| `main` at this snapshot | `b650b3e25227e9fd74afc85a7835dac5dc730a3b` |
 | Open issues at start | 59 |
 | Open issues at continuation | 51, plus this documentation issue |
-| Open product issues at this snapshot | 5: unmerged #12, unmerged #53, and #215 through #217 |
+| Open product issues at this snapshot | 2: unmerged #12 and unmerged #53 |
 | Independent review | Not done. Every overnight and autonomous-mode merge needs retrospective Claude Code review. Cursor self-review is not independent review. |
 | Operating mode | Temporary autonomous Cursor mode, `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`. |
 
@@ -119,6 +119,10 @@ This is an execution snapshot. GitHub Issues remain authoritative for status.
 | #204 | Merged | https://github.com/coumarane/skillforge-platform/pull/212 | `715e032126995aca483849f11214c87e5e25ccc3` | `565c5c90-1aa7-48ba-866d-297dfa11a85e` |
 | #205 | Merged | https://github.com/coumarane/skillforge-platform/pull/213 | `02b68f777182865cb56ac3e2f9f03602cba9657c` | `f617396b-1664-46ea-bc07-556b254885e5` |
 | #206 | Merged | https://github.com/coumarane/skillforge-platform/pull/214 | `da5b1cae1525c882d06834b0627cd94ead8a540e` | `f0c72954-2eb7-45b2-86ca-309819f881f1` |
+| #218 | Merged | https://github.com/coumarane/skillforge-platform/pull/219 | `cbe98727d836a5104cfb0dd9511e42e1e36312b8` | `01776643-3f63-4b40-858c-5ae3c60c2bbe` |
+| #215 | Merged | https://github.com/coumarane/skillforge-platform/pull/220 | `bc0b6c349d47fc2b08303738f813e645fad167f5` | `282eaade-595e-49d9-b315-603a33c6a620` |
+| #216 | Merged | https://github.com/coumarane/skillforge-platform/pull/221 | `9a7c6fd789ee55b3d076c2db630ad80ee6e8fc0d` | `6e2c3f82-8247-4210-92a5-9c631b98e72b` |
+| #217 | Merged | https://github.com/coumarane/skillforge-platform/pull/222 | `b650b3e25227e9fd74afc85a7835dac5dc730a3b` | `a3073c42-ec51-4b56-b3ca-e069a9930178` |
 
 Required checks `api`, `web` and `quality` passed on each merged pull request listed above and on `main` after each of those merges. One earlier `quality` run failed because `scripts/ci/install-tools.py` timed out downloading a GitHub release; a rerun passed. Checks were not weakened. PR #99 for #12 and PR #146 for #53 are open and unmerged.
 
@@ -209,6 +213,10 @@ The owner asked Cursor to continue the remaining 51 open issues after #64. That 
 - #204: Vitest 206, API unit 84, integration 180, foundation 44. Interviewer added a follow-up note; the official score stayed 1/1. Recruiter saw the note and could not add one. The published candidate report omitted the note. axe reported 0 violations in light and dark.
 - #205: Vitest 207, API unit 84, integration 183, foundation 44. Interviewer published with one included comment. Strengths listed debugging and weaknesses listed python. The unchosen comment stayed on the scoring screen and off the candidate report. CSV included only the chosen comment. axe reported 0 violations in light and dark.
 - #206: Vitest 207, API unit 85, integration 187, foundation 44. Admin saved a privacy notice URL and a staff-only purpose note. Invitation mail includes the stored retention period and notice URL and omits the note. axe reported 0 violations in light and dark.
+- #218: overnight report snapshot through #206. Doc links and gitleaks passed.
+- #215: Vitest 213, API unit 86, integration 187, foundation 44. Author preview and the examination shell rendered a heading and list. Raw HTML and a `javascript:` link were dropped. The candidate attempt omitted `correctOptionIds`. axe reported 0 violations in light and dark.
+- #216: Vitest 214, API unit 86, integration 187, foundation 44. A candidate exported their own profile, assignments, submissions and published scores. Another candidate id returned 404. Audit recorded `candidate.export` without email. axe reported 0 violations in light and dark.
+- #217: API unit 86, integration 189, foundation 44. A second invitation for a candidate already assigned on that event returned 409. The existing assignment stayed unchanged. Batch invite reported the duplicate as a failed row. A second organization received 404 for the foreign event.
 
 ## Architectural decisions
 
@@ -246,9 +254,6 @@ S1 remains approved in `docs/api/API_DESIGN.md`. S2, S7 and S9 were finalized ag
 | --- | --- |
 | #12 | Implemented on PR #99. Unmerged until independent review. Migration `0008_break_glass` collides with later heads and must be rebased before any future merge. |
 | #53 | Implemented on PR #146. Unmerged until independent review because it performs irreversible deletion. |
-| #215 | Open. Challenge instructions are shown as Markdown source rather than sanitized HTML. |
-| #216 | Open. A candidate cannot export their own data from the examination shell. |
-| #217 | Open. Inviting the same candidate twice to one event can return 500. |
 
 Independent Claude Code review of the autonomous-mode merges is still pending.
 
@@ -261,9 +266,7 @@ Independent Claude Code review of the autonomous-mode merges is still pending.
 - The license is unset.
 - The Candidates screen has no deletion control.
 - There is no platform administration screen.
-- Challenge instructions are not yet rendered as sanitized Markdown.
-- A candidate cannot yet export their own data from the examination shell.
-- A duplicate invitation to the same event can still return 500.
+- The scoring screen still shows instruction source rather than sanitized Markdown.
 - No committed OpenAPI document.
 
 ## Retrospective review priorities
