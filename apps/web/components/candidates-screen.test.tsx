@@ -32,8 +32,8 @@ function me(permissions: string[], roles: string[]): Me {
 
 afterEach(cleanup);
 
-function json(body: unknown) {
-  return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
 const listed = {
@@ -104,7 +104,7 @@ describe("CandidatesScreen", () => {
     );
     expect(await screen.findByRole("button", { name: "Hold Writer Candidate" })).toBeTruthy();
     expect(screen.getByRole("cell", { name: "Not held" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete Writer Candidate" })).toBeTruthy();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Hold Writer Candidate" }));
     await user.click(await screen.findByRole("button", { name: "Hold" }));
@@ -113,11 +113,71 @@ describe("CandidatesScreen", () => {
     });
     expect(await screen.findByRole("button", { name: "Release hold Writer Candidate" })).toBeTruthy();
     expect(screen.getByRole("cell", { name: "On hold" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete Writer Candidate" })).toBeNull();
+    expect(screen.getByText("Release the legal hold before deleting.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Release hold Writer Candidate" }));
     await user.click(await screen.findByRole("button", { name: "Release hold" }));
     await waitFor(() => {
       expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/candidates/c-1:release-hold")).toBe(true);
     });
+  });
+
+  it("deletes a candidate after an explicit confirmation", async () => {
+    let status = "active";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/v1/candidates") {
+        return json({
+          data: [{ id: "c-1", displayName: "Gone Candidate", email: status === "active" ? "gone@example.test" : null, jobPositionId: null, status, legalHold: false }],
+        });
+      }
+      if (path === "/api/v1/positions") return json(positions);
+      if (path === "/api/v1/candidates/c-1:delete" && init?.method === "POST") {
+        status = "deletion_pending";
+        return json({ jobId: "j-1", candidateId: "c-1", status: "deletion_pending" }, 202);
+      }
+      return json({ detail: "not found" }, 404);
+    });
+    const admin = me(["candidates.read", "candidates.write", "candidates.delete"], ["organization_administrator"]);
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me: admin, organization: acme, permissions: new Set(admin.permissions) }}>
+          <CandidatesScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Delete Gone Candidate" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(/cannot be undone/);
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith(":delete"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some((call) => String(call[0]) === "/api/v1/candidates/c-1:delete")).toBe(true);
+    });
+    expect(await screen.findByText("deletion_pending")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete Gone Candidate" })).toBeNull();
+  });
+
+  it("offers no deletion without candidates.delete", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = String(input);
+      if (path === "/api/v1/candidates") {
+        return json({ data: [{ id: "c-1", displayName: "Kept Candidate", email: "kept@example.test", jobPositionId: null, status: "active", legalHold: false }] });
+      }
+      if (path === "/api/v1/positions") return json(positions);
+      return json({ detail: "not found" }, 404);
+    });
+    const recruiter = me(["candidates.read", "candidates.write"], ["recruiter"]);
+    render(
+      <QueryProvider>
+        <StaffSessionContext.Provider value={{ me: recruiter, organization: acme, permissions: new Set(recruiter.permissions) }}>
+          <CandidatesScreen />
+        </StaffSessionContext.Provider>
+      </QueryProvider>,
+    );
+    expect(await screen.findByRole("button", { name: "Edit Kept Candidate" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
   });
 
   it("creates a candidate and edits display name and position", async () => {

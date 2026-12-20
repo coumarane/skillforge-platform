@@ -547,6 +547,12 @@ export const candidateMessages = {
   releaseHoldTitle: "Release this legal hold?",
   releaseHoldBody: "Deletion can proceed after the hold is released.",
   holdReleased: "Legal hold released",
+  delete: "Delete",
+  deleteTitle: "Delete this candidate's personal data?",
+  deleteBody:
+    "This cannot be undone. SkillForge erases the name, email address, answers and comments in the background; scores stay attached to an anonymous candidate. The audit log keeps a deletion event without personal data.",
+  deleteRequested: "Deletion requested",
+  deleteHeld: "Release the legal hold before deleting.",
   export: "Export",
   exported: "Export downloaded",
   withdraw: "Withdraw",

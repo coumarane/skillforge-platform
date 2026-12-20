@@ -158,6 +158,17 @@ export function CandidatesScreen() {
     },
     onError: (error) => notify.error(error),
   });
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/api/v1/candidates/${id}:delete`, { method: "POST", body: "{}" }),
+    onSuccess: async () => {
+      notify.success(candidateMessages.deleteRequested);
+      await queryClient.invalidateQueries({ queryKey: candidatesKey });
+    },
+    onError: async (error) => {
+      notify.error(error);
+      await queryClient.invalidateQueries({ queryKey: candidatesKey });
+    },
+  });
   const create = useMutation({
     mutationFn: (values: CreateValues) =>
       api<CandidateRow>("/api/v1/candidates", {
@@ -296,6 +307,23 @@ export function CandidatesScreen() {
                             confirmLabel={candidateMessages.releaseHold}
                             onConfirm={() => releaseHold.mutateAsync(row.id)}
                           />
+                        ) : null}
+                        {canHold && canEdit(row.status) && !row.legalHold ? (
+                          <ConfirmDialog
+                            trigger={
+                              <Button type="button" size="sm" variant="secondary">
+                                {candidateMessages.delete} {candidateName(row)}
+                              </Button>
+                            }
+                            title={candidateMessages.deleteTitle}
+                            description={candidateMessages.deleteBody}
+                            confirmLabel={candidateMessages.delete}
+                            tone="danger"
+                            onConfirm={() => remove.mutateAsync(row.id)}
+                          />
+                        ) : null}
+                        {canHold && canEdit(row.status) && row.legalHold ? (
+                          <span className="self-center text-xs text-muted">{candidateMessages.deleteHeld}</span>
                         ) : null}
                         {canExport ? (
                           <Button type="button" size="sm" variant="secondary" pending={exportOne.isPending} onClick={() => exportOne.mutate(row.id)}>
