@@ -91,6 +91,42 @@ def test_an_invitation_attaches_to_an_existing_profile(client: TestClient) -> No
     assert matches[0]["id"] == profile.json()["id"]
 
 
+def test_a_candidate_session_cannot_list_or_create_candidates(client: TestClient) -> None:
+    login(client, "author@acme.test")
+    challenge = client.post(
+        "/api/v1/challenges",
+        json={
+            "slug": f"cand-{uuid4().hex[:8]}",
+            "type": "single_choice",
+            "title": "Primary key",
+            "options": [{"id": "a", "markdown": "A"}, {"id": "b", "markdown": "B"}],
+            "correctOptionIds": ["a"],
+        },
+    )
+    version_id = challenge.json()["versionId"]
+    assert client.post(f"/api/v1/challenge-versions/{version_id}:publish").status_code == 200
+    login(client, "recruiter@acme.test")
+    now = datetime.now(UTC)
+    event = client.post(
+        "/api/v1/events",
+        json={
+            "challengeVersionId": version_id,
+            "title": "Screen",
+            "durationSeconds": 1800,
+            "windowStart": (now - timedelta(minutes=5)).isoformat(),
+            "windowEnd": (now + timedelta(hours=2)).isoformat(),
+        },
+    )
+    invited = client.post("/api/v1/invitations", json={"eventId": event.json()["eventId"], "email": "scope-candidate@example.test"})
+    client.cookies.clear()
+    client.headers.pop("x-csrf-token", None)
+    redeemed = client.post("/api/v1/invitations:redeem", json={"token": invited.json()["token"]})
+    assert redeemed.status_code == 200, redeemed.text
+    client.headers["x-csrf-token"] = redeemed.cookies["sf_csrf"]
+    assert client.get("/api/v1/candidates").status_code == 403
+    assert client.post("/api/v1/candidates", json={"email": "other@example.test", "displayName": "Other"}).status_code == 403
+
+
 def _globex_id() -> str:
     with get_migration_engine().begin() as connection:
         return str(connection.execute(text("SELECT id FROM organizations WHERE slug = 'globex'")).scalar_one())
