@@ -28,7 +28,7 @@ Creation uses local `main`, never silently fetches or resets it. Verify its appr
 
 ### Recording an assignment (owner only)
 
-`scripts/worktrees/assign.py` writes the block where `check-ownership.sh` reads it. Agents never run it for their own issues, except during the temporary autonomous mode recorded in `docs/agents/AUTONOMOUS_MODE_2026-12-19.md`.
+`scripts/worktrees/assign.py` writes the block where `check-ownership.sh` reads it. Agents never run it for their own issues, except during the temporary autonomous mode recorded in `docs/agents/AUTONOMOUS_MODE_2026-12-19.md` and under the sole-agent model in `docs/agents/SOLE_AGENT_MODE_2026-12-20.md`.
 
 ```sh
 scripts/worktrees/assign.py 42 --agent cursor --dry-run              # show the change, write nothing
