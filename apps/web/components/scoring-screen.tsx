@@ -16,7 +16,7 @@ import { notify } from "@/components/ui/toast";
 import { ApiError, api } from "@/lib/api";
 import { reportMessages } from "@/lib/messages";
 import { organizationHref } from "@/lib/navigation";
-import { answerText, officialReview, rubricComplete, type ItemEvaluations, type ReportView } from "@/lib/report";
+import { answerText, automatedEvaluations, evidenceText, officialReview, rubricComplete, type ItemEvaluations, type ReportView } from "@/lib/report";
 import { useStaffSession } from "@/lib/session";
 
 type AttemptItem = {
@@ -35,19 +35,22 @@ export function ScoringScreen() {
   const { organization, permissions } = useStaffSession();
   const queryClient = useQueryClient();
   const canScore = permissions.has("assessments.score");
+  const canMonitor = permissions.has("assessments.monitor");
   const canPublish = permissions.has("reports.publish");
+  const canOpen = canScore || canMonitor;
   const [scores, setScores] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
 
   const attempt = useQuery({
     queryKey: ["org", organization.slug, "attempts", attemptId],
     queryFn: () => api<Attempt>(`/api/v1/attempts/${attemptId}`),
+    enabled: canOpen,
   });
   const evaluationQueries = useQueries({
     queries: (attempt.data?.items ?? []).map((item) => ({
       queryKey: ["org", organization.slug, "attempts", attemptId, "items", item.id, "evaluations"],
       queryFn: () => api<ItemEvaluations>(`/api/v1/attempts/${attemptId}/items/${item.id}/evaluations`),
-      enabled: Boolean(attempt.data),
+      enabled: canOpen && Boolean(attempt.data),
     })),
   });
   const report = useQuery({
@@ -60,7 +63,7 @@ export function ScoringScreen() {
         throw error;
       }
     },
-    enabled: Boolean(attempt.data),
+    enabled: canOpen && Boolean(attempt.data),
   });
 
   const evaluations = evaluationQueries.map((query) => query.data).filter((row): row is ItemEvaluations => Boolean(row));
@@ -93,6 +96,9 @@ export function ScoringScreen() {
     },
   });
 
+  if (!canOpen) {
+    return <ErrorState title={reportMessages.notFound} />;
+  }
   if (attempt.isPending || evaluationQueries.some((query) => query.isPending) || report.isPending) {
     return (
       <div aria-busy="true" className="grid gap-3">
@@ -134,6 +140,33 @@ export function ScoringScreen() {
                 <h3 className="text-sm font-semibold">{reportMessages.answer}</h3>
                 <p className="mt-2 whitespace-pre-wrap text-sm">{text || reportMessages.noAnswer}</p>
               </div>
+              {itemEvaluations
+                ? automatedEvaluations(itemEvaluations).map((row) => {
+                    const criterion = itemEvaluations.criteria.find((itemCriterion) => itemCriterion.id === row.criterionId);
+                    return (
+                      <div key={row.id} className="grid gap-1 rounded-md border border-border p-3 text-sm">
+                        <h3 className="font-semibold">
+                          {reportMessages.automated}: {criterion?.name ?? row.criterionKey}
+                        </h3>
+                        <p>
+                          {reportMessages.score}: {row.score ?? "—"} / {row.maxScore ?? criterion?.maxScore ?? "—"}
+                        </p>
+                        <p>
+                          {reportMessages.strategy}: {row.strategyKey}
+                        </p>
+                        <p>
+                          {reportMessages.strategyVersion}: {row.strategyVersion}
+                        </p>
+                        <p>
+                          {reportMessages.evidence}: {evidenceText(row.evidence) || "—"}
+                        </p>
+                      </div>
+                    );
+                  })
+                : null}
+              {itemEvaluations && automatedEvaluations(itemEvaluations).length === 0 && item.type !== "free_text" && item.type !== "scenario" ? (
+                <p className="text-sm text-muted">{reportMessages.pendingScore}</p>
+              ) : null}
               {itemEvaluations?.criteria
                 .filter((criterion) => criterion.strategyKey === "manual_rubric")
                 .map((criterion) => {
