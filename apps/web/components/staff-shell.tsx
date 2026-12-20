@@ -196,10 +196,10 @@ function OrganizationSwitcher({ me, organization }: { me: Me; organization: Memb
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        aria-label={`${organization.name}. Switch organization`}
         className="flex w-full items-center justify-between gap-2 rounded-md border border-border px-3 py-2 transition-colors hover:border-border-strong hover:bg-surface-muted"
       >
         {label}
+        <span className="sr-only">. Switch organization</span>
         <svg aria-hidden viewBox="0 0 16 16" className="size-4 shrink-0 text-muted">
           <path d="m5 6 3-3 3 3M5 10l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>

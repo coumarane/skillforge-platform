@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { checkPage } from "./quality";
 import { acceptStaffInvite, createKeycloakUser, invitationLink, required, signIn, signOut } from "./helpers";
 
 test("invite, take, score and publish through Mailpit", async ({ browser, page }) => {
@@ -89,6 +90,7 @@ test("invite, take, score and publish through Mailpit", async ({ browser, page }
   const candidatePage = await candidate.newPage();
   await candidatePage.goto(candidateLink);
   await expect(candidatePage.getByLabel("Answer")).toBeVisible();
+  await checkPage(candidatePage, "examination shell");
   await candidatePage.getByLabel("Answer").fill("The deploy rolled out a bad config.");
   await expect(candidatePage.getByText("Saved")).toBeVisible();
   await candidatePage.getByRole("button", { name: "Submit answers" }).click();
@@ -97,6 +99,7 @@ test("invite, take, score and publish through Mailpit", async ({ browser, page }
   const attemptUrl = candidatePage.url();
   await candidatePage.getByRole("link", { name: "View report" }).click();
   await expect(candidatePage.getByText("Your report is not published yet.")).toBeVisible();
+  await checkPage(candidatePage, "candidate report (pending)");
 
   const interviewer = await browser.newContext();
   const interviewerPage = await interviewer.newPage();
@@ -107,6 +110,7 @@ test("invite, take, score and publish through Mailpit", async ({ browser, page }
   await interviewerPage.getByRole("row", { name: `Open ${candidateEmail}` }).click();
   await expect(interviewerPage.getByText("The deploy rolled out a bad config.")).toBeVisible({ timeout: 30_000 });
   await expect(interviewerPage.getByRole("button", { name: "Publish report" })).toBeDisabled();
+  await checkPage(interviewerPage, "scoring screen");
   await interviewerPage.getByLabel(/Score/).fill("4");
   await interviewerPage.getByRole("button", { name: "Save score" }).click();
   await expect(interviewerPage.getByRole("button", { name: "Publish report" })).toBeEnabled();
@@ -116,6 +120,7 @@ test("invite, take, score and publish through Mailpit", async ({ browser, page }
 
   await candidatePage.goto(`${attemptUrl.replace(/\/$/, "")}/report`);
   await expect(candidatePage.getByText("Score: 4 / 5")).toBeVisible({ timeout: 30_000 });
+  await checkPage(candidatePage, "candidate report (published)");
   await expect(candidatePage.locator("body")).not.toContainText("correctOptionIds");
 
   const other = await browser.newContext();

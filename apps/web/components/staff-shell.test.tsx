@@ -114,7 +114,7 @@ describe("StaffShell", () => {
     respond(200, me({ memberships: [acme, globex] }));
     renderShell();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Acme. Switch organization" }));
+    await user.click(await screen.findByRole("button", { name: /^Acme.*Switch organization$/ }));
     const dialog = await screen.findByRole("dialog", { name: "Switch organization" });
     expect(within(dialog).getByRole("button", { name: /Globex Research/ })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: /Acme/ }).getAttribute("aria-current")).toBe("true");
