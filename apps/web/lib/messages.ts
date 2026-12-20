@@ -454,11 +454,12 @@ export const settingsMessages = {
 
 export const candidateMessages = {
   title: "Candidates",
-  description: "Find candidates, withdraw or archive them, and export their data.",
+  description: "Create candidate profiles, then withdraw, archive or export them.",
   empty: "No candidates yet",
-  emptyHint: "Candidates appear after an invitation.",
+  emptyHint: "Create a profile or invite a candidate to an event.",
   columnName: "Name",
   columnEmail: "Email",
+  columnPosition: "Position",
   columnStatus: "Status",
   columnActions: "Actions",
   export: "Export",
@@ -474,6 +475,21 @@ export const candidateMessages = {
   notFound: "This candidate list is not available.",
   unnamed: "Candidate",
   positions: "Positions",
+  createTitle: "Create a candidate",
+  createDescription: "The profile stays inside this organization. Email is stored in lowercase.",
+  email: "Email",
+  displayName: "Display name",
+  position: "Position",
+  noPosition: "No position",
+  create: "Create candidate",
+  created: "Candidate created",
+  edit: "Edit",
+  editTitle: "Edit candidate",
+  editDescription: "Display name and position can change. Email stays the same.",
+  save: "Save candidate",
+  cancelEdit: "Cancel",
+  updated: "Candidate updated",
+  required: "This field is required.",
 } as const;
 
 export const positionMessages = {
