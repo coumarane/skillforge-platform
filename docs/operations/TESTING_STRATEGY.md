@@ -94,6 +94,10 @@ Playwright runs against the isolated Compose stack. The committed journey is `ap
 6. Signs in as the interviewer, scores the free-text item, and publishes.
 7. Asserts the candidate context sees the report and the second candidate context does not.
 
+### Performance baseline
+
+`scripts/dev/perf_baseline.py` records local p50 and p95 latency for the hot paths. Method and results: [PERFORMANCE_BASELINE.md](PERFORMANCE_BASELINE.md).
+
 ### Accessibility and responsive layout
 
 `apps/web/e2e/quality.ts` provides `checkPage`. It runs axe-core (`@axe-core/playwright`, tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`) and fails on any serious or critical violation. It then resizes to 375x812, 768x1024 and 1440x900 and fails if the document scrolls horizontally. Moderate and minor findings, and the overflow at each width, are appended to `apps/web/test-results/quality.jsonl`, which is ignored by git.
