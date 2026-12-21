@@ -81,7 +81,7 @@ Install the locked API and web dependencies first (`uv sync --locked` in `apps/a
 
 `stop` retains volumes for restart; `cleanup` removes only the recorded random project, its volumes, and that project's temporary directory, including files Node or Next.js wrote there. Cleanup succeeds if that directory is already gone. It refuses another project's directory and the system temp root. No global Docker prune is used. Do not copy `.local` metadata between worktrees. Stop servers before environment cleanup.
 
-The existing single-stack `docker-compose.yml` remains available for legacy local use, not concurrent worktree use. Local compose and isolated stacks default to `minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e`, a digest that can still be pulled anonymously. Official `minio/minio` tags are no longer anonymously pullable. `SKILLFORGE_DEV_MINIO_IMAGE` permits an explicit operator-selected image override for isolated stacks. Integration tests use a Chainguard MinIO digest with tmpfs `/data`.
+The root `docker-compose.yml` is the single fixed-port stack for everyday local development and debugging. It is driven by `scripts/dev/local.py`; see [LOCAL_DEVELOPMENT.md](../operations/LOCAL_DEVELOPMENT.md). It is not for concurrent worktree use. Local compose and isolated stacks default to `minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e`, a digest that can still be pulled anonymously. Official `minio/minio` tags are no longer anonymously pullable. `SKILLFORGE_DEV_MINIO_IMAGE` permits an explicit operator-selected image override for isolated stacks. Integration tests use a Chainguard MinIO digest with tmpfs `/data`.
 
 ## Review and handover
 

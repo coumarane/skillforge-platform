@@ -54,8 +54,9 @@ charts/*.tgz
 # Editor and OS
 .DS_Store
 .idea/
-.vscode/
+.vscode/*
 !.vscode/extensions.json
+!.vscode/launch.json
 *.swp
 
 # Logs and runtime artifacts
