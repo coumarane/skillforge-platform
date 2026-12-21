@@ -1,6 +1,6 @@
 # Security policy
 
-SkillForge 0.1.0 has a runnable local control plane and development UI. OIDC and production deployment are incomplete; candidate execution remains disabled. This policy applies now to the implementation and its tooling.
+SkillForge 0.1.0-rc.1 is a Phase 1 release candidate. It runs locally, with OIDC sign-in through Keycloak. There is no production deployment, and candidate code execution remains disabled. This policy applies now to the implementation and its tooling.
 
 ## Reporting a vulnerability
 
@@ -32,7 +32,7 @@ Critical execution flaws disable candidate code execution until the fix is verif
 
 | Version | Supported |
 | --- | --- |
-| 0.1.0 (local development) | Best-effort review; no production support claim |
+| 0.1.0-rc.1 (release candidate, local only) | Best-effort review; no production support claim |
 | Future 0.x releases | Will be listed here when they exist |
 
 ## Scope

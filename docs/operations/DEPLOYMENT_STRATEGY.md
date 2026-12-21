@@ -136,7 +136,7 @@ Actions are pinned by commit SHA when the workflows are written, not by a floati
 
 ## 7. Release
 
-- Semantic versioning. Phase 0 is 0.1.0 and is documentation.
+- Semantic versioning. Phase 0 is 0.0.1 and is documentation only; it was first recorded as 0.1.0 and renamed on 2026-12-21. Phase 1 is 0.1.0, starting with the release candidate 0.1.0-rc.1.
 - The changelog is updated in the same change as a user-visible behavior change.
 - Database migrations run as a job before the new API rolls out, using the migration role. The API refuses to start if the schema revision is older than the code requires, and a migration is backward compatible for one release when a rolling deploy requires it (expand, deploy, contract in the next release).
 
