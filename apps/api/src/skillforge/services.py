@@ -28,6 +28,7 @@ from skillforge.errors import (
     NotFound,
     OrganizationRequired,
     PermissionDenied,
+    ReauthenticationRequired,
     SkillForgeError,
     Unauthenticated,
     ValidationFailed,
@@ -350,8 +351,26 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
     permissions = _permissions(session, row["user_id"], row["organization_id"])
     if row["candidate_id"] is not None:
         permissions |= ROLE_PERMISSIONS["candidate"]
-    # Platform power needs a session whose sign-in proved a second factor (S3).
+    # Platform power needs a session whose sign-in proved a second factor (S3), within the platform session
+    # limits (issue #246).
     platform = platform if row.get("mfa") else None
+    row["recent_authentication"] = False
+    if platform and row["candidate_id"] is None:
+        lapse = _platform_lapse(row)
+        if lapse == "not_granted":
+            # Issued without platform permissions: the sign-in was too old, or predates these limits.
+            platform = None
+        elif lapse is not None:
+            _end_platform_access(session, row, lapse)
+            platform = None
+        else:
+            # Activity keeps the platform session alive up to its deadline; one write per 30 seconds at most.
+            session.execute(
+                text("UPDATE sessions SET last_seen_at = now() WHERE id = :id AND last_seen_at < now() - interval '30 seconds'"),
+                {"id": row["id"]},
+            )
+            recent = timedelta(minutes=get_settings().platform_recent_mfa_minutes)
+            row["recent_authentication"] = row["auth_time"] is not None and row["auth_time"] > _now() - recent
     if platform and row["candidate_id"] is None:
         permissions |= PLATFORM_ADMINISTRATOR_PERMISSIONS
         apply_context(
@@ -366,6 +385,71 @@ def load_principal(session: Session, token: str) -> dict[str, Any]:
     return row
 
 
+def _platform_lapse(row: dict[str, Any]) -> str | None:
+    """Why a second-factor session of a platform administrator no longer carries platform permissions, if it does not."""
+    now = _now()
+    if row["platform_expires_at"] is None:
+        return "not_granted"
+    if row["platform_expires_at"] <= now:
+        return "max_age"
+    if row["last_seen_at"] <= now - timedelta(minutes=get_settings().platform_session_idle_minutes):
+        return "idle"
+    return None
+
+
+def _end_platform_access(session: Session, row: dict[str, Any], reason: str) -> None:
+    """Withdraw platform permissions for good. A session with no organization has nothing else, so it ends too.
+
+    Clearing the deadline makes the end permanent for this session and writes it to the platform audit trail once.
+    Coming back needs a fresh second-factor sign-in.
+    """
+    ended = session.execute(
+        text(
+            """
+            UPDATE sessions SET platform_expires_at = NULL
+            WHERE id = :id AND platform_expires_at IS NOT NULL
+            RETURNING id
+            """
+        ),
+        {"id": row["id"]},
+    ).first()
+    if ended is not None:
+        apply_context(session, organization_id=None, user_id=str(row["user_id"]), candidate_id=None, platform_admin=True)
+        audit(
+            session,
+            organization_id=None,
+            actor_user_id=row["user_id"],
+            action="auth.platform_access_ended",
+            resource_type="session",
+            resource_id=str(row["user_id"]),
+            correlation_id=str(uuid7()),
+            metadata={"reason": reason},
+        )
+    if row["organization_id"] is None:
+        session.execute(
+            text("UPDATE sessions SET revoked_at = now() WHERE id = :id AND revoked_at IS NULL"),
+            {"id": row["id"]},
+        )
+        session.commit()
+        raise Unauthenticated("session is missing or expired")
+    session.commit()
+    apply_context(
+        session,
+        organization_id=str(row["organization_id"]),
+        user_id=str(row["user_id"]),
+        candidate_id=None,
+        platform_admin=False,
+    )
+
+
+def require_recent_authentication(principal: dict[str, Any]) -> None:
+    """Sensitive platform operations need a second-factor sign-in within PLATFORM_RECENT_MFA_MINUTES (issue #246)."""
+    if not principal.get("platform_admin"):
+        raise PermissionDenied("missing permission platform.organizations.manage")
+    if not principal.get("recent_authentication"):
+        raise ReauthenticationRequired("sign in again with a second factor: /api/v1/auth/login?reauthenticate=true")
+
+
 def issue_session(
     session: Session,
     *,
@@ -373,16 +457,21 @@ def issue_session(
     organization_id: UUID | None,
     candidate_id: UUID | None,
     mfa: bool = False,
+    auth_time: datetime | None = None,
+    platform_expires_at: datetime | None = None,
 ) -> dict[str, str]:
     raw = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(24)
+    expires_at = _now() + timedelta(hours=get_settings().session_ttl_hours)
     session.execute(
         text(
             """
             INSERT INTO sessions (
-              id, user_id, organization_id, candidate_id, token_hash, csrf_token, expires_at, mfa
+              id, user_id, organization_id, candidate_id, token_hash, csrf_token, expires_at, mfa, auth_time,
+              platform_expires_at
             ) VALUES (
-              :id, :user_id, :organization_id, :candidate_id, :token_hash, :csrf_token, :expires_at, :mfa
+              :id, :user_id, :organization_id, :candidate_id, :token_hash, :csrf_token, :expires_at, :mfa, :auth_time,
+              :platform_expires_at
             )
             """
         ),
@@ -393,8 +482,10 @@ def issue_session(
             "candidate_id": candidate_id,
             "token_hash": hash_secret(raw),
             "csrf_token": csrf,
-            "expires_at": _now() + timedelta(hours=get_settings().session_ttl_hours),
+            "expires_at": expires_at,
             "mfa": mfa,
+            "auth_time": auth_time,
+            "platform_expires_at": platform_expires_at if mfa else None,
         },
     )
     return {"token": raw, "csrf": csrf}
@@ -415,7 +506,7 @@ def dev_login(session: Session, email: str, correlation_id: str) -> dict[str, st
 
     # Dev login bypasses the identity provider entirely and exists only in local test runs, so it stands in for
     # an MFA sign-in. MFA enforcement itself is tested through the OIDC callback.
-    return start_staff_session(session, user["id"], method="dev", correlation_id=correlation_id, mfa=True)
+    return start_staff_session(session, user["id"], method="dev", correlation_id=correlation_id, mfa=True, auth_time=_now())
 
 
 def require(principal: dict[str, Any], permission: str) -> None:

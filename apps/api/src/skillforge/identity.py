@@ -9,7 +9,7 @@ import base64
 import hashlib
 import secrets
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 from uuid import UUID
@@ -28,6 +28,8 @@ LOGIN_REQUEST_TTL = timedelta(minutes=10)
 HTTP_TIMEOUT = 5.0
 ALLOWED_ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "ES256"]
 DISCOVERY_TTL_SECONDS = 300
+# Clock skew allowed between SkillForge and the identity provider when checking auth_time.
+AUTH_TIME_LEEWAY = timedelta(seconds=30)
 
 
 class LoginFailed(SkillForgeError):
@@ -36,6 +38,10 @@ class LoginFailed(SkillForgeError):
     status = 400
     type = "urn:skillforge:problem:login-failed"
     title = "Sign-in failed"
+
+
+class ReauthenticationNeeded(LoginFailed):
+    """The provider returned an old sign-in for a platform-only administrator: the callback asks for a fresh one."""
 
 
 def safe_return_path(value: str | None) -> str:
@@ -93,20 +99,22 @@ class OidcProvider:
             return self._signing_key(token, refresh=True)
         raise LoginFailed("invalid_token")
 
-    def authorization_url(self, *, redirect_uri: str, state: str, nonce: str, challenge: str) -> str:
-        query = urlencode(
-            {
-                "response_type": "code",
-                "client_id": self.client_id,
-                "redirect_uri": redirect_uri,
-                "scope": "openid email profile",
-                "state": state,
-                "nonce": nonce,
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-            }
-        )
-        return self.metadata()["authorization_endpoint"] + "?" + query
+    def authorization_url(self, *, redirect_uri: str, state: str, nonce: str, challenge: str, reauthenticate: bool = False) -> str:
+        params = {
+            "response_type": "code",
+            "client_id": self.client_id,
+            "redirect_uri": redirect_uri,
+            "scope": "openid email profile",
+            "state": state,
+            "nonce": nonce,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        }
+        if reauthenticate:
+            # OIDC Core 3.1.2.1: the provider must authenticate the user again, even with a live provider session,
+            # and must return auth_time.
+            params.update(prompt="login", max_age="0")
+        return self.metadata()["authorization_endpoint"] + "?" + urlencode(params)
 
     def exchange(self, *, code: str, verifier: str, redirect_uri: str) -> str:
         with http_client() as client:
@@ -172,7 +180,7 @@ def reset_provider() -> None:
     _provider = None
 
 
-def begin_login(session: Session, return_to: str | None, member_invitation_id: UUID | None = None) -> str:
+def begin_login(session: Session, return_to: str | None, member_invitation_id: UUID | None = None, *, reauthenticate: bool = False) -> str:
     oidc = provider()
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
@@ -182,14 +190,15 @@ def begin_login(session: Session, return_to: str | None, member_invitation_id: U
         state=state,
         nonce=nonce,
         challenge=pkce_challenge(verifier),
+        reauthenticate=reauthenticate,
     )
     session.execute(
         text(
             """
             INSERT INTO oidc_login_requests (
-              id, state_hash, nonce, code_verifier, return_to, expires_at, member_invitation_id
+              id, state_hash, nonce, code_verifier, return_to, expires_at, member_invitation_id, reauthenticate
             ) VALUES (
-              :id, :state_hash, :nonce, :code_verifier, :return_to, :expires_at, :member_invitation_id
+              :id, :state_hash, :nonce, :code_verifier, :return_to, :expires_at, :member_invitation_id, :reauthenticate
             )
             """
         ),
@@ -201,6 +210,7 @@ def begin_login(session: Session, return_to: str | None, member_invitation_id: U
             "return_to": safe_return_path(return_to),
             "expires_at": datetime.now().astimezone() + LOGIN_REQUEST_TTL,
             "member_invitation_id": member_invitation_id,
+            "reauthenticate": reauthenticate,
         },
     )
     session.execute(text("DELETE FROM oidc_login_requests WHERE expires_at < now()"))
@@ -227,7 +237,8 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
                 """
             DELETE FROM oidc_login_requests
             WHERE state_hash = :state_hash
-            RETURNING nonce, code_verifier, return_to, member_invitation_id, expires_at > now() AS fresh
+            RETURNING nonce, code_verifier, return_to, member_invitation_id, reauthenticate, created_at,
+                      expires_at > now() AS fresh
             """
             ),
             {"state_hash": hash_secret(state)},
@@ -241,6 +252,10 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
     oidc = provider()
     id_token = oidc.exchange(code=code, verifier=pending["code_verifier"], redirect_uri=get_settings().oidc_redirect_uri)
     claims = oidc.validate_id_token(id_token, nonce=pending["nonce"])
+    auth_time = authentication_time(claims)
+    if pending["reauthenticate"] and (auth_time is None or auth_time < pending["created_at"] - AUTH_TIME_LEEWAY):
+        # The provider reused an earlier sign-in instead of authenticating again.
+        raise LoginFailed("reauthentication_failed")
     user = (
         session.execute(
             text("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject"),
@@ -252,7 +267,7 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
     if pending["member_invitation_id"] is not None:
         user_id = accept_member_invitation(session, pending["member_invitation_id"], claims, correlation_id)
         try:
-            issued = start_staff_session(session, user_id, method="invitation", correlation_id=correlation_id, mfa=mfa_satisfied(claims))
+            issued = start_staff_session(session, user_id, method="invitation", correlation_id=correlation_id, mfa=mfa_satisfied(claims), auth_time=auth_time)
         except PermissionDenied as exc:
             raise LoginFailed("no_membership") from exc
         return issued, pending["return_to"]
@@ -266,7 +281,7 @@ def complete_login(session: Session, *, state: str, code: str, correlation_id: s
             {"name": name.strip()[:200], "id": user["id"]},
         )
     try:
-        issued = start_staff_session(session, user["id"], method="oidc", correlation_id=correlation_id, mfa=mfa_satisfied(claims))
+        issued = start_staff_session(session, user["id"], method="oidc", correlation_id=correlation_id, mfa=mfa_satisfied(claims), auth_time=auth_time)
     except PermissionDenied as exc:
         raise LoginFailed("no_membership") from exc
     return issued, pending["return_to"]
@@ -452,11 +467,42 @@ def mfa_satisfied(claims: dict[str, Any]) -> bool:
     return any(isinstance(method, str) and method in accepted for method in methods)
 
 
-def start_staff_session(session: Session, user_id: UUID, *, method: str, correlation_id: str, mfa: bool = False) -> dict[str, str]:
+def authentication_time(claims: dict[str, Any]) -> datetime | None:
+    """The ID token's auth_time claim: when the user last authenticated interactively at the provider."""
+    value = claims.get("auth_time")
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return datetime.fromtimestamp(value, UTC)
+
+
+def platform_deadline(auth_time: datetime | None) -> datetime | None:
+    """When platform permissions end for a session whose second-factor sign-in happened at auth_time (issue #246).
+
+    None when there is no usable sign-in time or the deadline has already passed.
+    """
+    if auth_time is None:
+        return None
+    deadline = auth_time + timedelta(minutes=get_settings().platform_session_max_minutes)
+    return deadline if deadline > datetime.now(UTC) else None
+
+
+def start_staff_session(
+    session: Session,
+    user_id: UUID,
+    *,
+    method: str,
+    correlation_id: str,
+    mfa: bool = False,
+    auth_time: datetime | None = None,
+) -> dict[str, str]:
     """Issue a staff session. One staff membership makes it active; with several, the user chooses (US-002).
 
     A platform administrator without a membership signs in only with MFA. With a membership and no MFA they get an
     ordinary staff session: load_principal withholds platform permissions from a session without MFA.
+
+    Platform permissions last PLATFORM_SESSION_MAX_MINUTES from the provider's auth_time, not from this callback, so
+    a provider session reused without a fresh sign-in does not restart the clock. A platform-only administrator whose
+    sign-in is already too old is sent to sign in again (ReauthenticationNeeded).
     """
     from skillforge.organizations import staff_memberships
     from skillforge.services import audit, issue_session
@@ -482,8 +528,11 @@ def start_staff_session(session: Session, user_id: UUID, *, method: str, correla
             )
             session.commit()
             raise LoginFailed("mfa_required")
+        deadline = platform_deadline(auth_time)
+        if deadline is None:
+            raise ReauthenticationNeeded("reauthentication_required")
         apply_context(session, organization_id=None, user_id=str(user_id), candidate_id=None, platform_admin=True)
-        issued = issue_session(session, user_id=user_id, organization_id=None, candidate_id=None, mfa=True)
+        issued = issue_session(session, user_id=user_id, organization_id=None, candidate_id=None, mfa=True, auth_time=auth_time, platform_expires_at=deadline)
         audit(
             session,
             organization_id=None,
@@ -495,12 +544,15 @@ def start_staff_session(session: Session, user_id: UUID, *, method: str, correla
             metadata={"method": method},
         )
         return issued
+    deadline = platform_deadline(auth_time) if platform is not None and mfa else None
     if len(memberships) > 1:
         # No tenant yet, so nothing to audit in a tenant trail: the choice is audited as the login (organizations.py).
-        return issue_session(session, user_id=user_id, organization_id=None, candidate_id=None, mfa=mfa)
+        return issue_session(session, user_id=user_id, organization_id=None, candidate_id=None, mfa=mfa, auth_time=auth_time, platform_expires_at=deadline)
     organization_id = memberships[0]["organization_id"]
     apply_context(session, organization_id=str(organization_id), user_id=str(user_id), candidate_id=None, platform_admin=False)
-    issued = issue_session(session, user_id=user_id, organization_id=organization_id, candidate_id=None, mfa=mfa)
+    issued = issue_session(
+        session, user_id=user_id, organization_id=organization_id, candidate_id=None, mfa=mfa, auth_time=auth_time, platform_expires_at=deadline
+    )
     audit(
         session,
         organization_id=organization_id,

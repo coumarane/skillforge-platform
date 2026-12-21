@@ -128,13 +128,15 @@ Platform Administrator is a role on a membership to a designated platform organi
 
 ### 3.6 `sessions`
 
-`id`, `user_id`, `organization_id` nullable until selected (set at sign-in when the user has one staff membership, otherwise by `POST /me/organization`), `token_hash` unique, `expires_at`, `revoked_at`, `user_agent`, `ip_hash`, `created_at`.
+`id`, `user_id`, `organization_id` nullable until selected (set at sign-in when the user has one staff membership, otherwise by `POST /me/organization`), `token_hash` unique, `expires_at`, `revoked_at`, `user_agent`, `ip_hash`, `created_at`, `mfa`, `auth_time`, `last_seen_at`, `platform_expires_at`.
+
+`auth_time` is the identity provider's time of the user's last interactive sign-in (the ID token's `auth_time`). `platform_expires_at` is set only for a platform administrator whose sign-in proved a second factor: `auth_time` plus `PLATFORM_SESSION_MAX_MINUTES`. `last_seen_at` is refreshed at most every 30 seconds while platform permissions are active and drives the idle timeout. When either limit passes, the API clears `platform_expires_at`, so the session never regains platform permissions, and revokes the session if it has no organization (migration `0025_platform_session_limits`, issue #246).
 
 The cookie stores the raw session id. The table stores `sha256` of that id. Raw session ids are not logged.
 
 ### 3.6a `oidc_login_requests`
 
-`id`, `state_hash` unique, `nonce`, `code_verifier`, `return_to`, `expires_at`, `created_at`. Added by migration `0002_oidc_login_requests`.
+`id`, `state_hash` unique, `nonce`, `code_verifier`, `return_to`, `expires_at`, `created_at`, `member_invitation_id`, `reauthenticate`. Added by migration `0002_oidc_login_requests`; `reauthenticate` by `0025_platform_session_limits`.
 
 One row per sign-in started with `GET /auth/login` or `POST /auth/login:invitation`. The callback deletes the row before doing anything else, so a `state` works once even if the rest of the callback fails. Rows live 10 minutes; expired rows are purged when a new sign-in starts. `return_to` is constrained to a same-origin path. `member_invitation_id` is set when the sign-in accepts a staff invitation. The table holds pre-authentication data with no organization, so it has no RLS policy; the runtime role has `SELECT`, `INSERT` and `DELETE` only. Provider tokens are never stored.
 

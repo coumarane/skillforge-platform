@@ -361,4 +361,5 @@ class CreateOrganizationRequest(ApiModel):
 class BreakGlassRequest(ApiModel):
     organization_id: UUID
     reason: str = Field(min_length=8, max_length=500)
-    duration_minutes: int = Field(default=30, ge=1, le=60)
+    # Omitted: the configured maximum, BREAK_GLASS_MAX_MINUTES (30 by default). The service enforces that maximum.
+    duration_minutes: int | None = Field(default=None, ge=1, le=60)

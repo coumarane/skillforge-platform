@@ -145,11 +145,12 @@ def suspend_organization(
 ) -> dict[str, Any]:
     """Suspend an organization, revoke its sessions, and keep the audit trail."""
     from skillforge.identity import revoke_sessions
-    from skillforge.services import audit, require
+    from skillforge.services import audit, require, require_recent_authentication
 
     require(principal, "platform.organizations.manage")
     if not principal.get("platform_admin"):
         raise PermissionDenied("missing permission platform.organizations.manage")
+    require_recent_authentication(principal)
     apply_context(
         session,
         organization_id=str(organization_id),
