@@ -20,7 +20,7 @@ MAX_ATTEMPTS = DELETION.max_attempts
 DELETION_EVENT = "candidate.deletion_requested"
 NOTIFICATION_EVENTS = ("notification.invitation", "notification.report_published")
 # Outcomes of one deletion run. Only "failed" is retried.
-DELETED, ALREADY_DELETED, HELD, MISSING = "deleted", "already_deleted", "held", "missing"
+DELETED, ALREADY_DELETED, HELD, MISSING, STALE = "deleted", "already_deleted", "held", "missing", "stale"
 
 
 def _queue(
@@ -136,19 +136,78 @@ def request_deletion(
 
 
 def perform_deletion(session: Session, organization_id: UUID, candidate_id: UUID, correlation_id: str) -> str:
-    """Erase one candidate's personal data in the current organization. Safe to run twice.
+    """Erase one candidate's personal data in the current organization. Safe to run twice, or twice at once.
 
     Removes name and email, drafts and submitted answers, reviewer comments and follow-up notes, published report
-    comments, and the email in queued or sent mail. Scores stay, attached to an anonymous candidate.
+    comments, and the mail sent for this candidate. Scores stay, attached to an anonymous candidate.
+
+    Every row is found through the candidate's immutable id and the organization (issue #247): notifications and
+    outbox messages by candidate, assignment or report id, never by an email address. The row lock serializes
+    concurrent runs; the second sees the candidate already deleted.
     """
-    candidate = _one(session, "SELECT * FROM candidates WHERE id = :id FOR UPDATE", {"id": candidate_id})
-    if candidate is None or str(candidate["organization_id"]) != str(organization_id):
+    candidate = _one(
+        session,
+        "SELECT * FROM candidates WHERE id = :id AND organization_id = :organization_id FOR UPDATE",
+        {"id": candidate_id, "organization_id": organization_id},
+    )
+    if candidate is None:
         return MISSING
     if candidate["status"] == "deleted":
         return ALREADY_DELETED
     if candidate["legal_hold"]:
         return HELD
-    email = candidate["email"]
+    if candidate["status"] != "deletion_pending":
+        # The job outlived its request: the status changed since, so it no longer authorizes an erasure.
+        return STALE
+    # Residue first, while the candidate is still pending: the function checks ownership itself and reads the
+    # addresses from the candidate's own rows.
+    session.execute(text("SELECT skillforge_erase_candidate_residue(:id)"), {"id": candidate_id})
+    notification_ids = [
+        str(value)
+        for value in session.execute(
+            text(
+                """
+                UPDATE notifications
+                SET recipient = 'erased', payload = '{}'::jsonb,
+                    state = CASE WHEN state = 'pending' THEN 'failed' ELSE state END
+                WHERE candidate_id = :id AND organization_id = :organization_id
+                RETURNING id
+                """
+            ),
+            {"id": candidate_id, "organization_id": organization_id},
+        ).scalars()
+    ]
+    # Unsent mail to this candidate is cancelled; sent mail keeps only its notification id. Messages written before
+    # they named the candidate are found through their notification, assignment or report id.
+    session.execute(
+        text(
+            """
+            UPDATE outbox_messages
+            SET payload = jsonb_build_object('notificationId', payload -> 'notificationId', 'erased', true),
+                published_at = COALESCE(published_at, now())
+            WHERE organization_id = :organization_id
+              AND event_type IN :events
+              AND (
+                payload ->> 'candidateId' = :candidate
+                OR payload ->> 'notificationId' IN :notifications
+                OR payload ->> 'assignmentId' IN (
+                  SELECT id::text FROM assignments WHERE candidate_id = :id AND organization_id = :organization_id
+                )
+                OR payload ->> 'reportId' IN (
+                  SELECT id::text FROM reports WHERE candidate_id = :id AND organization_id = :organization_id
+                )
+              )
+            """
+        ).bindparams(bindparam("events", expanding=True), bindparam("notifications", expanding=True)),
+        {
+            "id": candidate_id,
+            "candidate": str(candidate_id),
+            "organization_id": organization_id,
+            "events": list(NOTIFICATION_EVENTS),
+            # An empty IN list must still be valid SQL; no notification id equals the nil UUID.
+            "notifications": notification_ids or ["00000000-0000-0000-0000-000000000000"],
+        },
+    )
     session.execute(
         text(
             """
@@ -160,15 +219,16 @@ def perform_deletion(session: Session, organization_id: UUID, candidate_id: UUID
         {"id": candidate_id},
     )
     if candidate["user_id"] is not None:
+        # The invitation identity belongs to this candidate alone: its subject is the candidate id.
         session.execute(
             text(
                 """
                 UPDATE users
                 SET email = NULL, display_name = 'Deleted candidate', updated_at = now()
-                WHERE id = :id AND issuer = 'urn:skillforge:invitation'
+                WHERE id = :id AND issuer = 'urn:skillforge:invitation' AND subject = :subject
                 """
             ),
-            {"id": candidate["user_id"]},
+            {"id": candidate["user_id"], "subject": str(candidate_id)},
         )
     session.execute(
         text("UPDATE sessions SET revoked_at = now() WHERE candidate_id = :id AND revoked_at IS NULL"),
@@ -210,35 +270,6 @@ def perform_deletion(session: Session, organization_id: UUID, candidate_id: UUID
             """
         ),
         {"id": candidate_id},
-    )
-    if email:
-        session.execute(
-            text(
-                """
-                UPDATE notifications
-                SET recipient = 'erased', payload = '{}'::jsonb,
-                    state = CASE WHEN state = 'pending' THEN 'failed' ELSE state END
-                WHERE lower(recipient) = lower(:email)
-                """
-            ),
-            {"email": email},
-        )
-        # Unsent mail to this candidate is cancelled; sent mail keeps only its notification id.
-        session.execute(
-            text(
-                """
-                UPDATE outbox_messages
-                SET payload = jsonb_build_object('notificationId', payload -> 'notificationId', 'erased', true),
-                    published_at = COALESCE(published_at, now())
-                WHERE event_type IN :events
-                  AND lower(payload ->> 'recipient') = lower(:email)
-                """
-            ).bindparams(bindparam("events", expanding=True)),
-            {"email": email, "events": list(NOTIFICATION_EVENTS)},
-        )
-    session.execute(
-        text("SELECT skillforge_erase_candidate_residue(:id, :email)"),
-        {"id": candidate_id, "email": email},
     )
     inserted = session.execute(
         text(
@@ -312,6 +343,17 @@ def dispatch_deletions() -> int:
                 record_failure(session, row=dict(row), event_type=DELETION_EVENT, policy=DELETION, error=error)
                 session.commit()
                 continue
+            if outcome == STALE:
+                audit(
+                    session,
+                    organization_id=row["organization_id"],
+                    actor_user_id=None,
+                    action="candidate.deletion_skipped",
+                    resource_type="candidate",
+                    resource_id=str(payload["candidateId"]),
+                    correlation_id=correlation_id,
+                    metadata={"reason": "stale"},
+                )
             if outcome == MISSING:
                 # Wrong tenant or no such candidate: nothing to delete, and retrying cannot change that.
                 logger().warning(

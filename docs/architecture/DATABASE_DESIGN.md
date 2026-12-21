@@ -321,7 +321,7 @@ The application role's grants on `audit_events` are `SELECT` only. Appends go th
 
 `erasure_events(id, organization_id, subject_id, erased_at)` records that a candidate was erased, without name or email. `(organization_id, subject_id)` is unique so a second deletion run is a no-op. Restore procedure replays this list so a backup cannot quietly undo a deletion. See the disaster-recovery design. The application role may `INSERT` and `SELECT` it and may not update or delete it.
 
-`notifications(id, organization_id, recipient, channel, template_key, payload jsonb, state pending|sent|failed, created_at, sent_at)`.
+`notifications(id, organization_id, candidate_id, recipient, channel, template_key, payload jsonb, state pending|sent|failed, created_at, sent_at)`. `candidate_id` names the candidate the mail was sent for; the composite foreign key `(organization_id, candidate_id)` to `candidates(organization_id, id)` keeps it inside the organization. Migration `0026_erasure_by_candidate_id` linked existing rows through the invitation's assignment id or the report id, never by address (issue #247). Outbox mail messages carry `candidateId` as well.
 
 ## 4. Indexing
 
@@ -415,7 +415,7 @@ Seeded permission keys and role keys are the catalog in the requirements specifi
 
 ## 8. Retention execution
 
-A scheduled job selects candidates of organizations with `retention_auto_delete` true and a `retention_days` value, where `legal_hold = false` and `status` is not `deleted` or `deletion_pending`, and either `retention_delete_at < now()` or `retention_delete_at` is null, the candidate has an assignment, no event window is open, and the last event `window_end` plus `organizations.retention_days` is in the past. A candidate never assigned is not swept. `outbox_messages.available_at` delays a retried deletion job. `skillforge_erase_candidate_residue(candidate, email)` is a `SECURITY DEFINER` function that removes insert-only follow-up notes and creator-scoped idempotency responses, and refuses unless the candidate is already `deleted` in the current organization. The job queues the same outbox deletion used by `POST /candidates/{id}:delete`.
+A scheduled job selects candidates of organizations with `retention_auto_delete` true and a `retention_days` value, where `legal_hold = false` and `status` is not `deleted` or `deletion_pending`, and either `retention_delete_at < now()` or `retention_delete_at` is null, the candidate has an assignment, no event window is open, and the last event `window_end` plus `organizations.retention_days` is in the past. A candidate never assigned is not swept. `outbox_messages.available_at` delays a retried deletion job. `skillforge_erase_candidate_residue(candidate)` is a `SECURITY DEFINER` function that removes insert-only follow-up notes and creator-scoped idempotency responses. It takes no email: it locks the candidate row, refuses unless the candidate is `deletion_pending`, not on hold, in the current organization, and reads the addresses from that candidate's own rows (its email and the recipients of notifications linked to its id). An address another live candidate of the organization still uses is not matched. Every other erasure step finds rows by candidate, assignment, report or notification id within the organization (issue #247). The job queues the same outbox deletion used by `POST /candidates/{id}:delete`.
 
 For each candidate, in one transaction:
 

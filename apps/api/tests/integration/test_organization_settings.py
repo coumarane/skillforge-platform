@@ -189,6 +189,9 @@ def test_cross_tenant_organization_and_candidate_ids_are_404(client: TestClient)
     login(client, "admin@acme.test")
     assert client.post(f"/api/v1/candidates/{candidate_id}:hold").status_code == 200
     with get_migration_engine().begin() as connection:
+        # Fabricate a candidate of the other tenant. Its notifications are tied to the original organization by a
+        # composite key (issue #247), so they are detached first.
+        connection.execute(text("UPDATE notifications SET candidate_id = NULL WHERE candidate_id = :id"), {"id": candidate_id})
         connection.execute(
             text("UPDATE candidates SET organization_id = :organization_id WHERE id = :id"),
             {"organization_id": foreign, "id": candidate_id},
