@@ -89,8 +89,10 @@ def serve(state, endpoints):
         check=True,
     )
     identities = {email: [oidc["issuer"], subject] for email, subject in oidc["subjects"].items()}
+    # The optional per-user administrator from ~/.config/skillforge/dev-accounts.json (issue #259).
+    administrator = ["--administrator", f"{oidc['administrator']}={oidc['administrator_name']}"] if oidc.get("administrator") else []
     subprocess.run(
-        [str(python), "-m", "skillforge.cli", "seed-demo"],
+        [str(python), "-m", "skillforge.cli", "seed-demo", *administrator],
         cwd=ROOT / "apps/api",
         env=env,
         input=json.dumps(identities),

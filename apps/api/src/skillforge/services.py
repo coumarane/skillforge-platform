@@ -7,6 +7,7 @@ import io
 import json
 import re
 import secrets
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -96,8 +97,19 @@ STAFF_ACCOUNTS = {
 PLATFORM_ACCOUNT = ("platform@skillforge.test", "Pat Platform")
 
 
-def seed(session: Session, identities: dict[str, tuple[str, str]] | None = None) -> dict[str, Any]:
-    """Seed the demo organization. identities maps email -> (issuer, subject) from the IdP."""
+def seed(
+    session: Session,
+    identities: dict[str, tuple[str, str]] | None = None,
+    administrators: Sequence[tuple[str, str]] = (),
+) -> dict[str, Any]:
+    """Seed the demo organization. identities maps email -> (issuer, subject) from the IdP.
+
+    administrators are extra local (email, display name) accounts (issue #259), each made Organization Administrator in the demo
+    organization. Each must have an identity, so an unlinked address never gets a placeholder subject.
+    """
+    missing = [email for email, _ in administrators if email not in (identities or {})]
+    if missing:
+        raise ValueError("every extra administrator needs an identity from the identity provider")
     apply_context(session, organization_id=None, user_id=None, candidate_id=None, platform_admin=True)
     for key, description in PERMISSIONS.items():
         session.execute(
@@ -152,7 +164,9 @@ def seed(session: Session, identities: dict[str, tuple[str, str]] | None = None)
         candidate_id=None,
         platform_admin=True,
     )
-    people = STAFF_ACCOUNTS
+    people = dict(STAFF_ACCOUNTS)
+    for email, display_name in administrators:
+        people.setdefault(email, (display_name, "organization_administrator", False))
     user_ids: dict[str, UUID] = {}
     for email, (name, role_key, is_platform) in people.items():
         user_id = uuid7()

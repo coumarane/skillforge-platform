@@ -41,6 +41,12 @@ STAFF = [
 
 
 PLATFORM_EMAIL = "platform@skillforge.test"
+# Optional per-user settings for local stacks (issue #259). The file lives outside the repository so a personal
+# address or password is never committed. Without it, stacks keep a random password and synthetic accounts only.
+# Compose ignores top-level x- keys; this one names the extra local administrator for serve.py and `accounts`.
+ADMINISTRATOR_KEY = "x-skillforge-local-administrator"
+LOCAL_ACCOUNTS = Path.home() / ".config/skillforge/dev-accounts.json"
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 # Authentication references become the ID token's amr claim. SkillForge grants platform permissions only when amr
 # names a second factor (specs/004), so the browser flow tags the password and OTP steps.
 REFERENCE_MAX_AGE = "43200"
@@ -101,8 +107,45 @@ def _browser_flow():
     )
 
 
-def keycloak_realm(client_secret, password, otp_secret):
-    """Local-only realm. Loopback redirect URIs match any port (RFC 8252)."""
+def local_accounts(path=None):
+    """Read the optional per-user account file. Returns {} when there is none.
+
+    {"password": "...", "administrator": {"email": "...", "name": "..."}}; both keys are optional.
+    """
+    path = Path(path or os.environ.get("SKILLFORGE_DEV_ACCOUNTS") or LOCAL_ACCOUNTS).expanduser()
+    if not path.exists():
+        return {}
+    resolved = path.resolve()
+    if resolved == ROOT or ROOT in resolved.parents:
+        raise SystemExit(f"{path} is inside the repository. Keep local accounts outside it, for example in {LOCAL_ACCOUNTS}.")
+    data = json.loads(resolved.read_text())
+    if not isinstance(data, dict) or set(data) - {"password", "administrator"}:
+        raise SystemExit(f"{path}: expected an object with optional keys password and administrator")
+    accounts = {}
+    if "password" in data:
+        if not isinstance(data["password"], str) or len(data["password"]) < 8:
+            raise SystemExit(f"{path}: password must be a string of at least 8 characters")
+        accounts["password"] = data["password"]
+    if "administrator" in data:
+        admin = data["administrator"]
+        email = admin.get("email", "") if isinstance(admin, dict) else ""
+        if not EMAIL.fullmatch(email) or email.lower() in {e for e, _, _ in STAFF}:
+            raise SystemExit(f"{path}: administrator.email must be a new email address")
+        name = (admin.get("name") or email.split("@")[0]).strip()
+        first, _, last = name.partition(" ")
+        accounts["administrator"] = {"email": email.lower(), "name": name, "first": first, "last": last or "Administrator"}
+    return accounts
+
+
+def keycloak_realm(client_secret, password, otp_secret, extra_administrator=None, ids=None):
+    """Local-only realm. Loopback redirect URIs match any port (RFC 8252).
+
+    ids maps email to an existing Keycloak user id, so re-applying the realm keeps the subjects the database links to.
+    """
+    ids = ids or {}
+    people = list(STAFF)
+    if extra_administrator:
+        people.append((extra_administrator["email"], extra_administrator["first"], extra_administrator["last"]))
     flows, authenticator_config = _browser_flow()
     return {
         "realm": REALM,
@@ -151,7 +194,7 @@ def keycloak_realm(client_secret, password, otp_secret):
         ],
         "users": [
             {
-                "id": str(uuid.uuid4()),
+                "id": ids.get(email) or str(uuid.uuid4()),
                 "username": email,
                 "email": email,
                 "emailVerified": True,
@@ -172,7 +215,7 @@ def keycloak_realm(client_secret, password, otp_secret):
                     else []
                 ),
             }
-            for email, first, last in STAFF
+            for email, first, last in people
         ],
     }
 
@@ -189,6 +232,11 @@ def identity(state):
         "client_secret": realm["clients"][0]["secret"],
         "subjects": {user["email"]: user["id"] for user in realm["users"]},
         "password": realm["users"][0]["credentials"][0]["value"],
+        "administrator": config.get(ADMINISTRATOR_KEY),
+        "administrator_name": next(
+            (f"{user['firstName']} {user['lastName']}".strip() for user in realm["users"] if user["email"] == config.get(ADMINISTRATOR_KEY)),
+            None,
+        ),
         "otp_secret": next(
             (json.loads(credential["secretData"])["value"] for user in realm["users"] for credential in user["credentials"] if credential["type"] == "otp"),
             None,
@@ -294,8 +342,16 @@ def start(path=STATE):
     for name, service in services.items():
         service["ports"] = [dict(target=port, host_ip="127.0.0.1", published="0", protocol="tcp") for port in PORTS[name]]
         service["labels"] = {"skillforge.environment": project}
-    realm = keycloak_realm(secrets.token_urlsafe(32), secrets.token_urlsafe(12), secrets.token_hex(10))
+    accounts = local_accounts()
+    realm = keycloak_realm(
+        secrets.token_urlsafe(32),
+        accounts.get("password") or secrets.token_urlsafe(12),
+        secrets.token_hex(10),
+        accounts.get("administrator"),
+    )
     config = dict(services=services, volumes={"pg": {}, "objects": {}}, configs={"realm": {"content": json.dumps(realm)}})
+    if accounts.get("administrator"):
+        config[ADMINISTRATOR_KEY] = accounts["administrator"]["email"]
     compose = Path(state["compose"])
     compose.write_text(json.dumps(config))
     compose.chmod(0o600)
@@ -305,6 +361,40 @@ def start(path=STATE):
         # Ownership is retained for explicit retry/cleanup if Docker is unavailable.
         raise
     return state
+
+
+def apply_local_accounts(state):
+    """Re-apply the per-user account file to an existing stack's realm. Returns True when the realm changed.
+
+    Without a file, the realm is left as it is. Account ids, the client secret and the OTP secret are kept.
+    """
+    accounts = local_accounts()
+    if not accounts:
+        return False
+    compose = Path(state["compose"])
+    config = json.loads(compose.read_text())
+    current = json.loads(config["configs"]["realm"]["content"])
+    otp = next(
+        (json.loads(c["secretData"])["value"] for user in current["users"] for c in user["credentials"] if c["type"] == "otp"),
+        secrets.token_hex(10),
+    )
+    realm = keycloak_realm(
+        current["clients"][0]["secret"],
+        accounts.get("password") or current["users"][0]["credentials"][0]["value"],
+        otp,
+        accounts.get("administrator"),
+        ids={user["email"]: user["id"] for user in current["users"]},
+    )
+    admin_email = accounts["administrator"]["email"] if "administrator" in accounts else None
+    if realm == current and config.get(ADMINISTRATOR_KEY) == admin_email:
+        return False
+    config["configs"]["realm"]["content"] = json.dumps(realm)
+    config.pop(ADMINISTRATOR_KEY, None)
+    if admin_email:
+        config[ADMINISTRATOR_KEY] = admin_email
+    compose.write_text(json.dumps(config))
+    compose.chmod(0o600)
+    return True
 
 
 def endpoints(state):
@@ -351,7 +441,12 @@ def main():
     if args.action == "start":
         if STATE.exists():
             state = read_state()
+            changed = apply_local_accounts(state)
             command(state, "up", "--detach", "--wait", "--wait-timeout", "240")
+            if changed:
+                # Keycloak keeps the realm in the container, so a new realm needs a new container (synthetic data only).
+                command(state, "up", "--detach", "--wait", "--wait-timeout", "240", "--force-recreate", "keycloak")
+                print("Local accounts applied to Keycloak. Run serve again to link a new administrator.", flush=True)
         else:
             state = start()
     else:
@@ -361,6 +456,8 @@ def main():
     elif args.action == "accounts":
         details = identity(state)
         print("Sign-in accounts (local only, password shared by all):")
+        if details["administrator"]:
+            print("  " + details["administrator"] + "  (your local administrator: Organization Administrator in Acme)")
         for email, _, _ in STAFF:
             extra = ""
             if email == "admin@acme.test":
@@ -369,6 +466,9 @@ def main():
                 extra = "  (platform administrator: also needs a one-time code, see below)"
             print("  " + email + extra)
         print("Password: " + details["password"])
+        if not local_accounts():
+            print(f"A new stack gets a new password. To keep one, and to add your own administrator, see {LOCAL_ACCOUNTS}")
+            print("(docs/operations/UAT_ACCEPTANCE_CHECKLIST.md, section 1).")
         if details["otp_secret"]:
             secret = base64.b32encode(details["otp_secret"].encode()).decode().rstrip("=")
             print("Platform administrator OTP secret (base32, for an authenticator app): " + secret)
