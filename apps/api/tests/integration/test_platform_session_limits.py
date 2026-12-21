@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from tests.helpers import login
-from tests.integration.test_oidc import PLATFORM_SUBJECT, _bind_platform_administrator, _login_error, fake  # noqa: F401
+from tests.integration.test_oidc import PLATFORM_SUBJECT, _bind_platform_administrator, _login_error
 from tests.oidc_fake import FakeProvider
 
 from skillforge.config import Settings, get_settings
