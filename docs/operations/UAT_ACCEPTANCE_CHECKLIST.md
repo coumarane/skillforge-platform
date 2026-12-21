@@ -29,6 +29,18 @@ All names are invented and every address ends in `@example.test`. The script pri
 
 Accounts: `python3.13 scripts/dev/environment.py accounts` prints the staff accounts and the shared local password. `python3.13 scripts/dev/environment.py otp` prints the platform administrator's current one-time code.
 
+**Fixed password and your own administrator (optional).** Without extra setup, each new stack gets a new random password. To keep one password, and to sign in with your own address, create `~/.config/skillforge/dev-accounts.json` **outside the repository**:
+
+```json
+{"password": "choose-a-local-password", "administrator": {"email": "you@example.com", "name": "Your Name"}}
+```
+
+Both keys are optional. The password must be at least 8 characters, and it applies to every local account, including yours. The administrator becomes Organization Administrator in Acme. To use another location, set `SKILLFORGE_DEV_ACCOUNTS` to the file's path. The scripts refuse a file inside the repository, so a personal address or password is never committed.
+
+- A new stack (`uat.py`, or `environment.py start`) uses the file right away.
+- On an existing stack, `environment.py start` re-applies the file to Keycloak and keeps the existing account ids. Then run `serve` again to link a new administrator.
+- These accounts exist only in local stacks.
+
 | Account | Role |
 | --- | --- |
 | `admin@acme.test` | Organization Administrator in Acme, and member of Globex Research |
