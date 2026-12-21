@@ -3,6 +3,8 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+SINGLE_FACTOR_AMR = frozenset({"pwd", "kba", "pin"})
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -46,14 +48,19 @@ class Settings(BaseSettings):
     smtp_port: int = Field(default=1025, alias="SKILLFORGE_SMTP_PORT")
     smtp_from: str = Field(default="no-reply@skillforge.test", alias="SKILLFORGE_SMTP_FROM")
     mail_key: str = Field(default="", alias="SKILLFORGE_MAIL_KEY")
-    # Automatic retention deletion is irreversible. The 180-day organization default is still an open
-    # owner/counsel item (PRIVACY_AND_COMPLIANCE section 11), so the operator switches the sweep on.
 
     def model_post_init(self, _context: object) -> None:
         if self.env == "production" and (not self.session_secret or self.dev_login_enabled):
             raise RuntimeError("production refuses an empty session secret or dev login")
         if not 1 <= self.member_invitation_ttl_hours <= 720:
             raise RuntimeError("MEMBER_INVITATION_TTL_HOURS must be between 1 and 720")
+        amr = {value.strip() for value in self.platform_admin_mfa_amr.split(",") if value.strip()}
+        if not amr:
+            raise RuntimeError("PLATFORM_ADMIN_MFA_AMR must name at least one second-factor method")
+        if amr & SINGLE_FACTOR_AMR:
+            # RFC 8176: these values prove only a knowledge factor, so accepting one would grant platform
+            # permissions after a password-only sign-in.
+            raise RuntimeError(f"PLATFORM_ADMIN_MFA_AMR cannot accept single-factor methods: {', '.join(sorted(amr & SINGLE_FACTOR_AMR))}")
 
 
 @lru_cache
