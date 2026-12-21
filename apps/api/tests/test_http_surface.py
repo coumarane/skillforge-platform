@@ -20,6 +20,7 @@ def test_local_docs_are_available():
 def test_docs_are_disabled_outside_local(monkeypatch):
     monkeypatch.setenv("SKILLFORGE_ENV", "production")
     monkeypatch.setenv("SKILLFORGE_SESSION_SECRET", "x" * 32)
+    monkeypatch.setenv("SKILLFORGE_ERASURE_LEDGER_URL", "postgresql+psycopg://ledger@ledger.internal/skillforge_erasure_ledger")
     get_settings.cache_clear()
     try:
         with TestClient(create_app()) as client:

@@ -29,6 +29,7 @@ FIELDS = (
     "attempts",
     "dead_lettered",
     "error_type",
+    "count",
 )
 
 

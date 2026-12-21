@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
+from skillforge import erasure_ledger
 from skillforge.db import apply_context, session_factory
 from skillforge.errors import Conflict, NotFound
 from skillforge.ids import uuid7
@@ -337,6 +338,10 @@ def dispatch_deletions() -> int:
                 outcome = perform_deletion(session, UUID(str(row["organization_id"])), UUID(str(payload["candidateId"])), correlation_id)
                 if outcome == HELD:
                     _skip_held(session, dict(row), payload, correlation_id)
+                if outcome == DELETED:
+                    # The ledger entry is written before the erasure commits: if it cannot be written, the erasure
+                    # rolls back and retries, so no committed erasure lacks one (issue #248).
+                    erasure_ledger.record(row["organization_id"], payload["candidateId"])
             except Exception as error:
                 session.rollback()
                 tenant()

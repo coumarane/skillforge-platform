@@ -6,12 +6,14 @@ from uuid import UUID
 
 import httpx
 from fastapi import Depends, FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from skillforge import erasure_ledger
 from skillforge.administration.api import router as administration_router
 from skillforge.assessments.api import router as assessments_router
 from skillforge.audit.api import router as audit_router
@@ -150,6 +152,21 @@ async def correlation_and_csrf(request: Request, call_next):
     started = time.perf_counter()
     correlation_id = request.headers.get("x-correlation-id") or str(uuid7())
     request.state.correlation_id = correlation_id
+    if request.url.path != "/health" and not await run_in_threadpool(erasure_ledger.gate_open):
+        # Fail closed after a restore that brought back erased candidates (issue #248). Liveness still answers.
+        closed = JSONResponse(
+            status_code=503,
+            content=_problem(
+                503,
+                "urn:skillforge:problem:erasure-reconciliation-pending",
+                "Service unavailable",
+                "Erasure reconciliation is pending",
+                request,
+            ),
+            headers={"Retry-After": "30"},
+        )
+        _access_line(request, closed.status_code, started)
+        return closed
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in CSRF_EXEMPT:
         token = request.cookies.get(SESSION_COOKIE)
         header = request.headers.get("x-csrf-token")

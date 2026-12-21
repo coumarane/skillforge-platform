@@ -19,6 +19,7 @@ Decisions that are expensive to reverse are recorded here. Requirements stay in 
 | [0013](0013-specification-driven-development.md) | Specification layout without Spec Kit initialization | Accepted |
 
 | [0014](0014-safe-local-agent-validation.md) | Safe local agent coordination and disposable validation | Accepted |
+| [0015](0015-erasure-ledger-outside-the-restore-boundary.md) | Erasure ledger outside the restore boundary | Accepted |
 
 Status values:
 

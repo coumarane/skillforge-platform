@@ -30,6 +30,7 @@ ACTIONS: dict[str, frozenset[str]] = {
     "candidate.deletion_requested": frozenset({"source"}),
     "candidate.deletion_skipped": frozenset({"reason"}),
     "candidate.erased": frozenset(),
+    "candidate.erasure_reconciled": frozenset({"erasedAt", "reapplied"}),
     "candidate.export": frozenset(),
     "candidate.legal_hold_released": frozenset({"legalHold"}),
     "candidate.legal_hold_set": frozenset({"legalHold"}),

@@ -59,10 +59,19 @@ def serve(state, endpoints):
         SKILLFORGE_EXECUTION_ENABLED="false",
         TMPDIR=state["temporary"],
     )
+    # The erasure ledger lives in its own database, which a restore of the application database leaves alone (#248).
+    ledger_database = "skillforge_erasure_ledger"
+    env["SKILLFORGE_ERASURE_LEDGER_URL"] = f"postgresql+psycopg://skillforge:{config['POSTGRES_PASSWORD']}@{address}/{ledger_database}"
     import environment
 
     oidc = environment.identity(state)
     python = ROOT / "apps/api/.venv/bin/python"
+    subprocess.run(
+        [str(python), "-m", "skillforge.cli", "erasures", "init"],
+        cwd=ROOT / "apps/api",
+        env=env,
+        check=True,
+    )
     subprocess.run(
         [str(python), "-m", "alembic", "upgrade", "head"],
         cwd=ROOT / "apps/api",
