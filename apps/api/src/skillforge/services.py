@@ -1116,15 +1116,16 @@ def invite_candidate(
         text(
             """
             INSERT INTO notifications (
-              id, organization_id, recipient, channel, template_key, payload, state
+              id, organization_id, candidate_id, recipient, channel, template_key, payload, state
             ) VALUES (
-              :id, :organization_id, :recipient, 'email', 'invitation', CAST(:payload AS jsonb), 'pending'
+              :id, :organization_id, :candidate_id, :recipient, 'email', 'invitation', CAST(:payload AS jsonb), 'pending'
             )
             """
         ),
         {
             "id": notification_id,
             "organization_id": organization_id,
+            "candidate_id": candidate["id"],
             "recipient": email,
             "payload": json.dumps(mail_payload),
         },
@@ -1143,6 +1144,7 @@ def invite_candidate(
                 {
                     "notificationId": str(notification_id),
                     "assignmentId": str(assignment_id),
+                    "candidateId": str(candidate["id"]),
                     "recipient": email,
                     "organizationName": mail_payload["organizationName"],
                     "assessmentTitle": mail_payload["assessmentTitle"],
@@ -2512,15 +2514,16 @@ def _enqueue_report_mail(session: Session, attempt: dict[str, Any], report_id: U
         text(
             """
             INSERT INTO notifications (
-              id, organization_id, recipient, channel, template_key, payload, state
+              id, organization_id, candidate_id, recipient, channel, template_key, payload, state
             ) VALUES (
-              :id, :organization_id, :recipient, 'email', 'report_published', CAST(:payload AS jsonb), 'pending'
+              :id, :organization_id, :candidate_id, :recipient, 'email', 'report_published', CAST(:payload AS jsonb), 'pending'
             )
             """
         ),
         {
             "id": notification_id,
             "organization_id": attempt["organization_id"],
+            "candidate_id": attempt["candidate_id"],
             "recipient": candidate["email"],
             "payload": json.dumps(payload),
         },
@@ -2538,6 +2541,7 @@ def _enqueue_report_mail(session: Session, attempt: dict[str, Any], report_id: U
             "payload": json.dumps(
                 {
                     "notificationId": str(notification_id),
+                    "candidateId": str(attempt["candidate_id"]),
                     "recipient": candidate["email"],
                     "organizationName": payload["organizationName"],
                     "assessmentTitle": payload["assessmentTitle"],
