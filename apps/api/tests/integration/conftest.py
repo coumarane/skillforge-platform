@@ -64,6 +64,7 @@ def disposable_database() -> Iterator[Target]:
             "SKILLFORGE_SMTP_PORT",
             "SKILLFORGE_SESSION_SECRET",
             "SKILLFORGE_MAILPIT_API",
+            "SKILLFORGE_TEST_POSTGRES_CONTAINER",
         )
     }
     try:
@@ -86,6 +87,8 @@ def disposable_database() -> Iterator[Target]:
                 verify_connection(connection, target)
             engine.dispose()
             os.environ["MIGRATION_DATABASE_URL"] = migration_url
+            # The backup and restore test runs pg_dump and pg_restore inside this container (issue #248).
+            os.environ["SKILLFORGE_TEST_POSTGRES_CONTAINER"] = wrapped.id
             os.environ["SKILLFORGE_EXECUTION_ENABLED"] = "false"
             # Dev login is off by default; the API flow tests opt in explicitly.
             os.environ["SKILLFORGE_DEV_LOGIN"] = "true"

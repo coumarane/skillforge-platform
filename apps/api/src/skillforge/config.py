@@ -2,6 +2,7 @@ from functools import lru_cache
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 SINGLE_FACTOR_AMR = frozenset({"pwd", "kba", "pin"})
 
@@ -55,10 +56,18 @@ class Settings(BaseSettings):
     smtp_port: int = Field(default=1025, alias="SKILLFORGE_SMTP_PORT")
     smtp_from: str = Field(default="no-reply@skillforge.test", alias="SKILLFORGE_SMTP_FROM")
     mail_key: str = Field(default="", alias="SKILLFORGE_MAIL_KEY")
+    # Erasure ledger (issue #248): a database outside the application database's backup and restore boundary that
+    # records which candidates were erased. Required in production. Empty elsewhere turns the ledger off.
+    erasure_ledger_url: str = Field(default="", alias="SKILLFORGE_ERASURE_LEDGER_URL")
 
     def model_post_init(self, _context: object) -> None:
         if self.env == "production" and (not self.session_secret or self.dev_login_enabled):
             raise RuntimeError("production refuses an empty session secret or dev login")
+        if self.env == "production" and not self.erasure_ledger_url:
+            raise RuntimeError("production requires SKILLFORGE_ERASURE_LEDGER_URL")
+        if self.erasure_ledger_url and _same_database(self.erasure_ledger_url, self.database_url):
+            # A ledger inside the restored database would be restored with it and could not undo the restore.
+            raise RuntimeError("SKILLFORGE_ERASURE_LEDGER_URL must name a database other than the application database")
         if not 1 <= self.member_invitation_ttl_hours <= 720:
             raise RuntimeError("MEMBER_INVITATION_TTL_HOURS must be between 1 and 720")
         if not 1 <= self.platform_session_max_minutes <= min(self.session_ttl_hours * 60, 720):
@@ -76,6 +85,11 @@ class Settings(BaseSettings):
             # RFC 8176: these values prove only a knowledge factor, so accepting one would grant platform
             # permissions after a password-only sign-in.
             raise RuntimeError(f"PLATFORM_ADMIN_MFA_AMR cannot accept single-factor methods: {', '.join(sorted(amr & SINGLE_FACTOR_AMR))}")
+
+
+def _same_database(first: str, second: str) -> bool:
+    a, b = make_url(first), make_url(second)
+    return (a.host or "localhost", a.port or 5432, a.database) == (b.host or "localhost", b.port or 5432, b.database)
 
 
 @lru_cache

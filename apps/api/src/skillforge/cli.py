@@ -16,6 +16,12 @@ def main() -> None:
     audit_sub = audit.add_subparsers(dest="audit_command", required=True)
     verify = audit_sub.add_parser("verify")
     verify.add_argument("--organization", required=True, help="organization id, or platform")
+    erasures = sub.add_parser("erasures", help="erasure ledger outside the backup boundary (issue #248)")
+    erasures_sub = erasures.add_subparsers(dest="erasures_command", required=True)
+    erasures_sub.add_parser("init", help="local only: create the ledger database and table if missing")
+    erasures_sub.add_parser("check", help="exit 1 when the database lacks erasures the ledger records")
+    erasures_sub.add_parser("reconcile", help="re-apply erasures the database lacks; run after every restore")
+    erasures_sub.add_parser("sync", help="copy erasure markers the ledger does not have yet")
     args = parser.parse_args()
     if args.command == "seed-demo":
         seed_demo(json.load(sys.stdin))
@@ -28,6 +34,38 @@ def main() -> None:
         return
     if args.command == "audit" and args.audit_command == "verify":
         verify_audit(args.organization)
+    if args.command == "erasures":
+        erasures_command(args.erasures_command)
+
+
+def erasures_command(command: str) -> None:
+    """Ids and counts only on output: the ledger and the markers hold no personal data."""
+    from skillforge import erasure_ledger
+
+    if not erasure_ledger.enabled():
+        raise SystemExit("SKILLFORGE_ERASURE_LEDGER_URL is not set")
+    if command == "init":
+        from skillforge.config import get_settings
+
+        if get_settings().env != "local":
+            raise SystemExit("erasures init is only for local environments; the operator provisions the ledger")
+        erasure_ledger.create_local_database()
+        erasure_ledger.ensure_schema()
+        print(json.dumps({"ledger": "ready"}))
+    elif command == "check":
+        pending = erasure_ledger.missing()
+        print(json.dumps({"pending": len(pending), "ledgerEntries": len(erasure_ledger.ledger_entries())}))
+        if pending:
+            raise SystemExit(1)
+    elif command == "reconcile":
+        try:
+            counts = erasure_ledger.reconcile()
+        except Exception as error:
+            # Fail closed: the gate stays shut and the operator sees the failure.
+            raise SystemExit(f"erasure reconciliation failed: {type(error).__name__}") from None
+        print(json.dumps({**counts, "pending": 0}))
+    elif command == "sync":
+        print(json.dumps({"added": erasure_ledger.sync()}))
 
 
 def verify_audit(organization: str) -> None:
