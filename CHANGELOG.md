@@ -5,9 +5,9 @@ All notable changes to SkillForge are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0-rc.1] - Unreleased
+## [0.1.0-rc.1] - 2026-12-21
 
-Phase 1 release candidate: a self-hosted assessment platform for knowledge and written items, with no code execution. This entry is a release record only; no tag, package or deployment exists yet. Pull request numbers refer to `coumarane/skillforge-platform`. Release-candidate commit: to be chosen by the owner after the UAT walkthrough (`main` was validated at `a90bcdf`).
+Phase 1 release candidate: a self-hosted assessment platform for knowledge and written items, with no code execution. It is tagged `v0.1.0-rc.1` and published as a GitHub pre-release. It has no packages and no deployment. Pull request numbers refer to `coumarane/skillforge-platform`. The tag points to the commit that merges this release record. Its application code is identical to `2d4b0a2`, the commit where the full regression suite was run. The final `v0.1.0` release waits for the owner's UAT walkthrough.
 
 ### Added
 
@@ -58,6 +58,14 @@ Phase 1 release candidate: a self-hosted assessment platform for knowledge and w
 - Forced row-level security on every tenant table; cross-tenant access returns 404.
 - The application database role has no fixed password (#81). CORS and the API docs are restricted outside local (#82).
 - The candidate view never contains answer keys. Scores are never taken from the candidate's client.
+- Platform administrator sessions are limited (#254):
+  - a 60-minute maximum and a 15-minute idle timeout;
+  - a sign-in no more than 5 minutes old, with both factors, before creating or suspending an organization or opening break-glass access;
+  - break-glass grants last at most 30 minutes.
+
+  All four limits are configurable and enforced on the server.
+- Candidate erasure works from the candidate's immutable id and organization, never from a supplied email. Notifications carry a tenant-scoped candidate reference. Stale, held and concurrent deletion requests are refused or skipped and audited (#255).
+- Erasures are also recorded in a ledger outside the backup boundary (#256, ADR 0015). After a restore, the API and worker fail closed with 503 until `skillforge erasures reconcile` re-applies the erasures that the backup lacks.
 - Untrusted code execution is **off**. The Phase 2 entry gate (`docs/security/SECURITY_ARCHITECTURE.md` checklist) has not been run or signed.
 
 ### Known limitations
@@ -65,13 +73,11 @@ Phase 1 release candidate: a self-hosted assessment platform for knowledge and w
 - Not production-ready. There is no production environment, traces, metrics or alerting, no measured RPO or RTO, and no external security review or penetration test.
 - The license is unset.
 - Organization lifecycle and break-glass have API routes but no screens.
-- Open follow-ups:
-  - #246: platform permissions last the whole session after one MFA sign-in;
-  - #247: the erasure residue function trusts the email it is given;
-  - #248: restoring an older backup brings back erased candidates.
+- Production must run the erasure ledger on a separate PostgreSQL instance with its own credentials and backups. Locally it is a second database in the same container, so a lost Docker volume loses both.
+- Platform administrator re-authentication was verified against the local Keycloak only.
 - The owner's Phase 1 browser walkthrough has not been done. See `docs/operations/UAT_ACCEPTANCE_CHECKLIST.md` and `docs/reports/SKILLFORGE_PHASE1_COMPLETION.md`.
 
-## [0.1.0] - 2026-12-17
+## [0.0.1] - 2026-12-17
 
 ### Added
 
@@ -83,4 +89,4 @@ Phase 1 release candidate: a self-hosted assessment platform for knowledge and w
 - Architecture decision records for the control plane, tenancy, authentication, execution, and evaluation.
 - Initial Cursor project rules.
 
-No application runtime is included in this version. Feature completion claims start only after the relevant phase is implemented and verified.
+This historical entry was first published as `0.1.0` and renamed `0.0.1` on 2026-12-21, so that Phase 1 can carry `0.1.0`. It was never tagged. No application runtime is included in this version. Feature completion claims start only after the relevant phase is implemented and verified.

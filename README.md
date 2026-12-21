@@ -4,7 +4,7 @@
 
 SkillForge is a standalone, self-hosted technical assessment platform for hiring and internal engineering evaluation. Candidates demonstrate how they investigate, implement, review, and explain technical work. The platform supports knowledge checks now and isolated practical environments in later phases.
 
-This repository is at **version 0.1.0**. The design baseline and a local control plane are in the tree. Current status is `docs/project/PROJECT_STATUS.md`.
+This repository is at **version 0.1.0-rc.1**, the Phase 1 release candidate. It is not production-ready, and the final 0.1.0 release waits for the owner's acceptance walkthrough. Current status is `docs/project/PROJECT_STATUS.md`.
 
 | | |
 | --- | --- |
