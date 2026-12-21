@@ -223,3 +223,54 @@ def client():
 @pytest.fixture
 def mailpit_api() -> str:
     return os.environ["SKILLFORGE_MAILPIT_API"]
+
+
+SUBJECT = "4f1d6c1e-0000-4000-8000-000000000001"
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    """An in-process OIDC provider; recruiter@acme.test is rebound to its subject."""
+    from tests.oidc_fake import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeProvider
+
+    from skillforge import identity
+    from skillforge.config import get_settings
+    from skillforge.db import get_migration_engine
+
+    redirect_uri = "http://testserver/api/v1/auth/callback"
+    provider = FakeProvider()
+    monkeypatch.setattr(identity, "http_client", provider.client_factory())
+    monkeypatch.setenv("OIDC_ISSUER_URL", ISSUER)
+    monkeypatch.setenv("OIDC_CLIENT_ID", CLIENT_ID)
+    monkeypatch.setenv("OIDC_CLIENT_SECRET", CLIENT_SECRET)
+    monkeypatch.setenv("OIDC_REDIRECT_URI", redirect_uri)
+    get_settings.cache_clear()
+    identity.reset_provider()
+    with get_migration_engine().begin() as connection:
+        # issuer and subject are immutable, so the fixture binds a new user row instead of rewriting identity.
+        previous = connection.execute(text("SELECT id, display_name FROM users WHERE email = 'recruiter@acme.test'")).mappings().one()
+        replacement = connection.execute(text("SELECT gen_random_uuid()")).scalar_one()
+        connection.execute(
+            text(
+                """
+                INSERT INTO users (id, issuer, subject, email, display_name)
+                VALUES (:id, :issuer, :subject, 'recruiter@acme.test', :display_name)
+                """
+            ),
+            {"id": replacement, "issuer": ISSUER, "subject": SUBJECT, "display_name": previous["display_name"]},
+        )
+        connection.execute(
+            text("UPDATE organization_memberships SET user_id = :new WHERE user_id = :old"),
+            {"new": replacement, "old": previous["id"]},
+        )
+        connection.execute(
+            text("UPDATE sessions SET user_id = :new WHERE user_id = :old"),
+            {"new": replacement, "old": previous["id"]},
+        )
+        connection.execute(
+            text("UPDATE users SET email = NULL WHERE id = :id"),
+            {"id": previous["id"]},
+        )
+    yield provider
+    get_settings.cache_clear()
+    identity.reset_provider()

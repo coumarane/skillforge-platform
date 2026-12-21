@@ -251,7 +251,10 @@ def test_a_grant_can_be_revoked_early_and_never_reinstated(client: TestClient) -
     app_engine.dispose()
     assert client.get(f"/api/v1/attempts/{attempt_id}/submissions").status_code == 403
 
-    revocations = [row for row in client.get("/api/v1/platform/audit-events").json()["data"] if row["action"] == "break_glass.revoked"]
+    # The platform trail is shared by every test in the run, so count this grant's revocations only.
+    revocations = [
+        row for row in client.get("/api/v1/platform/audit-events").json()["data"] if row["action"] == "break_glass.revoked" and row["resourceId"] == grant_id
+    ]
     assert len(revocations) == 1
 
 

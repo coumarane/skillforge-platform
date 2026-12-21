@@ -77,7 +77,8 @@ def test_suspended_organization_rejects_sessions_and_attempts(client: TestClient
     assert blocked_attempt.status_code in {401, 403}
 
     login(client, "admin@acme.test")
-    listed = client.get("/api/v1/audit-events", params={"organizationId": _org_id()})
+    # Filter by action: a platform administrator's listing also holds the platform trail, which other tests share.
+    listed = client.get("/api/v1/audit-events", params={"organizationId": _org_id(), "action": "organization.suspended"})
     assert listed.status_code == 200, listed.text
     assert any(row["action"] == "organization.suspended" for row in listed.json()["data"])
     assert "correctOptionIds" not in listed.text

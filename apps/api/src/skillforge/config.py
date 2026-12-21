@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     session_ttl_hours: int = Field(default=12, alias="SESSION_TTL_HOURS")
     # RFC 8176 amr values that count as a second factor for platform administrators.
     platform_admin_mfa_amr: str = Field(default="otp,hwk,swk,mfa", alias="PLATFORM_ADMIN_MFA_AMR")
+    # Platform administrator session limits (issue #246). Platform permissions end this long after the sign-in
+    # that proved a second factor, or after this much inactivity, whichever comes first.
+    platform_session_max_minutes: int = Field(default=60, alias="PLATFORM_SESSION_MAX_MINUTES")
+    platform_session_idle_minutes: int = Field(default=15, alias="PLATFORM_SESSION_IDLE_MINUTES")
+    # Sensitive platform operations need a second-factor sign-in at most this old.
+    platform_recent_mfa_minutes: int = Field(default=5, alias="PLATFORM_RECENT_MFA_MINUTES")
+    break_glass_max_minutes: int = Field(default=30, alias="BREAK_GLASS_MAX_MINUTES")
     cors_origins: str = Field(default="http://localhost:3000", alias="SKILLFORGE_CORS_ORIGINS")
     rate_limit_login_per_minute: int = Field(default=20, alias="RATE_LIMIT_LOGIN_PER_MINUTE")
     rate_limit_redeem_per_minute: int = Field(default=10, alias="RATE_LIMIT_REDEEM_PER_MINUTE")
@@ -54,6 +61,14 @@ class Settings(BaseSettings):
             raise RuntimeError("production refuses an empty session secret or dev login")
         if not 1 <= self.member_invitation_ttl_hours <= 720:
             raise RuntimeError("MEMBER_INVITATION_TTL_HOURS must be between 1 and 720")
+        if not 1 <= self.platform_session_max_minutes <= min(self.session_ttl_hours * 60, 720):
+            raise RuntimeError("PLATFORM_SESSION_MAX_MINUTES must be between 1 and the staff session lifetime (at most 720)")
+        if not 1 <= self.platform_session_idle_minutes <= self.platform_session_max_minutes:
+            raise RuntimeError("PLATFORM_SESSION_IDLE_MINUTES must be between 1 and PLATFORM_SESSION_MAX_MINUTES")
+        if not 1 <= self.platform_recent_mfa_minutes <= self.platform_session_max_minutes:
+            raise RuntimeError("PLATFORM_RECENT_MFA_MINUTES must be between 1 and PLATFORM_SESSION_MAX_MINUTES")
+        if not 1 <= self.break_glass_max_minutes <= 60:
+            raise RuntimeError("BREAK_GLASS_MAX_MINUTES must be between 1 and 60")
         amr = {value.strip() for value in self.platform_admin_mfa_amr.split(",") if value.strip()}
         if not amr:
             raise RuntimeError("PLATFORM_ADMIN_MFA_AMR must name at least one second-factor method")

@@ -8,13 +8,12 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from skillforge.config import get_settings
 from skillforge.db import apply_context
 from skillforge.errors import NotFound, PermissionDenied, ValidationFailed
 from skillforge.ids import uuid7
 from skillforge.organizations.service import describe_organization
-from skillforge.services import audit, require
-
-MAX_BREAK_GLASS_MINUTES = 60
+from skillforge.services import audit, require, require_recent_authentication
 
 
 def _audit_platform_and_tenant(
@@ -62,6 +61,7 @@ def _describe_grant(row: dict[str, Any]) -> dict[str, Any]:
 
 def create_organization(session: Session, principal: dict[str, Any], *, slug: str, name: str, correlation_id: str) -> dict[str, Any]:
     require(principal, "platform.organizations.manage")
+    require_recent_authentication(principal)
     organization_id = uuid7()
     apply_context(
         session,
@@ -107,13 +107,17 @@ def open_break_glass(
     *,
     organization_id: UUID,
     reason: str,
-    duration_minutes: int,
+    duration_minutes: int | None,
     correlation_id: str,
 ) -> dict[str, Any]:
     if not principal.get("platform_admin"):
         raise PermissionDenied("missing permission platform.organizations.manage")
-    if duration_minutes < 1 or duration_minutes > MAX_BREAK_GLASS_MINUTES:
-        raise ValidationFailed("durationMinutes must be between 1 and 60")
+    require_recent_authentication(principal)
+    maximum = get_settings().break_glass_max_minutes
+    if duration_minutes is None:
+        duration_minutes = maximum
+    if duration_minutes < 1 or duration_minutes > maximum:
+        raise ValidationFailed(f"durationMinutes must be between 1 and {maximum}")
     if len(reason.strip()) < 8:
         raise ValidationFailed("reason is required")
     apply_context(

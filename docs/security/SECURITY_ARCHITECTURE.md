@@ -82,7 +82,9 @@ flowchart TB
 | Session storage | PostgreSQL, hashed token, revocable |
 | CSRF | SameSite plus a double-submit token on cookie-authenticated mutations once the app is on a site where Lax is not enough. Proposed: require a CSRF header on all state-changing requests in Phase 1, checked by the API. |
 | Candidate entry | Single-use invitation, hashed at rest, scoped session |
-| Step-up for break-glass | Reason and audit before elevation |
+| Step-up for break-glass | Reason and audit before elevation. Opening a grant, and creating or suspending an organization, needs a second-factor sign-in at most `PLATFORM_RECENT_MFA_MINUTES` (5) old; the client re-authenticates with `prompt=login` and `max_age=0` |
+| Platform session limits | Platform permissions end `PLATFORM_SESSION_MAX_MINUTES` (60) after the second-factor sign-in or after `PLATFORM_SESSION_IDLE_MINUTES` (15) idle, checked by the API on every request; grants last at most `BREAK_GLASS_MAX_MINUTES` (30). See `docs/api/API_DESIGN.md` section 3, Break-glass |
+| Provider tokens | Read once in the callback and discarded. SkillForge stores no access or refresh token, so the provider's token lifetimes never extend a SkillForge session |
 | OIDC client secret | Environment or a secret manager, never in the image |
 
 Password storage for staff is Keycloak's job. SkillForge does not add a local password hash.
@@ -94,7 +96,7 @@ Service-to-service calls inside the cluster use the network policy plus, where t
 - Every route declares its access with exactly one dependency from `apps/api/src/skillforge/authorization.py`: `requires(permission, ...)` (the session holds at least one of them), `signed_in()` (any session; only for routes about the session itself) or `public(reason)` (no session; the reason names what protects the route, such as a single-use token). `tests/test_authorization.py` fails when a route has no declaration or two, and compares every route's access with a reviewed table, so a loosened check shows up in review. Handlers never check a role name.
 - The declaration is the first check, not the only one. Services keep their `require` calls and narrow rows to the principal (own attempt, own report, active organization under RLS).
 - Roles map to permissions in `apps/api/src/skillforge/permissions.py`. The same unit test parses the SRS section 4.3 table and fails when a role's grants differ. Scoped cells ("self", "assigned") are either granted with the scope recorded in `SCOPED_GRANTS` or left out with the reason in `SCOPED_NOT_GRANTED`. `tests/integration/test_authorization_matrix.py` calls every permission route as every role under forced RLS.
-- The Platform Administrator role adds only `platform.*` permissions. No RLS policy reads `app.platform_admin`. Break-glass access to organization content is E2-06 and does not exist yet.
+- The Platform Administrator role adds only `platform.*` permissions, and only to a session whose sign-in proved a second factor, within the platform session limits. Break-glass access to organization content (E2-06) is a time-bounded, audited grant.
 - Row-level security is on and forced for the application role.
 - Candidate scope is a session flag set by the server, tested by integration tests.
 - 404 hides cross-tenant existence.

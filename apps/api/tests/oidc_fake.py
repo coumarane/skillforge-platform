@@ -36,7 +36,9 @@ class FakeProvider:
 
     def id_token(self, **claims: Any) -> str:
         now = int(time.time())
-        body = {"iss": ISSUER, "aud": CLIENT_ID, "iat": now, "exp": now + 300, **claims}
+        # Keycloak always sends auth_time; a test passes auth_time=None to leave it out.
+        body = {"iss": ISSUER, "aud": CLIENT_ID, "iat": now, "exp": now + 300, "auth_time": now, **claims}
+        body = {key: value for key, value in body.items() if value is not None}
         return jwt.encode(body, self.signing_key or self.key, algorithm="RS256", headers={"kid": self.kid})
 
     def authorize(self, *, subject: str, nonce: str, challenge: str, redirect_uri: str, **claims: Any) -> str:

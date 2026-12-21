@@ -64,6 +64,18 @@ class Unauthenticated(SkillForgeError):
     title = "Authentication required"
 
 
+class ReauthenticationRequired(SkillForgeError):
+    """The session is valid but its second-factor sign-in is too old for this operation (issue #246).
+
+    The client signs in again through /api/v1/auth/login?reauthenticate=true, which asks the identity provider
+    for a fresh interactive sign-in.
+    """
+
+    status = 401
+    type = "urn:skillforge:problem:reauthentication-required"
+    title = "Sign in again"
+
+
 class RateLimited(SkillForgeError):
     status = 429
     type = "urn:skillforge:problem:rate-limited"

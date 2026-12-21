@@ -111,3 +111,69 @@ def check_platform_sign_in(web, issuer, email, password, code):
     me = json.loads(body)
     assert status == 200 and {"platform.organizations.manage", "platform.audit.read"} <= set(me["permissions"]), (status, body)
     return "platform sign-in with password and one-time code verified for " + email
+
+
+def _platform_login(browser, web, email, password, code, *, reauthenticate=False, provider_session=False):
+    """One sign-in round trip. With provider_session, Keycloak's own session answers without a form."""
+    status, headers, _ = browser.request(web + "/api/v1/auth/login?returnTo=%2F" + ("&reauthenticate=true" if reauthenticate else ""))
+    assert status == 302, status
+    location = headers["Location"]
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(location).query)
+    if reauthenticate:
+        assert query.get("prompt") == ["login"] and query.get("max_age") == ["0"], location
+    status, headers, page = browser.request(location)
+    if provider_session:
+        assert status == 302 and headers["Location"].startswith(web + "/api/v1/auth/callback"), "Keycloak session should sign in silently"
+    else:
+        assert status == 200 and "kc-form-login" in page, "Keycloak must ask for the password"
+        status, headers, page = browser.request(_form_action(page), {"username": email, "password": password})
+        assert "Location" not in headers and "kc-otp-login-form" in page, "the one-time code must be asked again"
+        status, headers, _ = browser.request(_otp_form_action(page), {"otp": code()})
+        assert status == 302 and headers["Location"].startswith(web + "/api/v1/auth/callback"), (status, headers.get("Location"))
+    status, headers, _ = browser.request(headers["Location"])
+    assert status == 302 and headers["Location"] == "/", (status, headers.get("Location"))
+    web_host = urllib.parse.urlsplit(web).netloc
+    status, _, body = browser.request(web + "/api/v1/me")
+    assert status == 200, (status, body)
+    return browser.cookies[web_host]["sf_session"], json.loads(body)
+
+
+def check_platform_reauthentication(web, issuer, email, password, code, wait=None):
+    """Keycloak's session reuse, forced re-authentication and session replacement for a platform administrator (#246).
+
+    A second ordinary sign-in is answered by Keycloak's own session and keeps the first auth_time, so it does not
+    refresh the recent-second-factor window. A re-authentication asks for the password and the one-time code again,
+    moves auth_time forward, and revokes the session it replaces. Keycloak tokens never reach the browser.
+    """
+    import time
+
+    wait = wait or time.sleep
+
+    def next_code_window():
+        # Keycloak refuses a one-time code it has already accepted, so wait for the next 30-second code.
+        current = code()
+        deadline = time.monotonic() + 35
+        while code() == current and time.monotonic() < deadline:
+            wait(1)
+
+    browser = Browser()
+    next_code_window()
+    web_host = urllib.parse.urlsplit(web).netloc
+    first_session, first = _platform_login(browser, web, email, password, code)
+    access = first["platformAccess"]
+    assert access and access["expiresAt"] and access["recentAuthenticationUntil"], first
+    assert not any(value.startswith("eyJ") for value in browser.cookies[web_host].values()), "provider tokens must not reach the browser"
+    second_session, second = _platform_login(browser, web, email, password, code, provider_session=True)
+    assert second["platformAccess"]["recentAuthenticationUntil"] == access["recentAuthenticationUntil"], "silent sign-in must keep auth_time"
+    assert second["platformAccess"]["expiresAt"] == access["expiresAt"], "silent sign-in must not extend platform access"
+    next_code_window()
+    third_session, third = _platform_login(browser, web, email, password, code, reauthenticate=True)
+    assert third["platformAccess"]["recentAuthenticationUntil"] > access["recentAuthenticationUntil"], "re-authentication must move auth_time"
+    for replaced in (first_session, second_session):
+        browser.cookies[web_host]["sf_session"] = replaced
+        status, _, _ = browser.request(web + "/api/v1/me")
+        assert status == 401, "a replaced session must be revoked"
+    browser.cookies[web_host]["sf_session"] = third_session
+    status, _, _ = browser.request(web + "/api/v1/me")
+    assert status == 200
+    return "platform re-authentication verified for " + email + ": silent provider sign-in keeps auth_time, prompt=login asks for both factors"

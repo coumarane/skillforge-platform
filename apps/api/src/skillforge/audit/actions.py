@@ -23,6 +23,7 @@ ACTIONS: dict[str, frozenset[str]] = {
     "attempt.submitted": frozenset(),
     "auth.login": frozenset({"method", "via"}),
     "auth.mfa_required": frozenset({"method"}),
+    "auth.platform_access_ended": frozenset({"reason"}),
     "auth.organization_switched": frozenset({"via"}),
     "auth.sessions_revoked": frozenset({"count", "reason"}),
     "candidate.create": frozenset(),

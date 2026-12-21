@@ -1,5 +1,6 @@
 import json
 import time
+from datetime import timedelta
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -21,7 +22,15 @@ from skillforge.config import get_settings
 from skillforge.db import get_engine, get_session
 from skillforge.errors import SkillForgeError
 from skillforge.idempotency import replay_or_store, request_hash
-from skillforge.identity import LoginFailed, begin_invitation_login, begin_login, complete_login, describe_user, logout_url
+from skillforge.identity import (
+    LoginFailed,
+    ReauthenticationNeeded,
+    begin_invitation_login,
+    begin_login,
+    complete_login,
+    describe_user,
+    logout_url,
+)
 from skillforge.ids import hash_secret, uuid7
 from skillforge.logs import configure as configure_logs
 from skillforge.logs import logger
@@ -242,9 +251,9 @@ def ready() -> dict[str, str]:
 
 
 @app.get("/api/v1/auth/login", dependencies=[public("starts sign-in")])
-def oidc_login(request: Request, returnTo: str | None = None, session: Session = Depends(get_session)) -> RedirectResponse:
+def oidc_login(request: Request, returnTo: str | None = None, reauthenticate: bool = False, session: Session = Depends(get_session)) -> RedirectResponse:
     hit("login", client_ip(request.client.host if request.client else None), get_settings().rate_limit_login_per_minute)
-    return RedirectResponse(begin_login(session, returnTo), status_code=302)
+    return RedirectResponse(begin_login(session, returnTo, reauthenticate=reauthenticate), status_code=302)
 
 
 @app.get("/api/v1/auth/callback", dependencies=[public("protected by the single-use OIDC state")])
@@ -263,9 +272,19 @@ def oidc_callback(
             issued, return_to = complete_login(session, state=state, code=code, correlation_id=cid(request))
         except httpx.HTTPError as exc:
             raise LoginFailed("provider_unavailable") from exc
+    except ReauthenticationNeeded:
+        # A platform-only administrator came back with an old provider sign-in: ask the provider for a fresh one.
+        return RedirectResponse("/api/v1/auth/login?" + urlencode({"reauthenticate": "true"}), status_code=302)
     except LoginFailed as exc:
         # The detail is a fixed code; never echo provider input back to the browser.
         return RedirectResponse("/sign-in?" + urlencode({"login_error": exc.detail}), status_code=302)
+    previous = request.cookies.get(SESSION_COOKIE)
+    if previous:
+        # The browser's earlier session ends when a new sign-in replaces it, so a re-authentication leaves one session.
+        session.execute(
+            text("UPDATE sessions SET revoked_at = now() WHERE token_hash = :token_hash AND revoked_at IS NULL"),
+            {"token_hash": hash_secret(previous)},
+        )
     return _cookies(RedirectResponse(return_to, status_code=302), issued)
 
 
@@ -303,6 +322,21 @@ def me(actor: dict = signed_in(), session: Session = Depends(get_session)) -> di
         "memberships": memberships,
         "candidateId": str(actor["candidate_id"]) if actor["candidate_id"] else None,
         "permissions": sorted(actor["permissions"]),
+        "platformAccess": _platform_access(actor),
+    }
+
+
+def _platform_access(actor: dict) -> dict | None:
+    """When platform permissions end, and until when sensitive platform operations are allowed (issue #246)."""
+    if not actor.get("platform_admin"):
+        return None
+    settings = get_settings()
+    auth_time = actor.get("auth_time")
+    recent_until = auth_time + timedelta(minutes=settings.platform_recent_mfa_minutes) if auth_time else None
+    return {
+        "expiresAt": actor["platform_expires_at"].isoformat(),
+        "idleTimeoutMinutes": settings.platform_session_idle_minutes,
+        "recentAuthenticationUntil": recent_until.isoformat() if recent_until else None,
     }
 
 
