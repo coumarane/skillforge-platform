@@ -1,15 +1,15 @@
 # SkillForge Phase 1 completion and independent review
 
-This is a status snapshot taken on 2026-12-20 after the Claude Code takeover. GitHub Issues remain authoritative. A closed issue is not evidence of production readiness, and this report does not claim it.
+This report was first written on 2026-12-20 after the Claude Code takeover (PR #231) and updated on 2026-12-21 after the remaining Phase 1 work merged under the sole-agent model ([SOLE_AGENT_MODE_2026-12-20.md](../agents/SOLE_AGENT_MODE_2026-12-20.md)). GitHub Issues remain authoritative. A closed issue is not evidence of production readiness, and this report does not claim it.
 
 | | |
 | --- | --- |
 | Author | claude-code, session `6f1c19c5-feab-4766-b034-45f295d3f765` |
 | Operator | coumarane |
 | `main` at takeover | `b650b3e25227e9fd74afc85a7835dac5dc730a3b` |
-| `main` before this report | `a519eee03901200e464e2eab3d9c92830a357177` |
-| Final `main` | the squash commit of the pull request that adds this file |
-| Open issues | #12, #53, #226 (and #230 until this report merges) |
+| `main` at first report | `a5f2a3b` (PR #231) |
+| `main` validated for this update | `a90bcdffd17df9f9e9c6cad6647d1d9cbc6bf738` (PR #249) |
+| Open issues | #246, #247, #248 (follow-ups, not Phase 1 blockers), and #250 until this update merges |
 | Untrusted code execution | Off. The `SECURITY_ARCHITECTURE.md` checklist has not been run or signed. |
 
 ## 1. Takeover
@@ -48,10 +48,30 @@ Cursor left two pull requests unmerged:
 | #53 deletion and anonymization | Reviewed. Eight defects fixed (section 3.2). Pushed. **Not merged.** | PR #146, merge commit `9814c46` |
 | #225 scoring screen showed raw Markdown | Fixed. The Phase 1 browser-exit Playwright test was also failing on `main` and is repaired. | PR #227, `ccb8758` |
 | #228 no structured logs (E2-01, P0) | Fixed: JSON logs, request access line, outbox failure warnings; uvicorn's query-string access log removed | PR #229, `a519eee` |
-| #226 outbox retry without backoff; mail never dead-letters | Filed; blocked on the `available_at` column in PR #146 | issue #226 |
-| #230 this report | — | this PR |
+| #226 outbox retry without backoff; mail never dead-letters | Filed; implemented later (section 2.3) | issue #226 |
+| #230 this report | Merged | PR #231, `a5f2a3b` |
 
 Claude Code's own work, PRs #227, #229 and the fix commits in #99 and #146, was **self-reviewed only**.
+
+### 2.3 Claude Code, sole-agent mode (2026-12-20 to 2026-12-21)
+
+On 2026-12-20 the owner made Claude Code the sole engineering agent, with merge authority after self-review, and waived the independent coding-agent review for this cycle. Everything below was **self-reviewed only**. It was not independently reviewed.
+
+| Item | Result | Reference |
+| --- | --- | --- |
+| #53 deletion and anonymization | Second review pass before merge. Fixed: a dead-lettered job could not be restarted; the retention sweep was active by default; duplicate `erasure_events` broke the unique index on upgrade; deletion wrote no logs. Merged. | PR #146, `0c5ce8c` |
+| #12 platform administration and break-glass | Second review pass before merge. Migration renumbered to `0022`. Fixed: no early-revoke route; a revoked grant could be reinstated; break-glass access was missing from the tenant's own audit trail. Merged. | PR #99, `784c258` |
+| #233 sole-agent operating model | AGENTS.md and the collaboration docs updated; Cursor and Codex configuration kept, no work assigned | PR #237, `e979a8b` |
+| #226 outbox retry | One retry policy for evaluation, invitation mail, report mail and deletion: 8 attempts, exponential backoff from 30 s capped at 1 h with jitter, then dead-letter. Undeliverable invitations drop the token cipher. Migration `0023`. | PR #238, `20c05b4` |
+| #234 accessibility and responsive layout | axe-core (WCAG 2.1 A/AA) and overflow checks at 375, 768 and 1440 px on 17 screens. Fixed a label-in-name mismatch on the organization switcher and an 86 px overflow of the exam header on mobile. | PR #239, `811c1a1` |
+| #232 per-organization retention | Owner decision 2026-12-20: automatic deletion off by default, no default period. Migration `0024`; activation needs a period in the same request and is audited; the global switch is removed; invitation mail states a period only when deletion is active. | PR #240, `23ca946` |
+| #235 performance baseline | `scripts/dev/perf_baseline.py`; results in [PERFORMANCE_BASELINE.md](../operations/PERFORMANCE_BASELINE.md) | PR #241, `0db663a` |
+| #242 deletion had no screen | Found while writing the UAT checklist. Delete action with confirmation on the Candidates screen. | PR #243, `2299763` |
+| #236 UAT environment and checklist | `scripts/dev/uat.py` and [UAT_ACCEPTANCE_CHECKLIST.md](../operations/UAT_ACCEPTANCE_CHECKLIST.md) | PR #244, `a97ac3b` |
+| #245 platform MFA setting | Startup refuses an empty `PLATFORM_ADMIN_MFA_AMR` and single-factor values | PR #249, `a90bcdf` |
+| Follow-ups filed, not fixed | #246 MFA recency for platform permissions; #247 residue function trusts the supplied email; #248 a backup restore can bring back erased candidates | issues |
+
+**Correction.** The first version of this report said in section 3.2, row 6, that retention was "off by default". That was wrong when written: `organizations.retention_days` defaulted to 180 and the sweep ran. #146 added an off-by-default global switch before merging, and #240 replaced it with per-organization activation, which is off by default with no default period.
 
 ## 3. Independent review findings
 
@@ -89,7 +109,7 @@ On a real stack, the platform user's password alone stopped at the OTP form, a w
 | 3 | High | Personal data survived deletion: notifications, outbox mail payloads, manual review comments, report snapshot comments, follow-up notes and idempotency responses. | All of these are scrubbed. A SECURITY DEFINER residue function refuses to run unless the candidate is `deleted` in the current organization. A test searches every public table, as text, for the email address and the name. |
 | 4 | Medium | No retry backoff; a failure was retried on every tick. | `outbox_messages.available_at`: 30 s, doubling, capped at 1 h. Dead-letter after 8 attempts. |
 | 5 | Medium | The request was not audited with its actor. | `candidate.deletion_requested {source}`, with the requesting user, or no actor for retention. |
-| 6 | Medium | Retention invented a period by falling back to `created_at` for candidates who were never assigned. | Retention applies only to assigned candidates. No legal period is invented: the period is configurable per organization and is off by default. |
+| 6 | Medium | Retention invented a period by falling back to `created_at` for candidates who were never assigned. | Retention applies only to assigned candidates. (The original text here said retention was off by default; it was not. See the correction in section 2.3.) |
 | 7 | Medium | A pending or deleted candidate could redeem an unused invitation. This defect is also on `main`. | Redemption returns 404 for these candidates. |
 | 8 | Medium | No protection against concurrent workers. | `FOR UPDATE` on the candidate row. The erasure event uses `ON CONFLICT DO NOTHING`, and the audit entry is written only when that insert succeeds. |
 
@@ -125,45 +145,50 @@ The review was targeted at the priority areas the owner named. It did not read e
 
 ## 4. Completed and remaining issues
 
-- Closed issues: 110 at the time of writing, including #223, #225 and #228. Merged pull requests: 114.
-- Open:
-  - **#12**: PR #99 needs independent review, then merge.
-  - **#53**: PR #146 needs independent review, then merge.
-  - **#226**: implement after #146.
-- PRs #99 and #146 both add migration `0021`. Whichever merges second must renumber; the strict up-to-date check forces that. #146 should also call `skillforge.logs.outbox_failure` in its failure path.
+- Closed issues: 122. Merged pull requests: 124 (2026-12-21, before this update).
+- Every Phase 1 issue is closed. The open issues are follow-ups that do not block the Phase 1 exit:
+  - **#246**: platform permissions rely on a second factor up to 12 hours old. This needs an owner decision on the window length.
+  - **#247**: the erasure residue function trusts the email the worker passes it.
+  - **#248**: a restore from an older backup brings back erased candidates. Production readiness item.
 
 ## 5. Spec coverage
 
-`specs/` holds 001–014. Specs 004 (platform administration and break-glass) and 014 (export and deletion) describe the unmerged PRs #99 and #146. Their acceptance criteria are met on those branches and not on `main`. The other specs are backed by merged issues, and their tests are in the integration suite. No spec overrides the SRS or an ADR.
+`specs/` holds 001–014, and all are merged on `main`. Specs 006 and 014 were updated for per-organization retention (#240). No spec overrides the SRS or an ADR.
 
-## 6. Test results (2026-12-20, actual runs)
+## 6. Test results on `a90bcdf` (2026-12-21, actual runs)
 
-| Suite | Where | Result |
-| --- | --- | --- |
-| API unit | #228 branch (= `main` `a519eee` after squash) | exit 0 |
-| API integration, Testcontainers PostgreSQL 17 | same | 190 passed |
-| `scripts/tests` | same | 44 passed |
-| Web typecheck, Vitest, build | #225 branch | pass; 214 tests |
-| Playwright E2E (invite, take, score, publish through Mailpit, real Keycloak) | #225 branch on an isolated Compose stack | 1 passed (22.7 s), after the locator fix; **failed on `main` before it** |
-| Backup and restore drill | same stack | pass; restored attempt `01a29284-…`; `productionRpoClaimed: false` |
-| Audit chain verification, CLI | same stack, after E2E | verified for both organizations and the platform chain; 40 events, 0 failures |
-| Two-stack isolation smoke with real Keycloak | #225 branch | pass |
-| ruff, mypy | CI scope | pass |
-| `pip-audit` (`scripts/ci/audit-dependencies.py`) | `main` | no known vulnerabilities |
-| `npm audit` | `apps/web` | 0 vulnerabilities |
-| Gitleaks, full history | `main` | pass |
-| CI `api`, `web`, `quality` | PRs #224, #227, #229, #99, #146 | pass |
+| Suite | Result |
+| --- | --- |
+| API unit | 103 passed |
+| API integration, Testcontainers PostgreSQL 17.6 | 225 passed |
+| `scripts/tests` | 45 passed |
+| ruff format and check, mypy | pass |
+| Web typecheck, Vitest, production build | pass; 218 tests |
+| Playwright on an isolated Compose stack with real Keycloak and Mailpit | 5 passed: invite, take, score and publish; candidate deletion; retention activation; axe and layout on sign-in and 12 staff screens; the journey also checks the exam shell, both report states and the scoring screen |
+| Accessibility (axe-core, WCAG 2.1 A/AA) | 0 violations of any impact on 17 screens |
+| Responsive layout at 375, 768 and 1440 px | 0 px horizontal overflow on 17 screens |
+| Backup and restore drill | pass; restored attempt `01a2963c-…`; `productionRpoClaimed: false` |
+| Audit chain verification (CLI, after the journey) | verified for both organizations and the platform chain; 68 events, 0 failures |
+| Two-stack isolation smoke with real Keycloak and platform OTP | pass |
+| Gitleaks, working tree and full history | pass |
+| `pip-audit` | no known vulnerabilities |
+| `npm audit` | 0 vulnerabilities |
+| shellcheck, actionlint, zizmor, doc links | pass |
+| CI `api`, `web`, `quality` | pass on every merged PR listed in section 2.3 |
 
-Not run in this session:
+The machine slept during two earlier Playwright runs, and those runs failed. Both times the failures matched the sleep windows in `pmset` (for example 02:34:10 to 02:41:12 local time). The results above come from a run under `caffeinate -s`, with no sleep.
 
-- an accessibility audit with an automated checker;
-- a responsive-layout check at several viewport sizes;
-- performance tests (none exist, see TESTING_STRATEGY section 7);
-- the owner-visible browser walkthrough that is a Phase 1 exit criterion.
+Performance baseline (on `811c1a1`, from [PERFORMANCE_BASELINE.md](../operations/PERFORMANCE_BASELINE.md)): read p95 between 13 and 18 ms, against the 300 ms NFR-PERF-001 target. It used a single sequential client and is not a capacity claim.
 
-Out of CI scope: ruff reports one long line in `alembic/versions/0007_audit_chain.py`. CI lints only `src`, `tests` and `scripts`.
+Not run:
+
+- the owner's browser walkthrough ([UAT_ACCEPTANCE_CHECKLIST.md](../operations/UAT_ACCEPTANCE_CHECKLIST.md)), which is a Phase 1 exit criterion;
+- a manual keyboard and screen-reader pass (axe covers only part of WCAG);
+- any load test, or any test on production-like hardware.
 
 ## 7. Security assessment
+
+The checks listed below are author self-review and automated tests. No third-party review or penetration test has been done.
 
 **Holds on `main`:**
 
@@ -172,70 +197,66 @@ Out of CI scope: ruff reports one long line in `alembic/versions/0007_audit_chai
 - hashed session ids and invitation tokens;
 - CSRF on every mutation;
 - an answer-key guard on the candidate projection;
-- immutable published versions, enforced by triggers;
+- immutable published versions;
 - a tamper-evident audit chain that verifies;
 - no candidate-controlled scoring;
 - execution off;
+- platform permissions require a second factor, and startup refuses a single-factor AMR setting;
+- break-glass grants are time-bounded, revocable once and audited in both the platform chain and the tenant chain;
+- deletion erases personal data from every table and is skipped under legal hold;
+- no automatic deletion unless an organization activates it;
+- bounded outbox retries with dead-lettering;
+- structured logs without tokens or bodies;
 - secret and dependency scans clean.
 
 **Weak or open:**
 
-- Platform administrators have no MFA enforcement on `main` until PR #99 merges.
-- No deletion or anonymization job on `main` until PR #146 merges. A pending or deleted candidate's unused invitation is redeemable on `main` until then.
-- Outbox consumers lack backoff, and mail has no dead letter (#226).
-- The mail encryption key is derived from `SKILLFORGE_SESSION_SECRET`, so one secret serves two purposes. A separate `mail_key` exists but is only a fallback. Rotating the session secret makes queued invitation mail undecryptable. Recorded as debt, not filed as a defect.
+- Platform permissions last the whole session after one MFA sign-in (#246).
+- The residue function trusts the email it is given (#247).
+- A restore from an older backup brings back erased candidates (#248).
+- The mail encryption key is derived from `SKILLFORGE_SESSION_SECRET` unless `SKILLFORGE_MAIL_KEY` is set (debt).
 - Traces and metrics are not implemented.
-- No external penetration test or third-party review has been done.
 
 ## 8. Architectural compliance
 
-- **Modular monolith (ADR):** yes.
-- **Shared schema with forced RLS:** yes.
-- **Server-authoritative time:** yes. Deadlines and grant expiry are set by the database or server clock.
-- **Immutable published versions:** yes, by database triggers.
+- **Modular monolith, shared schema with forced RLS, server-authoritative time, immutable published versions:** yes.
 - **Advisory-only AI:** no AI evaluator exists.
-- **Schema changes only through Alembic:** yes; migrations 0001–0020 on `main`.
+- **Schema changes only through Alembic:** yes; migrations 0001–0024 with a single head, which `tests/test_migration_graph.py` checks.
 - **No CTFd; no Kubernetes namespace treated as isolation:** yes.
 - **Execution:** off.
-- **Logging rule in AGENTS.md:** violated until #229, now met for logs.
+- **Structured JSON logs:** yes, since #229.
 
 ## 9. Technical debt and known limitations
 
-- The two `0021` migrations (#99 and #146) need renumbering when the second one merges.
-- #226: outbox backoff and dead-lettering.
-- One key serves both the session secret and mail encryption (section 7).
-- No OpenTelemetry traces, no Prometheus metrics, and no per-task duration line.
-- Member-invitation routes are not idempotent routes.
-- The Playwright suite has a single journey and is not a required CI check.
-- No automated accessibility test.
+- #246, #247 and #248 (section 4).
+- One secret serves both session signing and mail encryption by default.
+- No OpenTelemetry traces, no Prometheus metrics, no alerting.
+- Organization lifecycle and break-glass have API routes but no screens in Phase 1.
+- Playwright is not a required CI check. It runs against a local isolated stack.
 - `alembic/` is outside the lint scope.
+- Celery and uvicorn log lines drop their arguments by design, so task names are not shown.
 
 ## 10. Deployment readiness
 
 | Level | Assessment | Evidence |
 | --- | --- | --- |
-| Feature completeness (Phase 1 scope) | **Nearly complete.** Platform administration with MFA (#12) and deletion (#53) are implemented but unmerged. #226 is open. | Sections 2–4 |
-| Development | **Ready.** Isolated per-worktree stacks, real Keycloak, migrations, seeded data and green CI. | Section 6 |
-| UAT | **Ready only after** #99 and #146 merge and #226 is fixed, and the owner has walked the examination flow in a browser, which is a Phase 1 exit criterion. Use synthetic data only. | Roadmap Phase 1 exit criteria |
-| Production | **Not ready.** No production environment, no traces or metrics, no alerting, no measured RPO or RTO, no external security review, an unset license, and the open items above. | Sections 7 and 9 |
+| Feature completeness (Phase 1 scope) | **Complete in code.** Every Phase 1 issue is merged and tested. | Sections 2 and 6 |
+| Development | **Ready.** Per-worktree isolated stacks, real Keycloak, migrations, seeded data, green CI. | Section 6 |
+| UAT | **Ready for the owner's walkthrough.** `scripts/dev/uat.py` gives a synthetic environment and the checklist has 30 steps. Not accepted until the owner signs it off. | UAT checklist |
+| Production | **Not ready.** No production environment, no traces or metrics, no alerting, no measured RPO or RTO, no external security review, an unset license, and #246–#248. | Sections 7 and 9 |
 
 ## 11. Outstanding human approvals
 
-1. **Independent review and merge of PR #99.** It adds a privileged access mechanism, MFA and break-glass, so the owner said it must not merge before independent review.
-2. **Independent review and merge of PR #146.** It adds irreversible deletion, under the same instruction.
-3. Repository visibility: unchanged, waiting for the owner's plan decision.
-4. License: unset.
-5. Sign-off on the Phase 1 exit criterion "the owner has seen the examination flow in a browser".
+1. The owner's browser walkthrough and sign-off of the Phase 1 exit ([UAT_ACCEPTANCE_CHECKLIST.md](../operations/UAT_ACCEPTANCE_CHECKLIST.md)).
+2. The retention period for any organization that activates automatic deletion. This is a controller decision; the product has no default.
+3. The window for recent MFA on platform permissions (#246).
+4. Repository visibility, waiting for the owner's plan decision.
+5. License: unset.
 6. Before any execution is enabled, the `SECURITY_ARCHITECTURE.md` checklist (Phase 2 entry gate).
 
 ## 12. Next milestone
 
-Close Phase 1:
-
-1. Review and merge #99 and #146; renumber the second `0021`.
-2. Fix #226 on top of #146.
-3. Run the full suite and the Playwright journey again on the resulting `main`.
-4. The owner walks the browser flow.
-5. Record the Phase 1 exit.
-
-Phase 2 (practical execution) starts only after the owner accepts the security checklist.
+1. The owner walks the UAT checklist on a fresh `scripts/dev/uat.py` environment.
+2. Tag `v0.1.0-rc.1` from the commit the owner tests. The tag is a release candidate, not a production release.
+3. Record the Phase 1 exit in [PROJECT_STATUS.md](../project/PROJECT_STATUS.md) once the owner accepts.
+4. Phase 2 (practical execution) starts only after the owner accepts the security checklist.
