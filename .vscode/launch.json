@@ -1,0 +1,56 @@
+{
+  // Local debugging on fixed ports (issue #261). First run `python3.13 scripts/dev/local.py up`.
+  // Guide: docs/operations/LOCAL_DEVELOPMENT.md. The API settings come from apps/api/.env, which local.py writes.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "API (FastAPI :8000)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["skillforge.main:app", "--host", "127.0.0.1", "--port", "8000"],
+      "cwd": "${workspaceFolder}/apps/api",
+      "python": "${workspaceFolder}/apps/api/.venv/bin/python",
+      "envFile": "${workspaceFolder}/apps/api/.env",
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Worker (Celery)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "celery",
+      "args": ["-A", "skillforge.worker", "worker", "--loglevel=INFO", "--pool=solo"],
+      "cwd": "${workspaceFolder}/apps/api",
+      "python": "${workspaceFolder}/apps/api/.venv/bin/python",
+      "envFile": "${workspaceFolder}/apps/api/.env",
+      "justMyCode": true,
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Beat (Celery schedule)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "celery",
+      "args": ["-A", "skillforge.worker", "beat", "--loglevel=INFO", "--schedule", "${workspaceFolder}/.local/dev/celerybeat-schedule"],
+      "cwd": "${workspaceFolder}/apps/api",
+      "python": "${workspaceFolder}/apps/api/.venv/bin/python",
+      "envFile": "${workspaceFolder}/apps/api/.env",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Web (Next.js :3000)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run dev",
+      "cwd": "${workspaceFolder}/apps/web"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "SkillForge: all (API, worker, beat, web)",
+      "configurations": ["API (FastAPI :8000)", "Worker (Celery)", "Beat (Celery schedule)", "Web (Next.js :3000)"],
+      "stopAll": true
+    }
+  ]
+}

@@ -44,6 +44,7 @@ Use `uv run --locked --project apps/api` for Python tooling from repository root
 | Documentation | `python3 scripts/ci/check-doc-links.py` |
 | Runtime isolation | `python3 scripts/dev/smoke-isolation.py` (explicit disposable local Docker resources) |
 | Local backup drill | After `environment.py start` in a worktree: `python3 scripts/ops/backup_restore_drill.py`. Restores into a separate database and refuses the ordinary `skillforge` database. |
+| Fixed-port local run | `python3.13 scripts/dev/local.py up`, then `run`, or the VS Code debug configurations. See `docs/operations/LOCAL_DEVELOPMENT.md`. |
 | Local accounts | Optional `~/.config/skillforge/dev-accounts.json`, outside the repository (or `SKILLFORGE_DEV_ACCOUNTS`). It sets a fixed password for every local account and an extra local Organization Administrator. See `docs/operations/UAT_ACCEPTANCE_CHECKLIST.md`, section 1. |
 | Playwright path | After `environment.py serve`: set `SKILLFORGE_E2E_WEB` to the printed web origin and run `python3.13 scripts/dev/e2e.py`. |
 

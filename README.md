@@ -139,7 +139,14 @@ skillforge-platform/
 
 ## Local development
 
-Requires Docker, Python 3.13 with `uv`, and Node.js. Each worktree gets its own isolated stack (PostgreSQL, Valkey, MinIO, Mailpit and Keycloak) on random loopback ports.
+**Simple local run on fixed ports, debuggable from VS Code:** see [LOCAL_DEVELOPMENT.md](docs/operations/LOCAL_DEVELOPMENT.md).
+
+```sh
+python3.13 scripts/dev/local.py up     # infrastructure, migrations and demo accounts
+python3.13 scripts/dev/local.py run    # API :8000, worker, beat and web :3000; open http://localhost:3000
+```
+
+**Isolated stacks for parallel worktrees:** requires Docker, Python 3.13 with `uv`, and Node.js. Each worktree gets its own isolated stack (PostgreSQL, Valkey, MinIO, Mailpit and Keycloak) on random loopback ports.
 
 ```sh
 (cd apps/api && uv sync --locked) && (cd apps/web && npm ci)
